@@ -42,6 +42,7 @@ The available project skills are stored in `.agents/skills`.
 - `concert.py` — data models: `Event` base → `Tour` (N concerts) and `Festival` (single date/venue); `Concert`, `Artist`, `Venue` catalogue models. All have `to_dict`/`from_dict`. Used as API DTOs.
 - `db.py` — Database layer: SQLModel engine (`_make_engine()` adapts to SQLite vs. server DBs; SQLite gets `check_same_thread=False` + WAL/foreign-keys pragmas), sessions, row↔domain mappers, images, kv/ratings, accounts and their display names. `write_session()` wraps every check-then-write (all of them run one after another).
 - `events.py` — everything that depends on being a member of an event: CRUD, tags, notes, members, ticket requests, notifications, merging duplicate events, deleting accounts.
+- `artist_images.py` — logo/photo suggestions from TheAudioDB and Deezer; also proxies the images (allowlisted addresses only, no redirects).
 - `catalogue.py` — artists and venues without duplicates. `Names` is the pure matching part; `canonicalise()` runs on every event write.
 - `upgrade.py` — `init_db()`: backup, schema and data upgrade, import of legacy JSON.
 - `models.py` — SQLModel tables: `Image`, `EventRow` (polymorphic, JSONB `attrs`), `ArtistRow`, `VenueRow`, `CatalogueAlias`, `User`, `UserSession`, `UserInvite`, `EventMember`, `EventTag`, `TicketRequest`, `Notification`, `ArtistFollow`, `UserKv`, `AppSecretRow`; legacy, read only by the upgrade: `KvRow`, `EventShare`. Plus `add_missing_columns()`.
@@ -53,6 +54,7 @@ The available project skills are stored in `.agents/skills`.
 |---|---|
 | `main.js` | Boot, initial fetch, cross-module re-render event orchestration (`tabchange`, `filterchange`, `ratingchange`, `showsfilterchange`) |
 | `globals.js` | Window shim — imports all module exports and assigns them to `window` for inline `onclick` handlers |
+| `update.js` | Classic script in `<head>`, no imports: registers the service worker and reloads the page once a new version took over (only while idle) |
 | `auth.js` | Must be imported first: wraps `window.fetch` (401 + `X-KP-Auth` → `/login`) |
 | `session.js` | Account switch: clears personal `localStorage`/state before `syncKv` can upload it to another account |
 | `access.js` | Display-only helpers for the own account and the members of an event; the server enforces the rights |
@@ -76,6 +78,7 @@ The available project skills are stored in `.agents/skills`.
 | `shows.js` | Shows tab: rated events grouped/sorted, histograms |
 | `event-editor.js` | Create/edit tour/festival modal, pill tags, concert blocks |
 | `catalogues.js` | Artist/venue catalogues, image upload |
+| `artist-images.js` | Image suggestions in the artist card, reading an image from the clipboard |
 | `favourites.js` | Favourite artists tab, Eventim artist lookup |
 | `notifications.js` | Notification badge/panel, background polling |
 | `eventim.js` | Eventim tour search, concert selection, import |
@@ -159,9 +162,9 @@ Proxies `https://public-api.eventim.com` to dodge browser CORS. `_eventim_get()`
 
 CI (`.github/workflows/ci.yml`) runs on every push to `main` and on PRs across six jobs:
 - **Lint (ruff)**: `uv run ruff check` + `uv run ruff format --check`
-- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 539 tests; 7 e2e tests deselected by default via `-m "not e2e"`
+- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 537 tests; 7 e2e tests deselected by default via `-m "not e2e"`
 - **Typecheck (tsc)**: `npx tsc --noEmit` (uses `tsconfig.json`, `checkJs: true`)
-- **Tests (vitest)**: `npm test` — 78 tests across `static/js/*.test.js`
+- **Tests (vitest)**: `npm test` — 243 tests across `static/js/*.test.js`
 - **E2E (Playwright)**: `uv run pytest -m e2e` (chromium)
 - **Docker build**: `docker build .`
 

@@ -39,6 +39,26 @@
   Datenbank im Container, die bei Updates verloren geht. In diesem Fall vor dem
   Update in der App unter **Backup** exportieren und danach importieren.
 
+## 0.6.0
+
+- Die installierte App aktualisiert sich nach einem Update selbst. Cache leeren oder
+  mehrfaches Neustarten ist nicht mehr nötig.
+- Beim Einfügen eines Bildes mit Strg+V fragt ein Festival, ob es Poster oder
+  Festival-Logo werden soll.
+- Festivals zeigen in der Konzertliste so viele Bands, wie Platz haben.
+- Favoriten sind in Lineups golden mit Stern hervorgehoben und stehen bei Festivals
+  zuerst.
+- Die 3D-Straße im Kalender lässt sich durch Wischen und Ziehen bedienen. „Nächstes
+  Event“ bleibt nicht mehr am selben Event hängen.
+- Einheitliche Pfeile in allen Sortiermenüs.
+- „Artist hinzufügen“ bei den Favoriten durchsucht auch die Artist-Liste und legt
+  Artists an, die es bei Eventim nicht gibt. Nach dem Anlegen öffnet sich die Karte
+  für Logo und Foto.
+- Die Artist-Karte schlägt Logos und Bandfotos vor (Quellen: TheAudioDB und Deezer,
+  dorthin wird der Artist-Name übertragen). Ein Logo öffnet direkt den Editor.
+- Kopierte Bilder lassen sich per Knopf einfügen, auch am Handy (nur über HTTPS).
+- Ein gewähltes Bandfoto geht beim Bearbeiten des Logos nicht mehr verloren.
+
 ## 0.5.0
 
 - **Wichtig:** Vor dem Update ein Backup des Add-ons anlegen.

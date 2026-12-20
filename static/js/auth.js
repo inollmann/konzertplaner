@@ -23,8 +23,15 @@ export function redirectToLogin() {
   location.assign('/login?next=' + encodeURIComponent(next));
 }
 
+let _writes = 0;
+/** Ob schreibende Anfragen unterwegs sind. */
+export const writesRunning = () => _writes > 0;
+
 window.fetch = async (input, init) => {
-  const res = await origFetch(input, init);
+  const write = !!init?.method && init.method.toUpperCase() !== 'GET';
+  if (write) _writes++;
+  let res;
+  try { res = await origFetch(input, init); } finally { if (write) _writes--; }
   // Nur der Marker-Header bedeutet "nicht angemeldet": der Eventim-Proxy
   // kann eigene 401er durchreichen.
   if (res.status !== 401 || res.headers.get('X-KP-Auth') !== 'required' || !isSameOrigin(input)) {

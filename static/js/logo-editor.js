@@ -407,12 +407,12 @@ export async function saveLogoEdit() {
   }
   // Re-seed the artist detail modal so the new logo + mono are visible.
   // Both fields are now persisted (when source was a blob, `logo` was just
-  // uploaded too), so openArtistDetail(refreshed) won't lose any pending
-  // upload — there is none. Revoke the blob URL if the source was a blob.
+  // uploaded too); refreshArtistDetail keeps a staged photo. Revoke the blob
+  // URL if the source was a blob.
   const adm = document.getElementById('artist-detail-modal');
   if (adm && adm.classList.contains('open')) {
     const refreshed = state.artists.find(x => x.id === _ieArtist.id);
-    if (refreshed) window.openArtistDetail?.(refreshed);
+    if (refreshed) window.refreshArtistDetail?.(refreshed);
   }
   if (_ieSourceUrl && _ieSourceUrl.startsWith('blob:')) {
     URL.revokeObjectURL(/** @type {string} */ (_ieSourceUrl));

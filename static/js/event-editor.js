@@ -23,7 +23,7 @@
 
 import { state, getEvent } from './state.js';
 import { esc, jsArg, imgUrl } from './utils.js';
-import { openModal, closeModal, closeDrawer, showAlert, showConfirm } from './ui.js';
+import { openModal, closeModal, closeDrawer, showAlert, showConfirm, chooseImageTarget } from './ui.js';
 import { fetchAll, apiCall, handleEventError } from './api.js';
 import { openDetail, closeDetail } from './list.js';
 import { icon } from './icons.js';
@@ -46,8 +46,13 @@ document.addEventListener('paste', e => {
   if (!document.getElementById('event-modal').classList.contains('open')) return;
   for (const item of e.clipboardData.items) {
     if (item.type.startsWith('image/')) {
-      if (state.currentType === 'festival') previewFestivalLogo(item.getAsFile());
-      else previewBlob(state.currentType, item.getAsFile());
+      const file = item.getAsFile();
+      if (state.currentType === 'festival') {
+        chooseImageTarget(file, [
+          { label: 'Poster', run: b => previewBlob('festival', b) },
+          { label: 'Festival-Logo', run: previewFestivalLogo },
+        ]);
+      } else previewBlob(state.currentType, file);
       break;
     }
   }

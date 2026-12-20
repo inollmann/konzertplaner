@@ -4,7 +4,7 @@
 // Renders the artist/venue catalogue lists and popups and owns the
 // artist-detail image upload flow. The user drops/clicks/pastes an image
 // into the universal dropzone (#adm-dropzone), which opens a destination
-// popup (#adm-upload-choice-modal) offering "Logo" (opens the monochrome
+// popup (#image-choice-modal) offering "Logo" (opens the monochrome
 // logo editor on the blob) or "Bandfoto" (stages it directly as the photo).
 // The logo/photo display zones are display-only.
 //
@@ -16,17 +16,17 @@
 
 import { state, getEvent } from './state.js';
 import { esc, localIso, parseDate, fmtDateShort, eventLatestDate, artistLogoSrc, artistLogoClass, jsArg, imgUrl } from './utils.js';
-import { openModal, closeModal, closeDrawer, showAlert, showConfirm } from './ui.js';
+import { openModal, closeModal, closeDrawer, showAlert, showConfirm, chooseImageTarget } from './ui.js';
 import { reloadCatalogue, reloadEvents, uploadArtistImg, toggleFollow, apiCall, withServerRatings } from './api.js';
 import { isAdmin } from './access.js';
 import { artistRatingsSummary, artistDetailRatingsHtml } from './ratings.js';
 import { icon } from './icons.js';
 import { openLogoEditorFromBlob } from './logo-editor.js';
+import { initImageSuggestions, canReadClipboard, readClipboardImage } from './artist-images.js';
 
 let _admStore = [];  // temp array to pass artist objects safely via index
 let _admCurrentArtist = null;
 let _admPendingBlob   = null;
-let _admChoiceBlob     = null;  // blob staged in the destination-choice popup
 let _admPendingLogoMono = null;  // pending mono blob (derived artist, persisted on saveArtistDetail)
 let _artistListWired = false;
 
@@ -133,10 +133,29 @@ export function openArtistDetailById(idx) { openArtistDetail(_admStore[idx]); }
  * @param {object|string} a artist object or JSON string of one
  */
 export function openArtistDetail(a) {
+  _showArtistDetail(a);
+  const { name, logo, photo } = _admCurrentArtist;
+  initImageSuggestions(name, !logo || !photo, (slot, image) => ({ logo: _useLogo, photo: _usePhoto })[slot](image));
+  document.getElementById('adm-paste').hidden = !canReadClipboard();
+}
+
+/**
+ * Nach dem Speichern im Logo-Editor: Karte auffrischen, aber ein gewähltes,
+ * noch nicht gespeichertes Foto und einen geänderten Namen behalten.
+ * @param {any} a
+ */
+export function refreshArtistDetail(a) {
+  const photo = _admPendingBlob?.photo;
+  const name = document.getElementById('adm-name').value;
+  _showArtistDetail(a);
+  document.getElementById('adm-name').value = name;
+  if (photo) setPhotoPreview(photo);
+}
+
+function _showArtistDetail(a) {
   _admCurrentArtist = typeof a === 'string' ? JSON.parse(a) : a;
   _admPendingBlob     = { logo: null, photo: null };
   _admPendingLogoMono = null;
-  _admChoiceBlob      = null;
   document.getElementById('adm-title').textContent = _admCurrentArtist.derived ? 'Artist speichern' : 'Artist bearbeiten';
   document.getElementById('adm-name').value = _admCurrentArtist.name;
   document.getElementById('adm-delete').hidden = !isAdmin();
@@ -190,34 +209,27 @@ export function admHandleDrop(e) {
 }
 
 /**
- * Stage `blob` and open the destination-choice popup showing a preview and
- * the Logo / Bandfoto buttons. Entry point for all image inputs (click,
- * drop, paste).
+ * Ask whether `blob` is the logo (opens the logo editor) or the band photo
+ * (staged). Entry point for all image inputs (click, drop, paste); replacing
+ * an existing image has to be confirmed.
  * @param {Blob} blob
  */
 export function admNewImage(blob) {
-  _admChoiceBlob = blob;
-  document.getElementById('adm-choice-preview').src = URL.createObjectURL(blob);
-  openModal('adm-upload-choice-modal');
+  chooseImageTarget(blob, [
+    { label: 'Logo', run: _useLogo },
+    { label: 'Bandfoto', run: _usePhoto },
+  ]);
 }
 
-/**
- * Handle the user's destination choice from the popup. Closes the popup,
- * then either opens the logo editor (Logo) or stages the photo (Bandfoto).
- * If the target slot already has an image (persisted or pending), confirm
- * the replacement first. The staged `_admChoiceBlob` is consumed and cleared.
- * @param {string} slot 'logo' | 'photo'
- */
-export function admChooseDest(slot) {
-  const blob = _admChoiceBlob;
-  _admChoiceBlob = null;
-  closeModal('adm-upload-choice-modal');
-  if (!blob) return;
-  if (slot === 'logo') {
-    _confirmReplace('logo', () => openLogoEditorFromBlob(_admCurrentArtist, blob));
-  } else {
-    _confirmReplace('photo', () => setPhotoPreview(blob));
-  }
+/** @param {Blob} blob */
+const _useLogo = blob => _confirmReplace('logo', () => openLogoEditorFromBlob(_admCurrentArtist, blob));
+/** @param {Blob} blob */
+const _usePhoto = blob => _confirmReplace('photo', () => setPhotoPreview(blob));
+
+/** Kopiertes Bild per Knopf einfügen, für Geräte ohne Strg+V. */
+export async function admPasteImage() {
+  const image = await readClipboardImage();
+  if (image) admNewImage(image);
 }
 
 /**
@@ -286,15 +298,20 @@ export async function saveArtistDetail() {
   if (!ok) return;
   renderArtistList();
   closeModal('artist-detail-modal');
+  window.dispatchEvent(new CustomEvent('datachange')); // Logo und Foto im Favoriten-Tab
 }
 
 /** Create a new artist from `#new-artist-name`, clear the field, reload & re-render. @returns {Promise<void>} */
 export async function addArtist() {
   const name = document.getElementById('new-artist-name').value.trim();
   if (!name) return;
-  if (!await changeCatalogue(() => apiCall('/api/artists', 'POST', { name }))) return;
+  const before = new Set(state.artists.map(a => a.id));
+  let saved = null;
+  if (!await changeCatalogue(async () => { saved = await apiCall('/api/artists', 'POST', { name }); })) return;
   document.getElementById('new-artist-name').value = '';
   renderArtistList();
+  // Neu angelegt: gleich die Karte für Logo und Foto öffnen.
+  if (saved && !before.has(saved.id)) openArtistDetail(state.artists.find(a => a.id === saved.id) || saved);
 }
 
 /** Delete the artist `id` after confirmation, then reload & re-render. @param {string} id @returns {Promise<void>} */
@@ -365,6 +382,11 @@ export async function deleteVenue(id) {
     if (await changeCatalogue(() => apiCall('/api/venues-catalogue/' + encodeURIComponent(id), 'DELETE'))) renderVenueList();
   });
 }
+
+// Nach Folgen/Entfolgen den Stern in der offenen Liste nachziehen.
+window.addEventListener('datachange', () => {
+  if (document.getElementById('artist-modal')?.classList.contains('open')) renderArtistList();
+});
 
 document.addEventListener('paste', e => {
   if (!document.getElementById('artist-detail-modal').classList.contains('open')) return;

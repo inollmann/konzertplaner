@@ -1,4 +1,6 @@
-const CACHE_NAME = 'konzertplaner-v29';
+// Der Server ersetzt 'dev' durch eine Prüfsumme der Dateien in static/. So
+// ändert sich dieses Skript mit jeder neuen Version, und der Browser merkt es.
+const CACHE_NAME = 'konzertplaner-dev';
 
 // Install Event: nur Dateien, die auch ohne Anmeldung erreichbar sind.
 // '/' darf hier nicht stehen: abgemeldet würde die Login-Seite gecacht.
@@ -30,8 +32,8 @@ self.addEventListener('activate', (event) => {
 });
 
 // Holt aus dem Netz und cacht nur echte 200er, nie Weiterleitungen (Login).
-async function fetchAndCache(event, key) {
-  const response = await fetch(event.request);
+async function fetchAndCache(event, key, options) {
+  const response = await fetch(event.request, options);
   if (response.status === 200 && !response.redirected) {
     const clone = response.clone();
     event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(key, clone)));
@@ -39,7 +41,8 @@ async function fetchAndCache(event, key) {
   return response;
 }
 
-// Fetch Event: App-Shell '/' Network-First, statische Dateien Cache-First.
+// Fetch Event: App-Shell '/' und statische Dateien Network-First, damit nie
+// alte und neue Dateien gemischt werden. Der Cache hilft nur ohne Verbindung.
 // Alles andere (/api, /login, übrige Seiten) läuft direkt über das Netz.
 self.addEventListener('fetch', (event) => {
   const { request } = event;
@@ -57,7 +60,8 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/static/js/') || url.pathname === '/static/style.css' ||
       url.pathname === '/static/manifest.json') {
     event.respondWith(
-      caches.match(request).then((cached) => cached || fetchAndCache(event, request))
+      fetchAndCache(event, request, { cache: 'no-cache' })
+        .catch(async () => (await caches.match(request)) || Response.error())
     );
   }
 });

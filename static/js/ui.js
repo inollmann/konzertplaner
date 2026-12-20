@@ -60,6 +60,25 @@ export function closeModal(id) {
 }
 
 /**
+ * Bild zeigen und fragen, wohin es soll (z. B. nach Strg+V).
+ * @param {Blob} blob
+ * @param {{label: string, run: (blob: Blob) => void}[]} targets
+ */
+export function chooseImageTarget(blob, targets) {
+  const img = /** @type {HTMLImageElement} */ (document.getElementById('adm-choice-preview'));
+  if (img.src) URL.revokeObjectURL(img.src);
+  img.src = URL.createObjectURL(blob);
+  document.getElementById('image-choice-actions').replaceChildren(...targets.map(({ label, run }) => {
+    const btn = document.createElement('button');
+    btn.className = 'btn-save';
+    btn.textContent = label;
+    btn.onclick = () => { closeModal('image-choice-modal'); run(blob); };
+    return btn;
+  }));
+  openModal('image-choice-modal');
+}
+
+/**
  * Close a modal when its backdrop (the element with `id`) is clicked directly.
  * @param {string} id
  * @param {MouseEvent} e

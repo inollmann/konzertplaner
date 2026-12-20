@@ -4,7 +4,7 @@
 // Ersetzt den alten horizontalen 2D-Zeitstrahl (timeline.js). Eine gerade
 // 3D-Straße verläuft vom Betrachter weg in Richtung Horizont. Die Tiefe
 // (Z) ist die Zeit: Heute ist beim Startpunkt, die Zukunft reicht bis zum
-// Horizont. Man "fährt" per Scrollen entlang der Straße — das bewegt die
+// Horizont. Man "fährt" per Scrollen, Wischen oder Ziehen entlang der Straße — das bewegt die
 // Kamera entlang Z, ein Scroll-Schritt entspricht ≈ 1 Tag.
 //
 // Kern-Idee (aus dem OpenDesign-Referenz-Konzept):
@@ -38,6 +38,10 @@ import { eventVisible } from './filters.js';
 
 // ── Konstanten ─────────────────────────────────────────────────────────
 export const DAY_MS = 86400000;
+/** Wischweg (px) für einen Tag. */
+export const DRAG_PX_PER_DAY = 22;
+const GLIDE_MS = 350;                  // Abklingzeit des Nachrollens
+const MAX_GLIDE = 0.15;                // Tage pro ms
 export const ROAD_VISIBLE_DAYS = 90;   // sichtbare Tage vor der Kamera
 const DAY_SCALE = 1.0;                 // Welt-Einheiten (Z) pro Tag
 const CAM_HEIGHT = 1.6;                // Kamera-Höhe über der Fahrbahn (näher am Konzept CAMH=1.55)
@@ -131,7 +135,11 @@ let roadTargetMs = 0;     // Ziel beim Scrollen (glatt)
 let reducedMotion = false;
 let fontsReady = false;   // true, sobald Bebas Neue/DM Sans geladen sind
 let roadColHex = '#27272a'; // Fahrbahnfarbe (als Hex, für Kontrast-Font)
-let pointer = { downX: 0, downY: 0, down: false, moved: false };
+/** Laufende Geste mit Finger, Stift oder Maus. `speed` in Tagen pro ms. */
+const pointer = { id: -1, downX: 0, downY: 0, y: 0, time: 0, speed: 0, moved: false };
+let glide = 0;            // Nachrollen nach dem Loslassen (Tage pro ms)
+let lastFrame = 0;
+let navMs = null;         // zuletzt angesprungenes Event, solange dort gehalten wird
 
 // Theme-Farben (aus CSS-Variablen gelesen)
 function cssColor(name, fallback) {
@@ -612,22 +620,51 @@ function makeSignTexture(label, dateText, colorHex) {
 // ── Interaktion (Scrollen, Klick) ───────────────────────────────────────
 function wireInput(canvas) {
   canvas.addEventListener('wheel', onWheel, { passive: false });
-  canvas.addEventListener('mousedown', e => { pointer.down = true; pointer.moved = false; pointer.downX = e.clientX; pointer.downY = e.clientY; });
-  canvas.addEventListener('mousemove', e => {
-    if (!pointer.down) return;
-    if (Math.abs(e.clientX - pointer.downX) + Math.abs(e.clientY - pointer.downY) > 6) pointer.moved = true;
-  });
-  window.addEventListener('mouseup', () => { pointer.down = false; });
   canvas.addEventListener('click', onClick);
-  canvas.addEventListener('touchstart', e => {
-    const t = e.touches[0];
-    pointer.down = true; pointer.moved = false; pointer.downX = t.clientX; pointer.downY = t.clientY;
-  }, { passive: true });
-  canvas.addEventListener('touchmove', e => {
-    const t = e.touches[0];
-    if (pointer.down && Math.abs(t.clientX - pointer.downX) + Math.abs(t.clientY - pointer.downY) > 6) pointer.moved = true;
-  }, { passive: true });
-  canvas.addEventListener('touchend', () => { pointer.down = false; });
+  canvas.addEventListener('pointerdown', onPointerDown);
+  canvas.addEventListener('pointermove', onPointerMove);
+  canvas.addEventListener('pointerup', onPointerEnd);
+  canvas.addEventListener('pointercancel', onPointerEnd);
+}
+
+/** Um `days` weiterfahren; das Datum des letzten Sprungs gilt dann nicht mehr. */
+function drive(days) {
+  roadTargetMs = Math.max(0, roadTargetMs + days * DAY_MS);
+  navMs = null;
+  dirty = true;
+}
+
+function onPointerDown(e) {
+  if (pointer.id !== -1 || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  // Wer eine rollende Straße antippt, will sie anhalten und kein Schild öffnen.
+  const stops = Math.abs(glide) > 0;
+  glide = 0;
+  Object.assign(pointer, { id: e.pointerId, downX: e.clientX, downY: e.clientY, y: e.clientY, time: e.timeStamp, speed: 0, moved: stops });
+}
+
+/** Nach unten ziehen holt die Straße heran: vorwärts in der Zeit. */
+function onPointerMove(e) {
+  if (e.pointerId !== pointer.id) return;
+  if (!canvasEl.hasPointerCapture(e.pointerId)) {
+    if (Math.hypot(e.clientX - pointer.downX, e.clientY - pointer.downY) <= 6) return;
+    pointer.moved = true;
+    canvasEl.setPointerCapture(e.pointerId);
+  }
+  const days = (e.clientY - pointer.y) / DRAG_PX_PER_DAY;
+  const dt = Math.max(1, e.timeStamp - pointer.time);
+  pointer.speed = pointer.speed * 0.6 + (days / dt) * 0.4;
+  pointer.y = e.clientY;
+  pointer.time = e.timeStamp;
+  drive(days);
+}
+
+function onPointerEnd(e) {
+  if (e.pointerId !== pointer.id) return;
+  pointer.id = -1;
+  const held = e.timeStamp - pointer.time > 80; // vor dem Loslassen angehalten
+  if (e.type === 'pointerup' && !held && !reducedMotion && canvasEl.hasPointerCapture(e.pointerId)) {
+    glide = Math.max(-MAX_GLIDE, Math.min(MAX_GLIDE, pointer.speed));
+  }
 }
 
 function onWheel(e) {
@@ -638,9 +675,8 @@ function onWheel(e) {
   else if (e.deltaMode === 2) dy *= 100; // Seiten
   // ≈ 1 Tag pro Scroll-Schritt: 120px-Delta entspricht 1 Tag
   const days = dy / 120;
-  roadTargetMs += days * DAY_MS;
-  if (roadTargetMs < 0) roadTargetMs = 0;
-  dirty = true;
+  glide = 0;
+  drive(days);
 }
 
 function onClick(e) {
@@ -674,9 +710,16 @@ function findSignGroup(obj) {
 }
 
 // ── Rendern (rAF-throttled) ─────────────────────────────────────────────
-function tick() {
+function tick(now) {
   if (!running || disposed) return;
   requestAnimationFrame(tick);
+  const dt = Math.min(50, now - lastFrame);
+  lastFrame = now;
+  if (glide) {
+    drive(glide * dt);
+    glide *= Math.exp(-dt / GLIDE_MS);
+    if (Math.abs(glide) < 0.0005) glide = 0;
+  }
   // glattes Scrollen: Kamera gleicht zum Ziel
   if (!reducedMotion) {
     const diff = roadTargetMs - roadCenterMs;
@@ -855,6 +898,8 @@ function ensurePool(pool, count, make) {
 export function roadToday() {
   roadCenterMs = new Date().setHours(0, 0, 0, 0);
   roadTargetMs = roadCenterMs;
+  glide = 0;
+  navMs = null;
   dirty = true;
 }
 
@@ -865,7 +910,8 @@ export function roadToday() {
  */
 export function roadNavEvent(direction) {
   if (!state.allEvents.length) return;
-  const center = roadCenterMs;
+  // Nach einem Sprung steht die Kamera vor dem Event: von dort aus weiterzählen.
+  const center = navMs ?? roadCenterMs;
   const refs = [];
   state.allEvents.filter(ev => eventVisible(ev)).forEach(ev => {
     if (ev.event_type === 'festival') {
@@ -885,6 +931,8 @@ export function roadNavEvent(direction) {
   // Event soll sichtbar im Fenster liegen → 10 Tage vor dem fernen Rand
   roadTargetMs = new Date(target).setHours(0, 0, 0, 0) - 10 * DAY_MS;
   roadCenterMs = roadTargetMs;
+  glide = 0;
+  navMs = target;
   dirty = true;
 }
 
@@ -894,7 +942,8 @@ function resizeRenderer() {
   if (!canvasEl || !renderer || !camera) return;
   const w = canvasEl.clientWidth, h = canvasEl.clientHeight;
   if (!w || !h) return; // Tab noch versteckt — beim Sichtbarwerden via RO nachholen
-  if (renderer.domElement.width === w && renderer.domElement.height === h) return;
+  const size = renderer.getSize(new THREE.Vector2()); // ohne Pixeldichte, anders als domElement.width
+  if (size.x === w && size.y === h) return;
   renderer.setSize(w, h);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();

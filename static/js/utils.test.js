@@ -3,7 +3,7 @@ import {
   eventLatestDate, eventEarliestDate, pipColor, venueMapHtml,
   artistLogoSrc, artistLogoClass, haversineKm, wallLayout,
   nextUpcomingDate, daysBetween, fmtCountdown, fmtMonthHeader,
-  concertLineup, festivalLineup,
+  concertLineup, chipsThatFit, favouriteCheck, favouritesFirst,
 } from './utils.js';
 
 describe('esc', () => {
@@ -369,13 +369,34 @@ describe('concertLineup', () => {
   });
 });
 
-describe('festivalLineup', () => {
-  it('clamps and counts remainder', () => {
-    const r = festivalLineup(Array.from({ length: 13 }, (_, i) => 'b' + i));
-    expect(r.shown).toHaveLength(10);
-    expect(r.more).toBe(3);
+describe('chipsThatFit', () => {
+  const w = n => Array(n).fill(50);
+  it('shows everything when it fits, without reserving space for the rest', () => {
+    expect(chipsThatFit(w(6), 30, 160, 2, 5)).toBe(6);
   });
-  it('handles undefined', () => {
-    expect(festivalLineup(undefined)).toEqual({ shown: [], more: 0 });
+  it('keeps room for the +N chip in the last row', () => {
+    expect(chipsThatFit(w(7), 30, 160, 2, 5)).toBe(5);
+    expect(chipsThatFit(w(7), 30, 200, 2, 5)).toBe(6);
+  });
+  it('shows more with more rows', () => {
+    expect(chipsThatFit(w(40), 30, 160, 5, 5)).toBe(14);
+  });
+  it('copes with chips wider than the box and with no chips', () => {
+    expect(chipsThatFit([500, 500, 500], 30, 160, 2, 5)).toBe(1);
+    expect(chipsThatFit([], 30, 160, 2, 5)).toBe(0);
+  });
+});
+
+describe('favourites in a lineup', () => {
+  const isFav = favouriteCheck(/** @type {any} */ ([
+    { name: 'Parkway Drive', followed: true }, { name: 'AC/DC', eventim_name: 'ACDC', followed: true },
+    { name: 'Other', followed: false },
+  ]));
+  it('matches names regardless of case, also by Eventim name', () => {
+    expect(['parkway drive ', 'acdc', 'Other', ''].map(isFav)).toEqual([true, true, false, false]);
+  });
+  it('moves favourites to the front and keeps the order otherwise', () => {
+    expect(favouritesFirst(['B', 'AC/DC', 'A', 'Parkway Drive'], isFav)).toEqual(['AC/DC', 'Parkway Drive', 'B', 'A']);
+    expect(favouritesFirst(undefined, isFav)).toEqual([]);
   });
 });

@@ -13,6 +13,7 @@
   --festival:      #ff4d8d;
   --tickets-color: #1fc8a4;
   --watch-color:   #ff9e2c;
+  --fav-color:     #ffd54a;
   --danger:        #f87171;
   --link:          #99aecc;
   --link-soldout:  #64748b;
@@ -98,6 +99,7 @@
   --festival:      #c8286a;
   --tickets-color: #0a7a5e;
   --watch-color:   #b8650a;
+  --fav-color:     #7d6200;
   --danger:        #dc2626;
   --link:          #5b7a9e;
   --link-soldout:  #475569;
@@ -245,7 +247,7 @@ header {
 .filter-bar span { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
 .filter-chip {
   padding: var(--space-2) var(--space-7); border-radius: var(--radius-pill); border: 1px solid var(--border);
-  background: none; color: var(--muted); font-size: var(--text-sm); cursor: pointer; transition: all var(--dur-med);
+  background: none; color: var(--muted); font-size: var(--text-sm); cursor: pointer; transition: all var(--dur-med); white-space: nowrap;
 }
 .filter-chip.active-tickets   { border-color: var(--tickets-color);  color: var(--tickets-color);  background: color-mix(in srgb,var(--tickets-color) 8%,transparent); }
 .filter-chip.active-watchlist { border-color: var(--watch-color);    color: var(--watch-color);    background: color-mix(in srgb,var(--watch-color) 8%,transparent); }
@@ -286,7 +288,7 @@ main#tab-list { padding-top: 0; }
 .list-subtab.active {
   color: var(--accent); border-bottom-color: var(--accent);
 }
-.list-sort { display: flex; align-items: center; gap: var(--space-4); padding-bottom: var(--space-4); }
+.list-sort { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); padding-bottom: var(--space-4); }
 .list-sort > span { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
 
 /* ── List view toggle ── */
@@ -582,10 +584,31 @@ main { padding: var(--space-10) var(--space-12); min-height: calc(100vh - 174px)
 .lu-with { font-size: var(--text-sm); color: var(--muted); margin-right: var(--space-1); }
 .lu-chip { font-size: 13px; line-height: 1.4; padding: 2px var(--space-5); border-radius: var(--radius-pill); border: 1px solid color-mix(in srgb, var(--text) 18%, var(--border)); color: var(--text); background: var(--surface2); }
 .lu-chips.is-assumed .lu-chip { border-style: dashed; }
-.lu-bands { max-height: 5.6em; overflow: hidden; }
+/* Festival: Die Chips füllen die freie Fläche, ohne die Karte selbst höher zu machen. */
+.cb-grid > .cb-lineup.is-fest { justify-content: stretch; }
+.cb-grid > .cb-lineup.is-fest { position: relative; flex: 3 1 0; min-height: 76px; }
+.lu-bands { position: absolute; inset: var(--space-5) var(--space-7); align-content: center; overflow: hidden; }
+.lu-bands .lu-chip { white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; }
+.lu-chip[hidden] { display: none; }
 .lu-band { color: var(--festival); border-color: color-mix(in srgb, var(--festival) 30%, transparent); background: color-mix(in srgb, var(--festival) 10%, transparent); }
 .lu-more { color: var(--muted); font-weight: 600; }
+/* Dialog "Artist zu Favoriten hinzufügen" */
+.fav-result-title { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin-top: var(--space-6); }
+.fav-result-done { color: var(--fav-color); font-size: 12px; white-space: nowrap; }
+#fav-search-results .btn-sm { flex-shrink: 0; }
+/* Favoriten in Lineups */
+.is-fav { color: var(--fav-color); }
+.is-fav svg { width: .85em; height: .85em; vertical-align: -.08em; }
+.lu-chip.is-fav, .band-chip.is-fav, .act-chip.is-fav { color: var(--fav-color); border-color: color-mix(in srgb, var(--fav-color) 55%, transparent); background: color-mix(in srgb, var(--fav-color) 12%, transparent); }
+.row-head-sub .event-support .is-fav { color: var(--fav-color); }
 .lu-chips.is-assumed .lu-chip { cursor: help; }
+/* Mittlere Breite: Festival-Lineup in eigener Zeile unter Ort und Preis */
+@container cb (min-width: 520.02px) and (max-width: 720px) {
+  .cb-grid:has(> .is-fest) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr); }
+  .cb-grid:has(> .is-fest) > .cb-date { grid-row: 1 / span 2; }
+  .cb-grid > .cb-lineup.is-fest { grid-column: 2 / -1; grid-row: 2; border-top: 1px solid var(--border); }
+  .cb-grid > .cb-lineup.is-fest.is-long { min-height: 100px; }
+}
 /* Schmale Blöcke: Datum links, Rest gestapelt rechts */
 @container cb (max-width: 520px) {
   .cb-grid { display: grid; grid-template-columns: auto minmax(0, 1fr); }
@@ -598,6 +621,9 @@ main { padding: var(--space-10) var(--space-12); min-height: calc(100vh - 174px)
   .cb-price-row { gap: var(--space-3); }
   .cb-btn { width: 24px; padding: 0; justify-content: center; flex-shrink: 0; }
   .cb-pill-more { display: none; }
+  .cb-grid > .cb-lineup.is-fest { min-height: 70px; }
+  .cb-grid > .cb-lineup.is-fest.is-long { min-height: 148px; }
+  .lu-bands { inset: var(--space-4) var(--space-6); }
   .cb-btn-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .cb-grid > .cb-date { padding: var(--space-5) var(--space-6); width: auto; min-width: 76px; }
 }
@@ -717,6 +743,7 @@ main { padding: var(--space-10) var(--space-12); min-height: calc(100vh - 174px)
   font-size: 18px;
   transition: background var(--dur-fast);
 }
+@media (pointer: coarse) { .timeline-btn { min-width: 44px; min-height: 40px; } }
 .timeline-btn:hover { background: var(--border); }
 .timeline-today-btn {
   background: var(--accent);
@@ -751,7 +778,9 @@ main { padding: var(--space-10) var(--space-12); min-height: calc(100vh - 174px)
   border-radius: var(--radius-md);
   overflow: hidden;
   cursor: grab;
-  touch-action: none;
+  touch-action: none; /* Wischen fährt die Straße, statt die Seite zu scrollen */
+  user-select: none;
+  -webkit-user-select: none;
 }
 .road-canvas:active { cursor: grabbing; }
 .road-canvas canvas { display: block; width: 100%; height: 100%; }
@@ -1308,6 +1337,25 @@ input[type=color] {
   max-height: 300px;
   width: auto; height: auto; border-radius: var(--radius-lg);
 }
+/* ─── Bildvorschläge (Artist-Karte) ──────────────────────────────── */
+#adm-suggest { width: 100%; min-width: 0; }
+.adm-suggest-title { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin: var(--space-4) 0 var(--space-3); }
+.adm-suggest-row { display: flex; gap: var(--space-4); overflow-x: auto; padding-bottom: var(--space-3); }
+.adm-suggest-img {
+  flex: 0 0 auto; height: 84px; min-width: 84px; padding: 0; overflow: hidden; cursor: pointer;
+  border: 2px solid var(--border); border-radius: var(--radius-md); background: var(--surface2);
+}
+.adm-suggest-img:hover, .adm-suggest-img:focus-visible { border-color: var(--accent); }
+.adm-suggest-img img { display: block; height: 100%; width: auto; max-width: 220px; object-fit: cover; }
+/* Logos sind oft weiß oder schwarz auf transparent: mittelgrauer Grund zeigt beide. */
+.adm-suggest-img.is-logo { background: #777; padding: var(--space-3); }
+.adm-suggest-img.is-logo img { object-fit: contain; }
+.adm-suggest-img.is-loading { opacity: .5; cursor: progress; }
+.adm-suggest-note { font-size: 11px; color: var(--muted); margin-top: var(--space-2); }
+.adm-suggest-links { display: flex; flex-wrap: wrap; gap: var(--space-4); margin-top: var(--space-4); }
+.adm-suggest-links a { text-decoration: none; }
+.for-touch { display: none; }
+@media (pointer: coarse) { .for-touch { display: inline; } .for-mouse { display: none; } }
 /* ─── Universal image upload dropzone (artist detail) ──────────────── */
 .adm-dropzone {
   display: flex; align-items: center; justify-content: center;

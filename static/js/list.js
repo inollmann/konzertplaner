@@ -18,7 +18,7 @@
 // ══════════════════════════════════════════════════════════════════════
 
 import { state, getEvent } from './state.js';
-import { esc, localIso, parseDate, fmtDateShort, fmtDateLong, fmtPrice, wallLayout, eventLatestDate, eventEarliestDate, venueMapHtml, nextUpcomingDate, daysBetween, fmtCountdown, fmtMonthHeader, concertLineup, festivalLineup, jsArg, safeUrl, imgUrl } from './utils.js';
+import { esc, localIso, parseDate, fmtDateShort, fmtDateLong, fmtPrice, wallLayout, eventLatestDate, eventEarliestDate, venueMapHtml, nextUpcomingDate, daysBetween, fmtCountdown, fmtMonthHeader, concertLineup, chipsThatFit, favouriteCheck, favouritesFirst, jsArg, safeUrl, imgUrl } from './utils.js';
 import { isMe, nameList, otherMembers, sharingEnabled } from './access.js';
 import { avatarStackHtml, concertPeople, eventPeople, peopleText, showsPeople } from './avatar.js';
 import { ownRequestsHtml } from './sharing.js';
@@ -44,7 +44,38 @@ function applyCardModes() {
   bodies.forEach((b, i) => b.closest('.tour-row')?.classList.toggle('is-compact', modes[i]));
 }
 
-function applyLayouts() { applyWallLayout(); applyCardModes(); }
+/** Mindestens so viele Chip-Zeilen zeigt ein Festival-Lineup. */
+const MIN_CHIP_ROWS = 2;
+
+/** Zeigt je Festival so viele Band-Chips, wie in die freie Fläche der Karte passen. */
+function applyLineupFit() {
+  const boxes = [...document.querySelectorAll('#event-list .lu-bands')].map(box => {
+    const more = /** @type {HTMLElement} */ (box.querySelector('.lu-more'));
+    const chips = /** @type {HTMLElement[]} */ ([...box.querySelectorAll('.lu-band')]);
+    chips.forEach(c => { c.hidden = false; });
+    more.hidden = false;
+    more.textContent = `+${chips.length}`;
+    return { box, more, chips };
+  });
+  // Erst alles messen, dann alles ändern: sonst rechnet der Browser je Karte neu.
+  const counts = boxes.map(({ box, more, chips }) => {
+    if (!box.clientWidth || !chips.length) return chips.length;
+    const gap = parseFloat(getComputedStyle(box).rowGap) || 0;
+    const rowHeight = chips[0].getBoundingClientRect().height + gap;
+    const rows = Math.max(MIN_CHIP_ROWS, Math.floor((box.clientHeight + gap + 0.5) / rowHeight));
+    const widths = chips.map(c => c.getBoundingClientRect().width);
+    return chipsThatFit(widths, more.getBoundingClientRect().width, box.clientWidth, rows, gap);
+  });
+  boxes.forEach(({ more, chips }, i) => {
+    const hidden = chips.slice(counts[i]);
+    hidden.forEach(c => { c.hidden = true; });
+    more.hidden = !hidden.length;
+    more.textContent = `+${hidden.length}`;
+    more.title = hidden.map(c => c.textContent.trim()).join(', ');
+  });
+}
+
+function applyLayouts() { applyWallLayout(); applyCardModes(); applyLineupFit(); }
 
 /** Berechnet Spaltenzahl/Kachelbreite der Posterwand und setzt die CSS-Variablen (kein Re-Render). */
 function applyWallLayout() {
@@ -116,6 +147,7 @@ export function renderList() {
     _wallObserver = true;
     new ResizeObserver(() => applyLayouts()).observe(el);
     window.addEventListener('resize', applyLayouts);
+    document.fonts?.ready.then(applyLayouts); // mit der Webfont ändern sich die Breiten
   }
   const vis = state.allEvents.filter(ev => eventVisible(ev));
   const todayIso = localIso(new Date());
@@ -172,6 +204,7 @@ export function renderList() {
       return header + (ev.event_type === 'festival' ? renderFestCard(ev, isPast) : renderTourCard(ev, isPast));
     }).join('');
     applyCardModes(); // vor dem ersten Paint, vermeidet Flackern
+    applyLineupFit();
   }
 }
 
@@ -268,17 +301,34 @@ function rowHtml(cls, id, label, poster, placeholder, head, body, blockCount = 0
   </div>`;
 }
 
-/** Lineup-Sektion: Headliner (Anzeigeschrift, Typfarbe) + "mit" Support-Chips; Festival: Band-Chips mit "+N". */
+/** Name eines Acts; Favoriten in Gold mit Stern. */
+function actHtml(name, isFav) {
+  return isFav(name) ? `<span class="is-fav" title="In deinen Favoriten">${icon('star-filled')} ${esc(name)}</span>` : esc(name);
+}
+
+/** Act als Chip; Favoriten in Gold mit Stern. */
+function actChip(name, cls, isFav) {
+  return isFav(name)
+    ? `<span class="${cls} is-fav" title="In deinen Favoriten">${icon('star-filled')} ${esc(name)}</span>`
+    : `<span class="${cls}">${esc(name)}</span>`;
+}
+
+/**
+ * Lineup-Sektion: Headliner (Anzeigeschrift, Typfarbe) + "mit" Support-Chips in
+ * der Reihenfolge des Konzerts; Festival: Band-Chips, Favoriten zuerst. Wie
+ * viele davon sichtbar sind, entscheidet applyLineupFit().
+ */
 function lineupHtml({ headliners = [], supports = [], assumed = false, bands = null }) {
+  const isFav = favouriteCheck(state.artists);
   if (bands) {
-    const { shown, more } = festivalLineup(bands);
-    if (!shown.length) return '';
-    return `<div class="cb-lineup"><div class="lu-chips lu-bands">${shown.map(a => `<span class="lu-chip lu-band">${esc(a)}</span>`).join('')}${more ? `<span class="lu-chip lu-more">+${more}</span>` : ''}</div></div>`;
+    const acts = favouritesFirst(bands, isFav);
+    if (!acts.length) return '';
+    return `<div class="cb-lineup is-fest${acts.length > 6 ? ' is-long' : ''}"><div class="lu-chips lu-bands">${acts.map(a => actChip(a, 'lu-chip lu-band', isFav)).join('')}<span class="lu-chip lu-more" hidden></span></div></div>`;
   }
   if (!headliners.length && !supports.length) return '';
   return `<div class="cb-lineup">
-    ${headliners.length ? `<div class="lu-head">${headliners.map(esc).join('<span class="lu-plus"> + </span>')}</div>` : ''}
-    ${supports.length ? `<div class="lu-chips${assumed ? ' is-assumed' : ''}"${assumed ? ' title="Support laut Tour, Anwesenheit unbestätigt"' : ''}><span class="lu-with">mit</span>${supports.map(a => `<span class="lu-chip">${esc(a)}</span>`).join('')}</div>` : ''}
+    ${headliners.length ? `<div class="lu-head">${headliners.map(a => actHtml(a, isFav)).join('<span class="lu-plus"> + </span>')}</div>` : ''}
+    ${supports.length ? `<div class="lu-chips${assumed ? ' is-assumed' : ''}"${assumed ? ' title="Support laut Tour, Anwesenheit unbestätigt"' : ''}><span class="lu-with">mit</span>${supports.map(a => actChip(a, 'lu-chip', isFav)).join('')}</div>` : ''}
   </div>`;
 }
 
@@ -328,6 +378,7 @@ export function renderTourCard(tour, isPast) {
     ? tour.concerts.filter(c => [...state.activeFilters].some(f => c.tags.includes(f)))
     : tour.concerts;
   const withPeople = showsPeople(tour);
+  const isFav = favouriteCheck(state.artists);
   const peopleOf = c => (withPeople ? concertPeople(tour, c) : []);
   const todayIso = localIso(new Date());
   const next = isPast ? '' : nextUpcomingDate({ ...tour, concerts }, todayIso);
@@ -344,7 +395,7 @@ export function renderTourCard(tour, isPast) {
   const blockCount = concerts.length >= 2 ? concerts.length : 0;
   return rowHtml('', tour.id, `${esc([].concat(tour.artist).join(" + "))} ${esc(tour.tour_name||'')}${peopleLabel(tour)}`, tour.poster, icon('music'), {
     badge: '<span class="type-badge tour">Tour</span>',
-    title: esc([].concat(tour.artist).join(" + ")), subtitle: esc(tour.tour_name), support: tour.support.length ? esc(tour.support.join(' \u00b7 ')) : '',
+    title: esc([].concat(tour.artist).join(" + ")), subtitle: esc(tour.tour_name), support: tour.support.map(a => actHtml(a, isFav)).join(' \u00b7 '),
     countdown: countdownHtml(next),
   }, body, blockCount);
 }
@@ -501,6 +552,7 @@ export function buildDetailHTML(ev) {
     : `<div class="detail-poster-ph">${ev.event_type==='festival'?icon('disc'):icon('music')}</div>`;
 
   const commentBlock = detailNotesHtml(ev);
+  const isFav = favouriteCheck(state.artists);
 
   if (ev.event_type === 'festival') {
     const todayIsoF = localIso(new Date());
@@ -509,7 +561,7 @@ export function buildDetailHTML(ev) {
     const d = parseDate(ev.date);
     const endLabel = ev.end_date ? `<div class="date-end">${icon('arrow-right')} ${fmtDateShort(ev.end_date)}</div>` : '';
     const tagHtml = (ev.tags||[]).map(t => `<span class="tag ${t==='tickets'?'tag-tickets':'tag-watchlist'}">${t==='tickets'?icon('check')+' Tickets':icon('star')+' Merkliste'}</span>`).join('');
-    const bandsHtml = allBandsF.map(b=>`<span class="band-chip">${esc(b)}</span>`).join('');
+    const bandsHtml = favouritesFirst(allBandsF, isFav).map(b => actChip(b, 'band-chip', isFav)).join('');
     const festLogoHtml = ev.logo
       ? `<img class="detail-festival-logo" src="${imgUrl(ev.logo)}" alt=""
           onclick="openLightbox(${jsArg(imgUrl(ev.logo))})"
@@ -578,7 +630,7 @@ export function buildDetailHTML(ev) {
     const d = parseDate(c.date);
     const endLabel = c.end_date ? `<div class="date-end">${icon('arrow-right')} ${fmtDateShort(c.end_date)}</div>` : '';
     const tagHtml = (c.tags||[]).map(t=>`<span class="tag ${t==='tickets'?'tag-tickets':'tag-watchlist'}">${t==='tickets'?icon('check')+' Tickets':icon('star')+' Merkliste'}</span>`).join('');
-    const actHtml = (c.support_present||[]).map(a=>`<span class="act-chip">${esc(a)}</span>`).join('');
+    const actsHtml = (c.support_present||[]).map(a => actChip(a, 'act-chip', isFav)).join('');
     const allActs = [c.artist, ...(c.support_present||[])].filter(Boolean);
     const detailRatingsHtml = evIsPast2 ? renderDetailRatings(ev.id, allActs) : '';
     return `<div class="detail-concert-item">
@@ -590,7 +642,7 @@ export function buildDetailHTML(ev) {
         <div class="concert-venue">${esc(c.venue)}</div>
         <div class="concert-city">${icon('map-pin')} ${esc(c.city)}</div>
         ${c.time?`<div class="concert-time">${icon('clock')} ${esc(c.time)} Uhr</div>`:''}
-        ${actHtml?`<div class="concert-support-acts">${actHtml}</div>`:''}
+        ${actsHtml?`<div class="concert-support-acts">${actsHtml}</div>`:''}
         ${c.venue ? venueMapHtml(c.venue, c.city) : ''}
       </div>
       <div class="concert-right">

@@ -22,7 +22,7 @@ vi.mock('./ui.js', () => ({
   switchTab: () => {},
 }));
 
-import { computeNearby } from './favourites.js';
+import { computeNearby, mergeArtistResults } from './favourites.js';
 
 const HOME = { lat: 50.0, lon: 8.0 };        // ~ Frankfurt
 const FAR  = { lat: 48.137, lon: 11.575 };   // ~ Munich (>200 km)
@@ -130,5 +130,24 @@ describe('computeNearby', () => {
     const concerts = [mkConcert('Unknownville', '2026-09-01')];
     const map = { unknownville: null };
     expect(computeNearby(concerts, [], HOME, map, 'home')).toEqual([]);
+  });
+});
+
+describe('mergeArtistResults', () => {
+  const artists = /** @type {any} */ ([
+    { id: '1', name: 'Heaven Shall Burn', followed: true }, { id: '2', name: 'Burn' }, { id: '3', name: 'Other', eventim_name: 'Burning Official' },
+  ]);
+  const eventim = [{ name: 'BURN', event_count: 3 }, { name: 'Burning Witches', event_count: 1 }];
+
+  it('lists known artists first and does not repeat them as Eventim hits', () => {
+    const r = mergeArtistResults('burn', artists, eventim);
+    expect(r.local.map(a => a.name)).toEqual(['Burn', 'Heaven Shall Burn', 'Other']);
+    expect(r.local[0].eventim).toBe(eventim[0]);
+    expect(r.remote).toEqual([eventim[1]]);
+  });
+  it('offers to create only names without an exact match', () => {
+    expect(mergeArtistResults('burn', artists, []).canCreate).toBe(false);
+    expect(mergeArtistResults('burning witches', artists, eventim).canCreate).toBe(false);
+    expect(mergeArtistResults('Burni', artists, eventim).canCreate).toBe(true);
   });
 });

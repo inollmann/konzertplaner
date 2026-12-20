@@ -1,6 +1,7 @@
 """Tests for the login, sessions and access check (`auth.py`)."""
 
 import re
+import shutil
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import parse_qs, urlsplit
 
@@ -423,3 +424,16 @@ def test_secret_creation_race_uses_the_winner(test_engine, monkeypatch):
 
     monkeypatch.setattr(db, "session", lambda: RacingSession(test_engine))
     assert db.get_or_create_secret("race") == bytes.fromhex(winner)
+
+
+def test_service_worker_version_follows_the_frontend_files(anon, tmp_path, monkeypatch):
+    shutil.copytree(main.BASE_DIR / "static", tmp_path / "static")
+    monkeypatch.setattr(main, "BASE_DIR", tmp_path)
+    first = anon.get("/service-worker.js")
+    assert first.mimetype == "text/javascript"
+    assert first.headers["Cache-Control"] == "no-cache"
+    assert "konzertplaner-dev" not in first.text
+    assert anon.get("/service-worker.js").text == first.text
+    with (tmp_path / "static/js/list.js").open("a") as f:
+        f.write("// neu\n")
+    assert anon.get("/service-worker.js").text != first.text

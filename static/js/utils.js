@@ -288,12 +288,48 @@ export function concertLineup(tour, concert) {
 }
 
 /**
- * Festival-Bandliste auf `max` Einträge kürzen; `more` = Anzahl der ausgeblendeten.
- * @param {string[]} bands
- * @param {number} [max]
- * @returns {{shown: string[], more: number}}
+ * Wie viele Chips passen in `rows` umbrechende Zeilen? Bleiben welche übrig,
+ * ist am Ende Platz für den "+N"-Chip reserviert.
+ * @param {number[]} widths Breiten der Chips
+ * @param {number} moreWidth Breite des "+N"-Chips
+ * @param {number} width verfügbare Breite
+ * @param {number} rows
+ * @param {number} gap
+ * @returns {number}
  */
-export function festivalLineup(bands, max = 10) {
+export function chipsThatFit(widths, moreWidth, width, rows, gap) {
+  let row = 1, x = 0, best = 0;
+  for (let i = 0; i < widths.length; i++) {
+    const w = Math.min(widths[i], width);
+    if (x && x + gap + w > width + 0.5) { row++; x = 0; }
+    if (row > rows) return best;
+    x += (x ? gap : 0) + w;
+    if (row < rows || x + gap + moreWidth <= width + 0.5) best = i + 1;
+  }
+  return widths.length;
+}
+
+/** Vergleichsform eines Artist-Namens. */
+export const artistKey = name => String(name || '').trim().toLowerCase();
+
+/**
+ * Prüffunktion: Ist ein Name in der eigenen Favoritenliste?
+ * @param {import('./state.js').Artist[]} artists
+ * @returns {(name: string) => boolean}
+ */
+export function favouriteCheck(artists) {
+  const keys = new Set((artists || []).filter(a => a.followed)
+    .flatMap(a => [artistKey(a.name), artistKey(a.eventim_name)]).filter(Boolean));
+  return name => keys.has(artistKey(name));
+}
+
+/**
+ * Festival-Lineup mit Favoriten zuerst, sonst in unveränderter Reihenfolge.
+ * @param {string[]} bands
+ * @param {(name: string) => boolean} isFav
+ * @returns {string[]}
+ */
+export function favouritesFirst(bands, isFav) {
   const list = (bands || []).filter(Boolean);
-  return { shown: list.slice(0, max), more: Math.max(0, list.length - max) };
+  return [...list.filter(isFav), ...list.filter(b => !isFav(b))];
 }

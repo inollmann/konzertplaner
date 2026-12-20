@@ -108,6 +108,7 @@ window.addEventListener('datachange', () => {
   renderCalendar();
   renderRoad();
   if (state.currentTab === 'shows') renderShows();
+  if (state.currentTab === 'favourites') renderFavourites();
   const bd = document.getElementById('detail-bd');
   if (bd && bd.classList.contains('open') && state.openDetailId) {
     const ev = state.allEvents.find(x => x.id === state.openDetailId);
@@ -138,6 +139,11 @@ window.addEventListener('ratingchange', (/** @type {CustomEvent} */ e) => {
 // ── Global keydown: Escape closes everything ──────────────────────────
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
+  // Liegt über einem Formular, das dabei offen bleiben soll.
+  if (document.getElementById('image-choice-modal').classList.contains('open')) {
+    window.closeModal?.('image-choice-modal');
+    return;
+  }
   window.closeLightbox?.();
   window.closeDetail?.();
   window.hidePopover?.();

@@ -23,7 +23,7 @@
 // ══════════════════════════════════════════════════════════════════════
 
 import { state } from './state.js';
-import { esc, parseDate, artistLogoSrc, artistLogoClass, haversineKm, jsArg, safeUrl, imgUrl } from './utils.js';
+import { esc, artistKey, parseDate, artistLogoSrc, artistLogoClass, haversineKm, jsArg, safeUrl, imgUrl } from './utils.js';
 import { openModal, closeModal, switchTab, showAlert } from './ui.js';
 import { reloadCatalogue, apiCall } from './api.js';
 import { openNotifEventModal } from './notifications.js';
@@ -411,59 +411,99 @@ export function openAddFavouriteModal() {
 }
 
 /**
- * Input handler for the favourite search field: debounces 400ms before
- * triggering a search; ignores queries shorter than 2 characters.
+ * Suchfeld im Dialog: Treffer aus der eigenen Artist-Liste erscheinen sofort,
+ * die von Eventim nach kurzer Tipppause.
  */
 export function onFavSearchInput() {
   const q = document.getElementById('fav-search-input').value.trim();
   clearTimeout(_favSearchTimeout);
-  if (q.length < 2) return;
-  _favSearchTimeout = setTimeout(()=>doFavSearch(q), 400);
+  if (q.length < 2) { document.getElementById('fav-search-results').innerHTML = ''; return; }
+  renderFavResults(q, { loading: true });
+  _favSearchTimeout = setTimeout(() => doFavSearch(q), 400);
 }
 
 /**
- * Search Eventim's artist catalogue for `q` and render the results as
- * follow buttons in the add-favourite modal.
+ * Suchtreffer zusammenführen: zuerst Artists aus der Liste, dann was es nur bei
+ * Eventim gibt. `canCreate`: Kein Treffer heißt genau so wie die Eingabe.
+ * @param {string} q
+ * @param {import('./state.js').Artist[]} artists
+ * @param {{name: string, event_count: number}[]} eventim
+ */
+export function mergeArtistResults(q, artists, eventim) {
+  const key = artistKey(q);
+  const byKey = new Map(eventim.map(e => [artistKey(e.name), e]));
+  const local = artists
+    .filter(a => artistKey(a.name).includes(key) || artistKey(a.eventim_name).includes(key))
+    .sort((a, b) => Number(artistKey(b.name).startsWith(key)) - Number(artistKey(a.name).startsWith(key)))
+    .slice(0, 8)
+    .map(a => ({ name: a.name, followed: !!a.followed, eventim: byKey.get(artistKey(a.eventim_name || a.name)) || null }));
+  const known = new Set(artists.flatMap(a => [artistKey(a.name), artistKey(a.eventim_name)]));
+  const remote = eventim.filter(e => !known.has(artistKey(e.name)));
+  return { local, remote, canCreate: !known.has(key) && !byKey.has(key) };
+}
+
+/** @param {string} q @param {{eventim?: any[], loading?: boolean, error?: string}} [opts] */
+function renderFavResults(q, { eventim = [], loading = false, error = '' } = {}) {
+  const { local, remote, canCreate } = mergeArtistResults(q, state.artists, eventim);
+  const events = e => (e ? `${esc(e.event_count)} anstehende Events bei Eventim` : '');
+  const row = (name, sub, action) => `<div class="fav-suggestion" style="padding:10px 0">
+      <div style="min-width:0"><div style="font-size:14px;overflow-wrap:anywhere">${esc(name)}</div>
+        ${sub ? `<div style="font-size:11px;color:var(--muted)">${sub}</div>` : ''}</div>${action}</div>`;
+  const follow = (name, eventimName) =>
+    `<button class="btn-sm" onclick="addFavouriteArtist(${jsArg(name)},${jsArg(eventimName)})">${icon('star')} Folgen</button>`;
+  const group = (title, rows) => (rows ? `<div class="fav-result-title">${title}</div>${rows}` : '');
+  document.getElementById('fav-search-results').innerHTML =
+    group('Aus der Artist-Liste', local.map(a => row(a.name, events(a.eventim),
+      a.followed ? `<span class="fav-result-done">${icon('star-filled')} Favorit</span>` : follow(a.name, a.eventim?.name || ''))).join(''))
+    + group('Bei Eventim', remote.map(e => row(e.name, events(e), follow(e.name, e.name))).join(''))
+    + (loading ? '<div class="fav-loading">Suche auf Eventim…</div>' : '')
+    + (error ? `<div class="fav-empty">Eventim ist gerade nicht erreichbar (${esc(error)}).</div>` : '')
+    + (!loading && canCreate ? group('Nicht dabei?', row(`„${q}“`, 'Neu anlegen, danach kannst du Logo und Foto hinzufügen',
+      `<button class="btn-sm" onclick="addFavouriteArtist(${jsArg(q)},'')">${icon('plus')} Anlegen</button>`)) : '');
+}
+
+/**
+ * Eventim nach `q` durchsuchen und die Trefferliste ergänzen. Antworten auf
+ * eine inzwischen geänderte Eingabe werden verworfen.
  * @param {string} q
  */
 export async function doFavSearch(q) {
-  const el = document.getElementById('fav-search-results');
-  el.innerHTML = `<div class="fav-loading">⏳ Suche auf Eventim…</div>`;
+  const current = () => document.getElementById('fav-search-input').value.trim() === q;
   try {
     const r = await fetch(`/api/eventim/artist-search?q=${encodeURIComponent(q)}`);
     const data = await r.json();
     if (data.error) throw new Error(data.error);
-    const found = data.artists || [];
-    if (!found.length) { el.innerHTML=`<div class="fav-empty">Keine Treffer für „${esc(q)}".</div>`; return; }
-    el.innerHTML = found.map(a=>`
-      <div class="fav-suggestion" style="padding:10px 0">
-        <div>
-          <div style="font-size:14px">${esc(a.name)}</div>
-          <div style="font-size:11px;color:var(--muted)">${esc(a.event_count)} anstehende Events</div>
-        </div>
-        <button class="btn-sm" onclick="addFavouriteArtist(${jsArg(a.name)})">${icon('star-filled')} Folgen</button>
-      </div>`).join('');
-  } catch(err) {
-    el.innerHTML = `<div class="fav-empty">Fehler: ${esc(err.message)}</div>`;
+    if (current()) renderFavResults(q, { eventim: data.artists || [] });
+  } catch (err) {
+    if (current()) renderFavResults(q, { error: err.message });
   }
 }
 
 /**
- * Follow an Eventim artist: PUT (if already in the catalogue) or POST
- * (new artist), reload the catalogue, close the modal and switch to the
- * favourites tab.
- * @param {string} eventimName
+ * Artist zu den Favoriten hinzufügen. Gab es ihn noch nicht in der Liste,
+ * öffnet sich seine Karte, um Logo und Foto zu ergänzen.
+ * @param {string} name
+ * @param {string} [eventimName] leer, wenn es keinen Treffer bei Eventim gibt
  */
-export async function addFavouriteArtist(eventimName) {
-  const existing = state.artists.find(a=>a.name.toLowerCase()===eventimName.toLowerCase()&&a.id);
+export async function addFavouriteArtist(name, eventimName = '') {
+  const key = artistKey(name);
+  const known = state.artists.find(a => artistKey(a.name) === key || artistKey(a.eventim_name) === key);
+  const link = eventimName ? { eventim_name: eventimName } : {};
+  let added = null;
   try {
-    if (existing) await apiCall('/api/artists/' + encodeURIComponent(existing.id), 'PUT', { followed: true, eventim_name: eventimName });
-    else await apiCall('/api/artists', 'POST', { name: eventimName, followed: true, eventim_name: eventimName });
+    if (known?.id) await apiCall('/api/artists/' + encodeURIComponent(known.id), 'PUT', { followed: true, ...link });
+    else {
+      const saved = await apiCall('/api/artists', 'POST', { name, followed: true, ...link });
+      // Der Server kann eine andere Schreibweise einem vorhandenen Artist zuordnen.
+      if (!known && !state.artists.some(a => a.id === saved.id)) added = saved;
+    }
     await reloadCatalogue();
   } catch (err) { showAlert(err.message, 'Fehler'); return; }
   closeModal('add-fav-modal');
-  const favTab = document.querySelector('.tab:nth-child(3)');
+  const favTab = /** @type {HTMLElement | null} */ (document.querySelector('.tab[onclick*="favourites"]'));
   if (favTab) switchTab('favourites', favTab);
+  window.dispatchEvent(new CustomEvent('datachange')); // Hervorhebung in Lineups
+  if (added) window.openArtistDetail?.(state.artists.find(a => a.id === added.id) || added);
 }
 
 // Re-render when the layout mode flips so the accordion/detail switch is

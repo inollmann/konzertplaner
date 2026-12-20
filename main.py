@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import re
@@ -7,6 +8,7 @@ from flask import Flask, Response, jsonify, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 
 from accounts import account_bp, admin_bp, json_body
+from artist_images import fetch_image, suggest_images
 from auth import auth_enabled, current_user, init_auth, require_admin
 from catalogue import (
     create_artist,
@@ -158,7 +160,14 @@ def index():
 
 @app.route("/service-worker.js")
 def service_worker():
-    return send_from_directory(str(BASE_DIR / "static"), "service-worker.js")
+    """Serve the service worker with a version that changes with any frontend file."""
+    static = BASE_DIR / "static"
+    digest = hashlib.sha256()
+    for path in sorted([static / "index.html", *static.glob("*.css"), *static.glob("js/*.js")]):
+        digest.update(path.name.encode() + b"\0" + path.read_bytes())
+    script = (static / "service-worker.js").read_text(encoding="utf-8")
+    script = script.replace("konzertplaner-dev", f"konzertplaner-{digest.hexdigest()[:16]}")
+    return Response(script, mimetype="text/javascript", headers={"Cache-Control": "no-cache"})
 
 
 @app.route("/design-tool")
@@ -578,6 +587,21 @@ def delete_artist_route(aid):
     require_admin()
     delete_artist(aid)
     return jsonify({"ok": True})
+
+
+@app.route("/api/artist-images")
+def get_artist_images():
+    """Logo and photo suggestions from public music databases."""
+    name = request.args.get("q", "").strip()[:200]
+    if not name:
+        raise ApiError(400, "Der Name fehlt")
+    return jsonify(suggest_images(name))
+
+
+@app.route("/api/artist-images/file")
+def get_artist_image_file():
+    data, mime = fetch_image(request.args.get("url", ""))
+    return Response(data, mimetype=mime, headers={"Cache-Control": "private, max-age=86400"})
 
 
 # ── Catalogue: Venues ─────────────────────────────────────────────────────────

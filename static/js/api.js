@@ -8,7 +8,7 @@
 // ══════════════════════════════════════════════════════════════════════
 
 import { state, getEvent } from './state.js';
-import { fetchAuthStatus } from './auth.js';
+import { fetchAuthStatus, writesRunning } from './auth.js';
 import { showAlert } from './ui.js';
 
 const STATUS_TEXT = {
@@ -151,6 +151,10 @@ async function syncKv(kvKey, lsKey, stateKey) {
 const _kvPending = {};
 /** @type {Map<string, Promise<boolean>>} laufende PUTs je Schlüssel */
 const _kvSending = new Map();
+
+/** Ob gerade etwas gespeichert wird; solange lädt update.js die Seite nicht neu. */
+export const savesRunning = () =>
+  writesRunning() || _kvSending.size > 0 || Object.keys(_kvPending).length > 0;
 
 const kvBusy = key => key in _kvPending || _kvSending.has(key);
 
@@ -407,6 +411,7 @@ export async function toggleFollow(artistId, follow) {
   try {
     await apiCall('/api/artists/' + encodeURIComponent(artistId), 'PUT', { followed: follow });
     await reloadCatalogue();
+    window.dispatchEvent(new CustomEvent('datachange')); // Hervorhebung in Lineups
   } catch (err) { showAlert(err.message, 'Fehler'); }
 }
 

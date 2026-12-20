@@ -2,6 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="UTF-8">
+<script src="/static/js/update.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Konzertplaner</title>
 <link rel="icon" type="image/png" href="/static/icon-32x32.png">
@@ -170,10 +171,10 @@
     </div>
     <div class="list-sort">
       <span>Sortierung:</span>
-      <button class="filter-chip active-list-sort" id="lsort-date-asc" onclick="setListSort('date-asc')">Datum ↑</button>
-      <button class="filter-chip" id="lsort-date-desc" onclick="setListSort('date-desc')">Datum ↓</button>
-      <button class="filter-chip" id="lsort-price-asc" onclick="setListSort('price-asc')">Preis ↑</button>
-      <button class="filter-chip" id="lsort-price-desc" onclick="setListSort('price-desc')">Preis ↓</button>
+      <button class="filter-chip active-list-sort" id="lsort-date-asc" onclick="setListSort('date-asc')">Datum <svg class="ic" aria-hidden="true"><use href="#i-arrow-up"/></svg></button>
+      <button class="filter-chip" id="lsort-date-desc" onclick="setListSort('date-desc')">Datum <svg class="ic" aria-hidden="true"><use href="#i-arrow-down"/></svg></button>
+      <button class="filter-chip" id="lsort-price-asc" onclick="setListSort('price-asc')">Preis <svg class="ic" aria-hidden="true"><use href="#i-arrow-up"/></svg></button>
+      <button class="filter-chip" id="lsort-price-desc" onclick="setListSort('price-desc')">Preis <svg class="ic" aria-hidden="true"><use href="#i-arrow-down"/></svg></button>
     </div>
   </div>
   <div id="event-list"></div>
@@ -507,8 +508,11 @@
          ondragenter="admDragEnter(event)" ondragleave="admDragLeave(event)" ondrop="admHandleDrop(event)"
          tabindex="0" title="Bild hochladen, Drag & Drop oder Strg+V">
       <svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg>
-      <span>Bild hierher ziehen, klicken oder Strg+V</span>
+      <span class="for-mouse">Bild hierher ziehen, klicken oder Strg+V</span>
+      <span class="for-touch">Bild vom Gerät auswählen</span>
     </div>
+    <button type="button" class="btn-sm" id="adm-paste" onclick="admPasteImage()" hidden>Kopiertes Bild einfügen</button>
+    <div id="adm-suggest"></div>
   </div>
 
   <!-- Name field -->
@@ -596,18 +600,15 @@
  </div>
 
   <!-- ── Image destination choice modal ─────────────────────────────── -->
-  <div class="modal-backdrop" id="adm-upload-choice-modal" onclick="closeMbg('adm-upload-choice-modal',event)">
+  <div class="modal-backdrop" id="image-choice-modal" onclick="closeMbg('image-choice-modal',event)">
    <div class="modal" style="max-width:480px">
     <div class="modal-title">
       <span>Bild hinzufügen</span>
-      <button class="btn-close" onclick="closeModal('adm-upload-choice-modal')"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
+      <button class="btn-close" onclick="closeModal('image-choice-modal')"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <div class="adm-choice-preview-wrap"><img id="adm-choice-preview" alt=""></div>
     <p class="adm-choice-hint">Wohin soll das Bild?</p>
-    <div class="adm-choice-actions">
-      <button class="btn-save" onclick="admChooseDest('logo')">Logo</button>
-      <button class="btn-save" onclick="admChooseDest('photo')">Bandfoto</button>
-    </div>
+    <div class="adm-choice-actions" id="image-choice-actions"></div>
    </div>
   </div>
 
@@ -1053,7 +1054,7 @@
       <div class="ac-drop" id="fav-search-drop"></div>
     </div>
   </div>
-  <div id="fav-search-results" style="max-height:280px;overflow-y:auto"></div>
+  <div id="fav-search-results" style="max-height:min(420px,50vh);overflow-y:auto"></div>
  </div>
 </div>
 
@@ -1078,19 +1079,5 @@
   <img class="lightbox-img" id="lightbox-img" alt="" loading="lazy">
 </div>
 
-<!-- Service Worker Registration -->
-<script>
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/service-worker.js')
-        .then((registration) => {
-          console.log('SW registriert:', registration.scope);
-        })
-        .catch((error) => {
-          console.log('SW Registrierung fehlgeschlagen:', error);
-        });
-    });
-  }
-</script>
 </body>
 </html>
