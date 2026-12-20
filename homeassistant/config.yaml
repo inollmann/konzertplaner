@@ -1,5 +1,5 @@
 name: Konzertplaner
-version: "0.2.0"
+version: "0.3.0"
 slug: konzertplaner
 description: Lokaler Konzert- und Tourplaner (Flask + SQLite)
 url: https://github.com/inollmann/konzertplaner
@@ -17,9 +17,11 @@ webui: http://[HOST]:[PORT:5000]/
 panel_icon: mdi:music-circle
 panel_title: Konzertplaner
 options:
+  password: null
   log_level: info
   database_url: ""
 schema:
+  password: password
   log_level: list(trace|debug|info|notice|warning|error|fatal)
   database_url: str?
 environment:

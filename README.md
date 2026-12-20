@@ -7,10 +7,12 @@ Lokales Planungstool für Konzerte und Touren — Flask-Backend + Vanilla-JS-Sin
 ```
 konzertplaner/
 ├── main.py            Flask-Server & API (~30 Routes)
+├── auth.py            Optionaler Passwort-Login (KP_PASSWORD)
 ├── concert.py         Datenmodelle (Tour/Festival/Concert/Artist/Venue)
 ├── db.py              DB-Layer (SQLModel-Engine, CRUD, JSON-Migration)
 ├── models.py          SQLModel-Tabellen (Image, EventRow, ArtistRow, VenueRow)
 ├── static/            SPA ohne Build-Step (index.html, js/, style.css, PWA-Assets)
+├── templates/         Login-Seite (login.html)
 ├── data/              SQLite-DB + Legacy-Migrationsquelle (events.json, catalogue.json)
 ├── scripts/           Hilfsskripte (z. B. PostgreSQL → SQLite Migration)
 ├── homeassistant/     Home-Assistant-Add-on (config.yaml, Dockerfile, run.sh)
@@ -69,10 +71,23 @@ Docker Compose nutzt SQLite; die Datenbank liegt im gemounteten Ordner `./data` 
 Das Projekt kann als Home-Assistant-Add-on (HAOS) installiert werden. Siehe [`homeassistant/DOCS.md`](homeassistant/DOCS.md). Kurzfassung:
 
 1. In HA unter **Einstellungen → Add-ons → Add-on-Store → Repositories** die URL `https://github.com/inollmann/konzertplaner` hinzufügen.
-2. Add-on **Konzertplaner** installieren und starten.
+2. Add-on **Konzertplaner** installieren, in der Konfiguration ein Passwort setzen und starten.
 3. Oberfläche über `http://<HA-HOST>:8069` öffnen (fester Port aus `config.yaml`).
 
 Die Daten liegen unter `/data/konzertplaner.db` und sind damit in HA-Backups enthalten.
+
+---
+
+## Anmeldung (`KP_PASSWORD`)
+
+Ist die Umgebungsvariable `KP_PASSWORD` gesetzt, verlangt die App ein Passwort. **Ohne Passwort ist sie für jeden offen, der sie erreichen kann** — vor einer Freigabe ins Internet also unbedingt setzen.
+
+```bash
+KP_PASSWORD='ein-langes-passwort' python main.py
+KP_PASSWORD='ein-langes-passwort' docker compose up --build
+```
+
+Jedes Gerät bleibt nach der Anmeldung ein Jahr ab der letzten Nutzung angemeldet. Ein neues Passwort meldet alle Geräte ab. Über das Internet nur per HTTPS zugreifen (z. B. Tailscale Funnel).
 
 ---
 

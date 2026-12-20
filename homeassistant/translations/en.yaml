@@ -1,4 +1,9 @@
 configuration:
+  password:
+    name: Password
+    description: >-
+      Password for logging in to Konzertplaner, at least 10 characters.
+      Changing it logs out all devices.
   log_level:
     name: Log level
     description: Verbosity of the application logs.

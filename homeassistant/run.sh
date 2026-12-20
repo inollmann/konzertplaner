@@ -5,8 +5,18 @@ CONFIG_PATH=/data/options.json
 
 LOG_LEVEL="$(jq --raw-output '.log_level // "info"' "$CONFIG_PATH")"
 DATABASE_URL="$(jq --raw-output '.database_url // ""' "$CONFIG_PATH")"
+KP_PASSWORD="$(jq --raw-output '.password // ""' "$CONFIG_PATH")"
 
-# Enable the Werkzeug debugger/reloader only for verbose log levels.
+# Fail closed: never start without a usable password (and never log it).
+if [ "${#KP_PASSWORD}" -lt 10 ]; then
+    echo "[konzertplaner] FEHLER: Es ist kein Passwort oder eines mit weniger als 10 Zeichen gesetzt." >&2
+    echo "[konzertplaner] Bitte in der Add-on-Konfiguration die Option 'password' setzen und das Add-on neu starten." >&2
+    exit 1
+fi
+export KP_PASSWORD
+
+# Enable Flask's debug mode/reloader only for verbose log levels. The Werkzeug
+# debugger stays off regardless: main.py disables it when a password is set.
 if [ "$LOG_LEVEL" = "debug" ] || [ "$LOG_LEVEL" = "trace" ]; then
     export KP_DEBUG=1
 else

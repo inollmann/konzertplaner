@@ -1,4 +1,9 @@
 configuration:
+  password:
+    name: Passwort
+    description: >-
+      Passwort für die Anmeldung am Konzertplaner, mindestens 10 Zeichen. Eine
+      Änderung meldet alle Geräte ab.
   log_level:
     name: Log-Level
     description: Ausführlichkeit der Anwendungs-Logs.

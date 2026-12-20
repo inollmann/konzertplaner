@@ -5,6 +5,7 @@ from pathlib import Path
 
 from flask import Flask, Response, jsonify, request, send_from_directory
 
+from auth import auth_enabled, init_auth
 from concert import Artist, Event, Festival, Tour, Venue
 from db import (
     create_image,
@@ -37,6 +38,7 @@ app = Flask(
 )
 
 init_db()
+init_auth(app, os.environ.get("KP_PASSWORD"))
 
 
 def allowed_file(fn: str) -> bool:
@@ -1249,4 +1251,13 @@ if __name__ == "__main__":
     # debug is off so the process runs as a plain single-process server.
     debug = os.environ.get("KP_DEBUG", "1") not in ("0", "false", "False")
     port = int(os.environ.get("PORT", "5000"))
-    app.run(host="0.0.0.0", port=port, debug=debug, use_reloader=debug)
+    # The Werkzeug debugger answers its requests before Flask's before_request
+    # hooks run, i.e. it bypasses the login and would offer a remote Python
+    # console. Never enable it when a password is set.
+    app.run(
+        host="0.0.0.0",
+        port=port,
+        debug=debug,
+        use_reloader=debug,
+        use_debugger=debug and not auth_enabled(app),
+    )

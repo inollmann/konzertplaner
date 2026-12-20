@@ -7,8 +7,9 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy app files
-COPY main.py concert.py db.py models.py ./
+COPY main.py auth.py concert.py db.py models.py ./
 COPY static/ static/
+COPY templates/ templates/
 
 # Data directory: holds the SQLite database and legacy migration sources
 RUN mkdir -p data

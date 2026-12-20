@@ -72,3 +72,13 @@ class KvRow(SQLModel, table=True):
     key: str = Field(primary_key=True)
     value: Any = Field(sa_column=Column(JSON().with_variant(JSONB, "postgresql")))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class AppSecretRow(SQLModel, table=True):
+    """Server-side secrets (e.g. the session signing secret). Deliberately not
+    part of `kv`, which clients can read and write through /api/kv."""
+
+    __tablename__ = "app_secrets"
+
+    name: str = Field(primary_key=True)
+    value: str = ""

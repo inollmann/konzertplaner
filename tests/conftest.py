@@ -27,6 +27,8 @@ import os
 # importing `main`).
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 os.environ.setdefault("KP_TESTING", "1")
+# Tests run without a login; test_auth.py enables it via `configure_auth`.
+os.environ.pop("KP_PASSWORD", None)
 
 import db  # noqa: E402
 

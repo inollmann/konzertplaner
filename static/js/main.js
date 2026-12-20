@@ -12,6 +12,8 @@
 //   5. Registers global keydown/click handlers.
 // ══════════════════════════════════════════════════════════════════════
 
+// Muss zuerst stehen: umhüllt window.fetch, bevor andere Module laden.
+import { initAuth } from './auth.js';
 import { state } from './state.js';
 import { loadTheme, applyCustomCss } from './theme.js';
 import { fetchAll } from './api.js';
@@ -39,6 +41,7 @@ async function boot() {
 }
 
 boot();
+initAuth();
 
 // ── Background polling for favourite-artist events ─────────────────────
 setTimeout(() => { checkFavArtistEvents(); startFavPolling(); checkForUpdate(); }, 5000);

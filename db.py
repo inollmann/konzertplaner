@@ -7,16 +7,18 @@ On first boot, if the DB is empty and JSON files exist, data is auto-migrated.
 
 import json
 import os
+import secrets
 import uuid
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
 from sqlalchemy import inspect as sa_inspect
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from concert import Artist, Concert, Event, Festival, Tour, Venue
-from models import ArtistRow, EventRow, Image, KvRow, VenueRow
+from models import AppSecretRow, ArtistRow, EventRow, Image, KvRow, VenueRow
 
 # ── Engine ────────────────────────────────────────────────────────────────────
 
@@ -449,6 +451,25 @@ def set_kv(key: str, value: Any) -> None:
             row.value = value
             row.updated_at = datetime.now(UTC)
         s.commit()
+
+
+# ── App secrets (never exposed through the API) ───────────────────────────────
+
+
+def get_or_create_secret(name: str) -> bytes:
+    """Return the random 32-byte secret `name`, creating it on first use."""
+    with session() as s:
+        row = s.get(AppSecretRow, name)
+        if row is None:
+            row = AppSecretRow(name=name, value=secrets.token_hex(32))
+            s.add(row)
+            try:
+                s.commit()
+            except IntegrityError:
+                # Another process created it in the meantime: use that one.
+                s.rollback()
+                row = s.exec(select(AppSecretRow).where(AppSecretRow.name == name)).one()
+        return bytes.fromhex(row.value)
 
 
 # ── Auto-migration from JSON + on-disk images ─────────────────────────────────

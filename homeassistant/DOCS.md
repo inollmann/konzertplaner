@@ -12,7 +12,8 @@ Home-Assistant-Backups mitgesichert.
 1. In Home Assistant zu **Einstellungen → Add-ons → Add-on-Store** wechseln.
 2. Oben rechts auf das Drei-Punkte-Menü → **Repositories** klicken.
 3. `https://github.com/inollmann/konzertplaner` hinzufügen.
-4. Das Add-on **Konzertplaner** installieren und starten.
+4. Das Add-on **Konzertplaner** installieren.
+5. Unter **Konfiguration** ein Passwort setzen und das Add-on starten.
 
 ## Zugriff
 
@@ -29,8 +30,21 @@ im Repository angepasst werden.
 
 | Option | Beschreibung |
 |---|---|
+| `password` | **Pflicht.** Passwort für die Anmeldung, mindestens 10 Zeichen. Ohne gültiges Passwort startet das Add-on nicht. |
 | `log_level` | Ausführlichkeit der Logs (`trace` … `fatal`). |
 | `database_url` | Optional. Leer lassen für die eingebaute SQLite-Datenbank. |
+
+### Anmeldung
+
+- Jedes Gerät meldet sich einmal mit dem Passwort an und bleibt ein Jahr
+  angemeldet. Jede Nutzung verlängert diesen Zeitraum.
+- Wird das Passwort geändert, sind nach dem Neustart alle Geräte abgemeldet.
+- Nach 5 Fehlversuchen innerhalb von 15 Minuten ist die Anmeldung für die
+  betreffende IP-Adresse vorübergehend gesperrt.
+- Auch Einladungslinks (`/invite/…`) funktionieren nur nach Anmeldung.
+- Von unterwegs die HTTPS-Adresse verwenden (z. B. Tailscale Funnel). Der
+  direkte Zugriff im LAN über `http://` ist unverschlüsselt, dort wird auch das
+  Passwort im Klartext übertragen.
 
 ### PostgreSQL verwenden
 

@@ -13,6 +13,7 @@
 // ══════════════════════════════════════════════════════════════════════
 
 import * as api       from './api.js';
+import * as auth      from './auth.js';
 import * as calendar  from './calendar.js';
 import * as catalogues from './catalogues.js';
 import * as editor    from './event-editor.js';
@@ -36,7 +37,7 @@ import * as ui        from './ui.js';
 const w = /** @type {any} */ (window);
 
 for (const [name, mod] of Object.entries({
-  api, calendar, catalogues, editor, eventim, favourites, filters,
+  api, auth, calendar, catalogues, editor, eventim, favourites, filters,
   icons, list, logoEditor, map, notifs, ratings, road, shows, state, theme, tools, ui, updates,
 })) {
   for (const [exportName, value] of Object.entries(mod)) {

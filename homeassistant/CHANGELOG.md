@@ -12,3 +12,14 @@
 - Konzertliste-Redesign
 - Festival-Import
 - Eventim-Fix
+
+## 0.3.0
+
+- **Wichtig:** Nach dem Update muss in der Add-on-Konfiguration die neue Option
+  `password` (mindestens 10 Zeichen) gesetzt werden, vorher startet das Add-on
+  nicht.
+- Anmeldung mit Passwort. Jedes Gerät bleibt ein Jahr ab der letzten Nutzung
+  angemeldet.
+- Einladungslinks funktionieren nur noch nach Anmeldung.
+- Erscheint die App nach dem Update leer, einmal neu laden (alter
+  Zwischenspeicher im Browser).
