@@ -39,6 +39,14 @@
   Datenbank im Container, die bei Updates verloren geht. In diesem Fall vor dem
   Update in der App unter **Backup** exportieren und danach importieren.
 
+## 0.6.1
+
+- Favoriten sind in der Konzertliste nur noch im Lineup hervorgehoben, nicht mehr in
+  der Kopfzeile mit dem Tournamen.
+- Die Karte ist bei dunklem Hintergrund dunkel und bei hellem hell, auch mit eigenen
+  Farben.
+- Unter Kalender und 3D-Straße zeigt ein Zeitstrahl alle Events des Jahres.
+
 ## 0.6.0
 
 - Die installierte App aktualisiert sich nach einem Update selbst. Cache leeren oder

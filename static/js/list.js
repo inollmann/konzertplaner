@@ -378,7 +378,6 @@ export function renderTourCard(tour, isPast) {
     ? tour.concerts.filter(c => [...state.activeFilters].some(f => c.tags.includes(f)))
     : tour.concerts;
   const withPeople = showsPeople(tour);
-  const isFav = favouriteCheck(state.artists);
   const peopleOf = c => (withPeople ? concertPeople(tour, c) : []);
   const todayIso = localIso(new Date());
   const next = isPast ? '' : nextUpcomingDate({ ...tour, concerts }, todayIso);
@@ -395,7 +394,7 @@ export function renderTourCard(tour, isPast) {
   const blockCount = concerts.length >= 2 ? concerts.length : 0;
   return rowHtml('', tour.id, `${esc([].concat(tour.artist).join(" + "))} ${esc(tour.tour_name||'')}${peopleLabel(tour)}`, tour.poster, icon('music'), {
     badge: '<span class="type-badge tour">Tour</span>',
-    title: esc([].concat(tour.artist).join(" + ")), subtitle: esc(tour.tour_name), support: tour.support.map(a => actHtml(a, isFav)).join(' \u00b7 '),
+    title: esc([].concat(tour.artist).join(" + ")), subtitle: esc(tour.tour_name), support: esc(tour.support.join(' \u00b7 ')),
     countdown: countdownHtml(next),
   }, body, blockCount);
 }

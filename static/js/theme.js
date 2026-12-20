@@ -108,6 +108,24 @@ export function getActiveTheme() {
 }
 
 /**
+ * Ob eine Farbe dunkel wirkt (wahrgenommene Helligkeit unter der Hälfte).
+ * @param {string} hex `#rrggbb`
+ */
+export function isDarkColor(hex) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+  return 0.299 * r + 0.587 * g + 0.114 * b < 128;
+}
+
+/**
+ * `.dark-bg` am Wurzelelement setzen; davon hängt die dunkle Karte ab. Es zählt
+ * der echte Hintergrund, nicht das Preset: Er kann überall selbst gewählt sein.
+ */
+function syncDarkBg() {
+  const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+  document.documentElement.classList.toggle('dark-bg', isDarkColor(toHexColor(bg)));
+}
+
+/**
  * Apply a named preset: clear all inline color tokens, apply the preset
  * base, then layer any per-preset manual overrides. Persists the active
  * key and toggles `.light` for the light preset. Overrides are preserved.
@@ -120,12 +138,14 @@ export function applyTheme(themeKey) {
   Object.entries(getOverrides(themeKey)).forEach(([k, v]) => document.documentElement.style.setProperty(k, v));
   localStorage.setItem(LS_THEME, themeKey);
   document.documentElement.classList.toggle('light', preset.isLight === true);
+  syncDarkBg();
   buildColorGrid();
 }
 
 /** Set one token and persist it as an override for the active preset. */
 export function saveColors(key, val) {
   document.documentElement.style.setProperty(key, val);
+  syncDarkBg();
   const themeKey = getActiveTheme();
   const overrides = getOverrides(themeKey);
   overrides[key] = val;
@@ -174,6 +194,7 @@ export function resetColors() {
   localStorage.removeItem(LS_THEME);
   COLOR_VARS.forEach(c => document.documentElement.style.removeProperty(c.key));
   document.documentElement.classList.remove('light');
+  syncDarkBg();
   buildColorGrid();
 }
 
@@ -190,6 +211,7 @@ export function applyCustomCss() {
   style.id = 'kp-custom-css';
   style.textContent = css;
   document.head.appendChild(style);
+  syncDarkBg();
 }
 
 function toHexColor(val) {

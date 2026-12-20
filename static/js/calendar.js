@@ -16,6 +16,7 @@ import { state, today } from './state.js';
 import { localIso, esc } from './utils.js';
 import { eventVisible } from './filters.js';
 import { showPopover, hidePopover } from './ui.js';
+import { renderYearStrip } from './year-strip.js';
 
 /**
  * Render the month grid for `state.calYear` / `state.calMonth`. Tours are
@@ -94,6 +95,7 @@ export function renderCalendar() {
     cell.appendChild(evDiv);
     grid.appendChild(cell);
   }
+  renderYearStrip();
 }
 
 /**

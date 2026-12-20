@@ -74,6 +74,7 @@ The available project skills are stored in `.agents/skills`.
 | `ratings.js` | Rating storage, rating bars, artist rating summaries |
 | `calendar.js` | Month-grid calendar view |
 | `timeline.js` | Epoch-based virtualized horizontal timeline |
+| `year-strip.js` | Year timeline below calendar and road, drawn by `renderCalendar()` |
 | `map.js` | Leaflet map, geocoding, `resetMap()` (extracted from duplicated code) |
 | `shows.js` | Shows tab: rated events grouped/sorted, histograms |
 | `event-editor.js` | Create/edit tour/festival modal, pill tags, concert blocks |
@@ -164,7 +165,7 @@ CI (`.github/workflows/ci.yml`) runs on every push to `main` and on PRs across s
 - **Lint (ruff)**: `uv run ruff check` + `uv run ruff format --check`
 - **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 537 tests; 7 e2e tests deselected by default via `-m "not e2e"`
 - **Typecheck (tsc)**: `npx tsc --noEmit` (uses `tsconfig.json`, `checkJs: true`)
-- **Tests (vitest)**: `npm test` — 243 tests across `static/js/*.test.js`
+- **Tests (vitest)**: `npm test` — 250 tests across `static/js/*.test.js`
 - **E2E (Playwright)**: `uv run pytest -m e2e` (chromium)
 - **Docker build**: `docker build .`
 

@@ -600,7 +600,6 @@ main { padding: var(--space-10) var(--space-12); min-height: calc(100vh - 174px)
 .is-fav { color: var(--fav-color); }
 .is-fav svg { width: .85em; height: .85em; vertical-align: -.08em; }
 .lu-chip.is-fav, .band-chip.is-fav, .act-chip.is-fav { color: var(--fav-color); border-color: color-mix(in srgb, var(--fav-color) 55%, transparent); background: color-mix(in srgb, var(--fav-color) 12%, transparent); }
-.row-head-sub .event-support .is-fav { color: var(--fav-color); }
 .lu-chips.is-assumed .lu-chip { cursor: help; }
 /* Mittlere Breite: Festival-Lineup in eigener Zeile unter Ort und Preis */
 @container cb (min-width: 520.02px) and (max-width: 720px) {
@@ -686,6 +685,7 @@ main { padding: var(--space-10) var(--space-12); min-height: calc(100vh - 174px)
 .band-chip { font-size: 12px; padding: var(--space-1) var(--space-5); border-radius: var(--radius-pill); background: color-mix(in srgb,var(--festival) 10%,transparent); color: var(--festival); border: 1px solid color-mix(in srgb,var(--festival) 25%,transparent); }
 
 /* ─── Calendar layout (2-col: calendar + road) ───────────────────── */
+#tab-calendar { --ys-dot: 14px; --ys-height: calc(5 * var(--ys-dot) + 16px); }
 .calendar-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(420px, 640px);
@@ -702,7 +702,8 @@ main { padding: var(--space-10) var(--space-12); min-height: calc(100vh - 174px)
   /* Feste Höhe = Viewport minus App-Chrome (Header + Tab-Leiste +
      Filterleiste ≈ 174px) und dem main-Innenabstand oben/unten, damit das
      Panel ohne Seiten-Scrollen vollständig sichtbar ist. */
-  height: calc(100vh - 174px - var(--space-10) - var(--space-10));
+  /* … und minus dem Jahres-Zeitstrahl darunter samt Abstand. */
+  height: calc(100vh - 174px - var(--space-10) - var(--space-10) - var(--ys-height) - var(--space-7));
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -784,6 +785,34 @@ main { padding: var(--space-10) var(--space-12); min-height: calc(100vh - 174px)
 }
 .road-canvas:active { cursor: grabbing; }
 .road-canvas canvas { display: block; width: 100%; height: 100%; }
+
+/* ─── Jahres-Zeitstrahl ──────────────────────────────────────────── */
+.year-strip { height: var(--ys-height); margin-top: var(--space-7); padding: 0 calc(var(--ys-dot) / 2); }
+.year-strip-track {
+  position: relative; height: 100%; isolation: isolate;
+  --ys-mid: calc(2.5 * var(--ys-dot)); /* Höhe der Linie: Mitte der fünf Spuren */
+}
+.ys-month { position: absolute; top: 0; bottom: 0; z-index: -2; pointer-events: none; }
+.ys-month + .ys-month { border-left: 1px solid color-mix(in srgb, var(--muted) 35%, transparent); }
+.ys-month span { position: absolute; inset: auto 0 0; text-align: center; font-size: 10px; line-height: 12px; color: var(--muted); }
+.ys-line {
+  position: absolute; z-index: -1; left: 0; right: 0; top: calc(var(--ys-mid) - 12px); height: 24px; pointer-events: none;
+  border: solid var(--accent); border-width: 0 2px;
+  background: linear-gradient(var(--accent), var(--accent)) center / 100% 2px no-repeat;
+}
+.ys-dot {
+  --lane: 0;
+  position: absolute; width: var(--ys-dot); height: var(--ys-dot); margin-left: calc(var(--ys-dot) / -2);
+  top: calc(var(--ys-mid) + (var(--lane) - .5) * var(--ys-dot));
+  box-sizing: border-box; border: 2.5px solid var(--ring); border-radius: 50%; padding: 1px; cursor: pointer;
+  background: linear-gradient(var(--dot), var(--dot)) content-box, var(--bg);
+}
+.ys-dot.is-tour { --ring: var(--tour); }
+.ys-dot.is-festival { --ring: var(--festival); }
+.ys-dot.tag-is-tickets { --dot: var(--tickets-color); }
+.ys-dot.tag-is-watchlist { --dot: var(--watch-color); }
+.ys-dot.tag-is-none { --dot: var(--muted); }
+.ys-dot:hover, .ys-dot:focus-visible { transform: scale(1.4); z-index: 1; }
 
 /* festival logo in detail view */
 .detail-festival-logo {
@@ -887,6 +916,10 @@ main { padding: var(--space-10) var(--space-12); min-height: calc(100vh - 174px)
 .btn-save-marker:hover { opacity: 0.9; }
 /* Leaflet overrides for dark mode */
 .leaflet-container { background: var(--surface); }
+/* Dunkler Hintergrund: OSM-Kacheln umkehren, Farbtöne (Wasser blau, Wald grün) bleiben. */
+.dark-bg .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.9) contrast(.9) saturate(.6); }
+.leaflet-container .leaflet-control-attribution { background: color-mix(in srgb, var(--surface) 80%, transparent); color: var(--muted); }
+.leaflet-container .leaflet-control-attribution a { color: var(--link); }
 .leaflet-popup-content-wrapper { background: var(--surface); color: var(--text); border-radius: var(--radius-md); }
 .leaflet-popup-tip { background: var(--surface); }
 .leaflet-control-zoom a { background: var(--surface) !important; color: var(--text) !important; border-color: var(--border) !important; }
@@ -1790,6 +1823,8 @@ input.search-input::placeholder { color: var(--muted); }
   #map-container { height: calc(100% - 120px); }
 }
 
+/* Neben der Straße dürfen die Wochen flacher werden, damit der Zeitstrahl mit auf die Seite passt. */
+@media (min-width: 1101px) { .cal-cell { min-height: 56px; } }
 @media (max-width: 1100px) {
   .calendar-layout { grid-template-columns: 1fr; }
   .road-panel { position: static; height: auto; }

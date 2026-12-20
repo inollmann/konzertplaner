@@ -133,26 +133,35 @@ export function closeLightbox() {
 /**
  * Position and fill the calendar/concert popover from a concert object.
  * Accepts both MouseEvent (positioned at cursor) and FocusEvent (positioned
- * at the element's bounding rect).
+ * at the element's bounding rect). Stays inside the window.
  * @param {any} e trigger event
- * @param {any} c concert descriptor with artist/date/time/venue/price
+ * @param {any} c concert descriptor with artist/date/time/venue/price,
+ *   optionally subtitle and tags
  */
 export function showPopover(e, c) {
   const p = document.getElementById('popover');
   p.innerHTML = `<div class="pop-title">${esc(c.artist || '')}</div>
-    <div class="pop-row">${icon('calendar')} <span>${fmtDateLong(c.date)}${c.end_date ? ' – ' + fmtDateLong(c.end_date) : ''}</span></div>
+    ${c.subtitle ? `<div class="pop-row">${esc(c.subtitle)}</div>` : ''}
+    <div class="pop-row">${icon('calendar')} <span>${fmtDateLong(c.date)}${c.end_date && c.end_date !== c.date ? ' – ' + fmtDateLong(c.end_date) : ''}</span></div>
     ${c.time ? `<div class="pop-row">${icon('clock')} <span>${esc(c.time)} Uhr</span></div>` : ''}
-    <div class="pop-row">${icon('map-pin')} <span>${esc(c.venue)}, ${esc(c.city)}</span></div>
-    ${c.price ? `<div class="pop-row">€ <span>${fmtPrice(c.price)}</span></div>` : ''}`;
-  let x, y;
+    <div class="pop-row">${icon('map-pin')} <span>${esc([c.venue, c.city].filter(Boolean).join(', '))}</span></div>
+    ${c.price ? `<div class="pop-row">€ <span>${fmtPrice(c.price)}</span></div>` : ''}
+    ${c.tags?.includes('tickets') ? `<div class="pop-row">${icon('ticket')} <span>Tickets gekauft</span></div>`
+      : c.tags?.includes('watchlist') ? `<div class="pop-row">${icon('bookmark')} <span>Merkliste</span></div>` : ''}`;
+  let x, y, above;
   if (typeof e.clientX === 'number') {
     x = e.clientX + 12;
     y = e.clientY - 10;
+    above = e.clientY - 12;
   } else {
     const rect = (e.currentTarget || e.target)?.getBoundingClientRect?.();
     x = (rect?.left ?? 0) + 12;
     y = (rect?.bottom ?? 0) + 4;
+    above = (rect?.top ?? 0) - 4;
   }
+  // Am rechten und unteren Rand nach links bzw. über den Auslöser ausweichen.
+  x = Math.max(8, Math.min(x, window.innerWidth - p.offsetWidth - 8));
+  if (y + p.offsetHeight > window.innerHeight - 8) y = Math.max(8, above - p.offsetHeight);
   p.style.left = x + 'px';
   p.style.top = y + 'px';
   p.classList.add('vis');

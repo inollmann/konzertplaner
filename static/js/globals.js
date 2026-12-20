@@ -37,6 +37,7 @@ import * as road      from './road.js';
 import * as session   from './session.js';
 import * as sharing   from './sharing.js';
 import * as shows     from './shows.js';
+import * as yearStrip from './year-strip.js';
 import * as state     from './state.js';
 import * as theme     from './theme.js';
 import * as tools     from './tools.js';
@@ -46,7 +47,7 @@ const w = /** @type {any} */ (window);
 
 for (const [name, mod] of Object.entries({
   access, accounts, admin, api, artistImages, auth, avatar, avatarEditor, calendar, catalogues, editor, eventim, favourites, filters,
-  icons, list, logoEditor, map, notifs, notifSync, ratings, road, session, sharing, shows, state, theme, tools, ui,
+  icons, list, logoEditor, map, notifs, notifSync, ratings, road, session, sharing, shows, state, theme, tools, ui, yearStrip,
 })) {
   for (const [exportName, value] of Object.entries(mod)) {
     w[exportName] = value;
