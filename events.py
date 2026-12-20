@@ -726,9 +726,19 @@ def mark_notifications_read(user_id: str, ids: list[str] | None) -> None:
 # ── Ratings ───────────────────────────────────────────────────────────────────
 
 
-def set_ratings(user_id: str, ratings: dict) -> None:
+def _merge_ratings(row: UserKv | None, changes: dict) -> dict:
+    ratings = dict(row.value) if row and isinstance(row.value, dict) else {}
+    for eid, acts in changes.items():
+        old = ratings.get(eid)
+        merged = {**(old if isinstance(old, dict) else {}), **acts}
+        ratings[eid] = {act: value for act, value in merged.items() if value is not None}
+    return ratings
+
+
+def set_ratings(user_id: str, ratings: dict, *, partial: bool = False) -> None:
     """Store the account's ratings. Outdated names, e.g. from a device that was
-    offline during a merge, are replaced by the ones used in the event."""
+    offline during a merge, are replaced by the ones used in the event.
+    With `partial`, `ratings` only holds changes (None removes a rating)."""
     with db.write_session() as s:
         names = catalogue.load_names(s)
         rows = s.exec(
@@ -748,6 +758,8 @@ def set_ratings(user_id: str, ratings: dict) -> None:
 
         ratings = {k: dict(v) if isinstance(v, dict) else v for k, v in ratings.items()}
         db.rename_acts(ratings, current_name)
+        if partial:
+            ratings = _merge_ratings(s.get(UserKv, (user_id, "ratings")), ratings)
         s.merge(UserKv(user_id=user_id, key="ratings", value=ratings, updated_at=datetime.now(UTC)))
 
 

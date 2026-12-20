@@ -96,7 +96,7 @@ describe('KV sync', () => {
     vi.stubGlobal('fetch', fetchMock);
     adoptAccount(ADMIN);
     saveKv('ratings', { e: 1 });
-    expect(cancelPendingKv()).toEqual({ ratings: { e: 1 } });
+    expect(cancelPendingKv()).toMatchObject({ ratings: { blob: { e: 1 }, patch: false } });
     forgetAccount();
     saveKv('ratings', { e: 2 });
     await vi.advanceTimersByTimeAsync(1000);

@@ -147,6 +147,7 @@ export async function initMap() {
   }
 
   try {
+    mapEl.innerHTML = ''; // „Lade Karte...“ schiene sonst durch ladende Kacheln
     mapInstance = L.map('map').setView([51.1657, 10.4515], 6);
   } catch (e) {
     document.getElementById('map').innerHTML = '<div style="padding:20px;color:red">Fehler beim Erstellen der Karte: ' + esc(e.message) + '</div>';
@@ -272,9 +273,6 @@ export async function initMap() {
   if (mapMarkers.length > 0) {
     const group = L.featureGroup(mapMarkers);
     mapInstance.fitBounds(group.getBounds().pad(0.1));
-  }
-  if (mapEl && mapEl.firstChild && mapEl.firstChild.tagName === 'DIV') {
-    mapEl.innerHTML = '';
   }
   setTimeout(() => mapInstance?.invalidateSize(), 300);
 }

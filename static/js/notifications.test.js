@@ -1,5 +1,5 @@
 import { state } from './state.js';
-import { cancelPendingKv, saveKv, withServerRatings, reloadEvents, replaceEvent, eventPayload } from './api.js';
+import { cancelPendingKv, saveKv, saveRating, restorePendingKv, withServerRatings, reloadEvents, replaceEvent, eventPayload } from './api.js';
 import { loadNotifications, pollNotifications } from './notif-sync.js';
 import { mergeNotifs, notifTitle, renderNotifPanel, updateNotifBadge } from './notifications.js';
 
@@ -130,6 +130,65 @@ describe('server side rating changes', () => {
     const action = vi.fn();
     await expect(withServerRatings(action)).rejects.toThrow('Bewertungen');
     expect(action).not.toHaveBeenCalled();
+  });
+});
+
+describe('saving single ratings', () => {
+  /** @type {Array<[string, any]>} */
+  let sent;
+  let status;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    sent = [];
+    status = 200;
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+      if (url === '/api/auth/status') return json({ user: ME });
+      sent.push([init.method, JSON.parse(init.body)]);
+      return json({}, status);
+    }));
+  });
+  afterEach(() => { cancelPendingKv(); vi.useRealTimers(); });
+
+  it('sends only the changes, collected in one request', async () => {
+    state.ratings = { alt: { Band: 1 } };
+    saveRating('e', 'A', 7); saveRating('e', 'B', 3); saveRating('e', 'A', null);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(sent).toEqual([['PATCH', { e: { A: null, B: 3 } }]]);
+  });
+
+  it('repeats failed changes without overwriting newer ones', async () => {
+    status = 500;
+    saveRating('e', 'A', 1); saveRating('e', 'B', 2);
+    await vi.advanceTimersByTimeAsync(500);
+    status = 200;
+    saveRating('e', 'A', 9);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(sent[1]).toEqual(['PATCH', { e: { A: 9, B: 2 } }]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sent).toHaveLength(2);
+  });
+
+  it('retries on its own', async () => {
+    status = 500;
+    saveRating('e', 'A', 1);
+    await vi.advanceTimersByTimeAsync(500);
+    status = 200;
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(sent.map(([, body]) => body)).toEqual([{ e: { A: 1 } }, { e: { A: 1 } }]);
+  });
+
+  it('stays a partial change after a failed logout', async () => {
+    saveRating('e', 'A', 1);
+    restorePendingKv(cancelPendingKv());
+    await vi.advanceTimersByTimeAsync(500);
+    expect(sent).toEqual([['PATCH', { e: { A: 1 } }]]);
+  });
+
+  it('adds a change to a pending full replacement (backup)', async () => {
+    saveKv('ratings', { x: { A: 1 } });
+    saveRating('x', 'B', 2);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(sent).toEqual([['PUT', { x: { A: 1, B: 2 } }]]);
   });
 });
 

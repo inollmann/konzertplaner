@@ -39,6 +39,15 @@
   Datenbank im Container, die bei Updates verloren geht. In diesem Fall vor dem
   Update in der App unter **Backup** exportieren und danach importieren.
 
+## 0.6.2
+
+- Bewertungen von mehreren Geräten überschreiben sich nicht mehr gegenseitig. Klappt
+  das Speichern nicht, versucht es die geöffnete App von selbst erneut.
+- Die Seiten sind am Handy nicht mehr breiter als der Bildschirm. Auch Kartenfilter,
+  Bewertungsleisten, Export und Venue-Liste passen jetzt hinein.
+- Benachrichtigungen zu Favoriten werden auf dem Server gespeichert und damit auf
+  allen Geräten angezeigt.
+
 ## 0.6.1
 
 - Favoriten sind in der Konzertliste nur noch im Lineup hervorgehoben, nicht mehr in

@@ -111,6 +111,7 @@ Specs: `plans/benutzerkonten.md`, overridden in part by `plans/multi-user-0.5.md
 - `DELETE /api/events/<id>` only ends the own membership; the last member deletes the event.
 - Personal: tags (`event_tags`), `note` (`event_members`), ratings and other kv values, `followed`. `comment` is shared.
 - Others see a person only as `{id, name, avatar}`. `name` is computed by `db.display_names()`; usernames are for admins only. Messages of ticket requests go only to sender and recipient.
+- Single ratings are saved with `PATCH /api/kv/ratings` (changes only); a `PUT` replaces everything (backup restore).
 - Ratings are keyed by act name, so renames and merges must go through `db.edit_ratings()`.
 - Images are readable only if uploaded by the account, used in the artist catalogue or in an own event, or a profile picture. New image references are checked the same way.
 - Content from other accounts is untrusted: validate in `validation.py`, escape in the frontend.
@@ -163,9 +164,9 @@ Proxies `https://public-api.eventim.com` to dodge browser CORS. `_eventim_get()`
 
 CI (`.github/workflows/ci.yml`) runs on every push to `main` and on PRs across six jobs:
 - **Lint (ruff)**: `uv run ruff check` + `uv run ruff format --check`
-- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 537 tests; 7 e2e tests deselected by default via `-m "not e2e"`
+- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 540 tests; 7 e2e tests deselected by default via `-m "not e2e"`
 - **Typecheck (tsc)**: `npx tsc --noEmit` (uses `tsconfig.json`, `checkJs: true`)
-- **Tests (vitest)**: `npm test` — 250 tests across `static/js/*.test.js`
+- **Tests (vitest)**: `npm test` — 255 tests across `static/js/*.test.js`
 - **E2E (Playwright)**: `uv run pytest -m e2e` (chromium)
 - **Docker build**: `docker build .`
 

@@ -13,13 +13,13 @@
 import { state, getEvent } from './state.js';
 import { esc, localIso, eventLatestDate, fmtDateShort, pipColor, jsArg } from './utils.js';
 import { icon } from './icons.js';
-import { saveKv } from './api.js';
+import { saveRating } from './api.js';
 
-/** Persist `state.ratings` to localStorage (instant UI cache) and push to
- *  the server KV store (debounced) so ratings sync across devices. */
-export function saveRatings() {
+/** Persist `state.ratings` to localStorage (instant UI cache) and push the
+ *  changed rating to the server (debounced) so it syncs across devices. */
+function persistRating(eventId, act, val) {
   localStorage.setItem('kp-ratings', JSON.stringify(state.ratings));
-  saveKv('ratings', state.ratings);
+  saveRating(eventId, act, val);
 }
 
 /**
@@ -44,7 +44,7 @@ export function getRating(eventId, act) {
 export function setRating(eventId, act, val) {
   if (!Object.hasOwn(state.ratings, eventId)) state.ratings[eventId] = {};
   state.ratings[eventId][act] = val;
-  saveRatings();
+  persistRating(eventId, act, val);
   refreshAfterRating(eventId);
 }
 
@@ -56,7 +56,7 @@ export function setRating(eventId, act, val) {
  */
 export function resetRating(eventId, act) {
   if (Object.hasOwn(state.ratings, eventId)) delete state.ratings[eventId][act];
-  saveRatings();
+  persistRating(eventId, act, null);
   refreshAfterRating(eventId);
 }
 

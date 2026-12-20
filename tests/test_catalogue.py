@@ -353,3 +353,38 @@ def test_storage_of_a_database_file(tmp_path, monkeypatch):
     assert info["total_bytes"] > 4096
     assert info["free_bytes"] > 0
     assert info["copies"] == [{"name": "x-vor-0.4.0.db", "bytes": 3}]
+
+
+def test_single_ratings_do_not_overwrite_others(accounts):
+    bob = accounts.join("bob")
+    ev = tour(bob, concert(support_present=["Op"]), artist=["Alt"], support=["Op"])
+    url, eid = "/api/kv/ratings", ev["id"]
+    assert bob.patch(url, json={eid: {"Alt": 8}}).status_code == 200  # nothing stored yet
+    bob.patch(url, json={eid: {"Op": 3}, "x": {"B": 1}})
+    assert bob.get(url).get_json() == {eid: {"Alt": 8, "Op": 3}, "x": {"B": 1}}
+    bob.patch(url, json={eid: {"Op": None}, "x": {"B": 2}})
+    assert bob.get(url).get_json() == {eid: {"Alt": 8}, "x": {"B": 2}}
+    assert accounts.admin.get(url).status_code == 404
+    # A device that still uses the old name changes the same rating.
+    artist = catalogue(bob)["Alt"]["id"]
+    accounts.admin.put(f"/api/artists/{artist}", json={"name": "Neu"})
+    for body in ([], {eid: 5}, {eid: None}):
+        assert bob.patch(url, json=body).status_code == 400
+    assert bob.get(url).get_json() == {eid: {"Neu": 8}, "x": {"B": 2}}
+
+
+def test_single_rating_under_a_merged_name(client):
+    ev = tour(client, concert(), artist=["Band"])
+    client.put("/api/kv/ratings", json={ev["id"]: {"Band": 6}})
+    client.patch("/api/kv/ratings", json={ev["id"]: {"BAND": 9}})
+    assert client.get("/api/kv/ratings").get_json() == {ev["id"]: {"Band": 9}}
+    client.patch("/api/kv/ratings", json={ev["id"]: {"BAND": None}})
+    assert client.get("/api/kv/ratings").get_json() == {ev["id"]: {}}
+
+
+def test_favourite_notifications_are_a_list(client):
+    url = "/api/kv/notifications"
+    assert client.put(url, json=[{"id": "a", "read": True}]).status_code == 200
+    assert client.get(url).get_json() == [{"id": "a", "read": True}]
+    assert client.put(url, json={"a": 1}).status_code == 400
+    assert client.put("/api/kv/ratings", json=[]).status_code == 400

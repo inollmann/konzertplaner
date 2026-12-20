@@ -147,7 +147,11 @@ async function syncKv(kvKey, lsKey, stateKey) {
 
 // ── KV sync: debounced per-key PUT ─────────────────────────────────────────────
 
-/** @type {Record<string, {timer: any, blob: any, uid: string}>} */
+const RETRY_MS = 30_000;
+
+/** `patch`: `blob` enthält nur geänderte Bewertungen statt des ganzen Werts.
+ *  @typedef {{timer: any, blob: any, uid: string, patch: boolean}} KvEntry */
+/** @type {Record<string, KvEntry>} */
 const _kvPending = {};
 /** @type {Map<string, Promise<boolean>>} laufende PUTs je Schlüssel */
 const _kvSending = new Map();
@@ -167,10 +171,49 @@ const kvBusy = key => key in _kvPending || _kvSending.has(key);
  * @param {any} blob
  */
 export function saveKv(kvKey, blob) {
+  queueKv(kvKey, blob, false);
+}
+
+/**
+ * Eine Bewertung speichern (`null` löscht sie). Nur die Änderung wird gesendet,
+ * damit ein Gerät mit altem Stand keine neueren Bewertungen überschreibt.
+ * @param {string} eventId
+ * @param {string} act
+ * @param {number | null} value
+ */
+export function saveRating(eventId, act, value) {
+  queueKv('ratings', { [eventId]: { [act]: value } }, true);
+}
+
+/** @param {string} kvKey @param {any} blob @param {boolean} patch */
+function queueKv(kvKey, blob, patch, delay = 400) {
   const uid = state.user?.id;
   if (!uid) return;
-  clearTimeout(_kvPending[kvKey]?.timer);
-  _kvPending[kvKey] = { timer: setTimeout(() => sendKv(kvKey), 400), blob, uid };
+  const before = _kvPending[kvKey];
+  clearTimeout(before?.timer);
+  if (patch && before?.uid === uid) {
+    blob = mergeRatings(before.blob, blob);
+    patch = before.patch;
+  }
+  _kvPending[kvKey] = { timer: setTimeout(() => sendKv(kvKey), delay), blob, uid, patch };
+}
+
+/** `changes` über `base` legen; beide `{eventId: {act: value}}`. */
+function mergeRatings(base, changes) {
+  const out = { ...base };
+  for (const [id, acts] of Object.entries(changes)) {
+    out[id] = { ...(Object.hasOwn(out, id) ? out[id] : {}), ...acts };
+  }
+  return out;
+}
+
+/** Bewertungen nach einem Ausfall erneut versuchen; inzwischen neuere gehen vor. @param {KvEntry} entry */
+function retryRatings(entry) {
+  const newer = _kvPending.ratings;
+  if (newer && !newer.patch) return; // ersetzt ohnehin alles
+  delete _kvPending.ratings;
+  clearTimeout(newer?.timer);
+  queueKv('ratings', newer ? mergeRatings(entry.blob, newer.blob) : entry.blob, true, RETRY_MS);
 }
 
 /**
@@ -179,13 +222,16 @@ export function saveKv(kvKey, blob) {
  * @returns {Promise<boolean>} ob der Server den Wert hat
  */
 async function sendKv(kvKey) {
-  const entry = _kvPending[kvKey];
-  if (!entry) return _kvSending.get(kvKey) ?? true;
-  clearTimeout(entry.timer);
-  delete _kvPending[kvKey];
   const before = _kvSending.get(kvKey);
+  if (!_kvPending[kvKey]) return before ?? true;
+  clearTimeout(_kvPending[kvKey].timer);
   const run = (async () => {
-    await before;
+    const ok = await before;
+    // Erst jetzt entnehmen: Scheitert der laufende PUT, ist seine Änderung hier mit drin.
+    const entry = _kvPending[kvKey];
+    if (!entry) return ok ?? true;
+    clearTimeout(entry.timer);
+    delete _kvPending[kvKey];
     try {
       // Das Cookie gilt für alle Tabs: anderswo kann sich inzwischen ein
       // anderes Konto angemeldet haben, dem diese Daten nicht gehören.
@@ -193,12 +239,16 @@ async function sendKv(kvKey) {
       if (state.user?.id !== entry.uid) return false;
       if (user?.id !== entry.uid) { location.reload(); return false; }
       const r = await fetch(`/api/kv/${kvKey}`, {
-        method: 'PUT',
+        method: entry.patch ? 'PATCH' : 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(entry.blob),
       });
+      if (r.status >= 500 && entry.patch) retryRatings(entry);
       return r.ok;
-    } catch { return false; /* offline — keep going, sync next boot */ }
+    } catch {
+      if (entry.patch) retryRatings(entry);
+      return false; /* offline — keep going, sync next boot */
+    }
   })();
   _kvSending.set(kvKey, run);
   const ok = await run;
@@ -246,16 +296,21 @@ export async function syncRatings() {
 
 /**
  * Ausstehende saveKv-Aufrufe verwerfen (vor dem Abmelden).
- * @returns {Record<string, any>} die nicht gesendeten Werte je Schlüssel
+ * @returns {Record<string, KvEntry>} die nicht gesendeten Werte je Schlüssel
  */
 export function cancelPendingKv() {
   const out = {};
-  for (const [key, { timer, blob }] of Object.entries(_kvPending)) {
-    clearTimeout(timer);
+  for (const [key, entry] of Object.entries(_kvPending)) {
+    clearTimeout(entry.timer);
     delete _kvPending[key];
-    out[key] = blob;
+    out[key] = entry;
   }
   return out;
+}
+
+/** Verworfene Aufrufe doch senden (Abmelden fehlgeschlagen). @param {Record<string, KvEntry>} entries */
+export function restorePendingKv(entries) {
+  for (const [key, { blob, patch }] of Object.entries(entries)) queueKv(key, blob, patch);
 }
 
 /**

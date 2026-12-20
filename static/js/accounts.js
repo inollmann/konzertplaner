@@ -9,7 +9,7 @@
 import { state } from './state.js';
 import { esc } from './utils.js';
 import { openModal, closeModal, closeDrawer, showAlert, showConfirm, copyText } from './ui.js';
-import { apiCall, cancelPendingKv, saveKv, reloadEvents } from './api.js';
+import { apiCall, cancelPendingKv, restorePendingKv, reloadEvents } from './api.js';
 import { fetchAuthStatus } from './auth.js';
 import { avatarHtml } from './avatar.js';
 import { forgetAccount } from './session.js';
@@ -86,7 +86,7 @@ export async function logout() {
   try {
     await apiCall('/api/auth/logout', 'POST');
   } catch {
-    Object.entries(pending).forEach(([k, v]) => saveKv(k, v));
+    restorePendingKv(pending);
     showAlert('Abmelden fehlgeschlagen. Bitte versuche es erneut.');
     return;
   }

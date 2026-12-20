@@ -687,12 +687,23 @@ def get_kv_route(key):
 @app.route("/api/kv/<key>", methods=["PUT"])
 def set_kv_route(key):
     data = request.get_json(silent=True)
-    if not isinstance(data, dict):
-        raise ApiError(400, "JSON-Objekt erwartet")
+    # "notifications" is a list, everything else an object.
+    if not isinstance(data, list if key == "notifications" else dict):
+        raise ApiError(400, "Ungültige Daten")
     if key == "ratings":
         set_ratings(current_user().id, data)
     else:
         set_user_kv(current_user().id, _kv_key(key), data)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/kv/ratings", methods=["PATCH"])
+def patch_ratings_route():
+    """Only the changed ratings, so a device with outdated data overwrites nothing."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not all(isinstance(v, dict) for v in data.values()):
+        raise ApiError(400, "JSON-Objekt erwartet")
+    set_ratings(current_user().id, data, partial=True)
     return jsonify({"ok": True})
 
 
