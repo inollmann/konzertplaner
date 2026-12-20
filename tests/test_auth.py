@@ -1,4 +1,4 @@
-"""Tests for the single-password login (`auth.py`)."""
+"""Tests for the login, sessions and access check (`auth.py`)."""
 
 import re
 from concurrent.futures import ThreadPoolExecutor
@@ -20,8 +20,7 @@ YEAR = 365 * 24 * 3600
 @pytest.fixture
 def secured(test_engine):
     auth.configure_auth(main.app, PASSWORD)
-    yield main.app
-    auth.configure_auth(main.app, None)
+    return main.app
 
 
 @pytest.fixture
@@ -36,12 +35,15 @@ def clock(monkeypatch):
     return now
 
 
-def do_login(client, password=PASSWORD, next_url="/", ip=None, **kwargs):
+def do_login(client, password=PASSWORD, next_url="/", ip=None, username="admin", **kwargs):
     headers = kwargs.pop("headers", {})
     if ip:
         headers = {**headers, "X-Forwarded-For": ip}
     return client.post(
-        "/login", data={"password": password, "next": next_url}, headers=headers, **kwargs
+        "/login",
+        data={"username": username, "password": password, "next": next_url},
+        headers=headers,
+        **kwargs,
     )
 
 
@@ -84,7 +86,7 @@ def test_every_non_public_route_refuses_anonymous(anon):
 
 
 def test_public_endpoints_are_exactly_the_expected_ones():
-    assert auth.PUBLIC_ENDPOINTS == {"login", "auth_status", "service_worker"}
+    assert auth.PUBLIC_ENDPOINTS == {"login", "join", "auth_status", "service_worker"}
     endpoints = {rule.endpoint for rule in main.app.url_map.iter_rules()}
     assert auth.PUBLIC_ENDPOINTS <= endpoints
 
@@ -153,7 +155,7 @@ def test_login_page(anon):
     assert response.status_code == 200
     assert response.headers["Cache-Control"] == "no-store"
     assert "/design-tool" in response.text
-    assert "Falsches Passwort" not in response.text
+    assert "Benutzername oder Passwort falsch" not in response.text
 
 
 def test_login_success_redirects_to_next(anon):
@@ -167,14 +169,17 @@ def test_login_success_redirects_to_next(anon):
 def test_wrong_password(anon, password):
     response = do_login(anon, password)
     assert response.status_code == 401
-    assert "Falsches Passwort" in response.text
+    assert "Benutzername oder Passwort falsch" in response.text
     assert response.headers["Cache-Control"] == "no-store"
     assert not cookie_header(response)
     assert anon.get("/api/events").status_code == 401
 
 
 def test_password_in_query_string_is_ignored(anon):
-    assert anon.post("/login", query_string={"password": PASSWORD}).status_code == 401
+    assert (
+        anon.post("/login", query_string={"username": "admin", "password": PASSWORD}).status_code
+        == 401
+    )
 
 
 def test_login_page_redirects_when_logged_in(user):
@@ -257,15 +262,14 @@ def test_forged_cookie_is_rejected(anon):
 def test_session_survives_restart_but_not_password_change(user):
     auth.configure_auth(main.app, PASSWORD)
     assert user.get("/api/events").status_code == 200
-    # Grab the cookie: a refused request may delete it from the client.
-    value = user.get_cookie("kp_session").value
 
     auth.configure_auth(main.app, "ein-anderes-passwort")
     assert user.get("/api/events").status_code == 401
 
-    auth.configure_auth(main.app, PASSWORD)
-    user.set_cookie("kp_session", value)
-    assert user.get("/api/events").status_code == 200
+
+def test_cookie_holds_no_account_data(user):
+    with user.session_transaction() as sess:
+        assert set(sess) == {"token", "_permanent"}
 
 
 # ── Throttling ────────────────────────────────────────────────────────────────
@@ -298,22 +302,37 @@ def test_success_resets_own_attempts_only(anon, clock):
     assert do_login(anon, "falsch", ip="203.0.113.2").status_code == 429
 
 
+def test_own_login_does_not_reset_guesses_at_other_accounts(anon, clock):
+    """An account holder must not get unlimited guesses at the admin password."""
+    db.redeem_user_invite(
+        db.create_user_invite("hash").token_hash,
+        auth.generate_password_hash(PASSWORD),
+        "eve",
+        "Eve",
+    )
+    for _ in range(auth.MAX_FAILURES_PER_IP - 1):
+        assert do_login(anon, "falsch").status_code == 401
+        assert do_login(anon, username="eve").status_code == 303
+    assert do_login(anon, "falsch").status_code == 401
+    assert do_login(anon, "falsch").status_code == 429
+
+
 def test_throttle_global_and_bounded(clock):
     throttle = auth.LoginThrottle()
     for i in range(auth.MAX_FAILURES_TOTAL):
-        assert throttle.reserve(f"ip-{i}") == 0
+        assert throttle.reserve(f"ip-{i}", "x") == 0
     for i in range(1000):
-        assert throttle.reserve(f"other-{i}") == auth.THROTTLE_WINDOW
+        assert throttle.reserve(f"other-{i}", "x") == auth.THROTTLE_WINDOW
     assert len(throttle._attempts) == auth.MAX_FAILURES_TOTAL
     clock[0] += auth.THROTTLE_WINDOW
-    assert throttle.reserve("other-1") == 0
+    assert throttle.reserve("other-1", "x") == 0
     assert len(throttle._attempts) == 1
 
 
 def test_throttle_is_atomic():
     throttle = auth.LoginThrottle()
     with ThreadPoolExecutor(16) as pool:
-        results = list(pool.map(lambda _: throttle.reserve("ip"), range(200)))
+        results = list(pool.map(lambda _: throttle.reserve("ip", "x"), range(200)))
     assert results.count(0) == auth.MAX_FAILURES_PER_IP
 
 
@@ -339,11 +358,22 @@ def test_client_ip(remote, forwarded, expected):
 
 def test_status_and_logout(anon):
     url = "/api/auth/status"
-    assert anon.get(url).get_json() == {"enabled": True, "authenticated": False}
+    logged_out = {"enabled": True, "authenticated": False, "user": None}
+    assert anon.get(url).get_json() == logged_out
     do_login(anon)
-    assert anon.get(url).get_json() == {"enabled": True, "authenticated": True}
+    value = anon.get_cookie("kp_session").value
+    body = anon.get(url).get_json()
+    assert (body["enabled"], body["authenticated"]) == (True, True)
+    assert body["user"] == {
+        "id": db.find_user("admin").id,
+        "username": "admin",
+        "name": "Admin",
+        "is_admin": True,
+    }
     assert anon.post("/api/auth/logout").get_json() == {"ok": True}
-    assert anon.get(url).get_json() == {"enabled": True, "authenticated": False}
+    assert anon.get(url).get_json() == logged_out
+    # A copy of the cookie is worthless as well: the session ended on the server.
+    anon.set_cookie("kp_session", value)
     assert anon.get("/api/events").status_code == 401
 
 
@@ -355,7 +385,8 @@ def test_disabled_mode_is_open(client, password):
     assert client.get("/api/events").status_code == 200
     assert client.get("/static/js/main.js").status_code == 200
     status = client.get("/api/auth/status").get_json()
-    assert status == {"enabled": False, "authenticated": True}
+    assert (status["enabled"], status["authenticated"]) == (False, True)
+    assert status["user"]["username"] == "admin"
     response = client.get("/login?next=/design-tool")
     assert (response.status_code, response.location) == (302, "/design-tool")
     assert do_login(client, "egal").status_code == 302

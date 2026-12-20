@@ -9,7 +9,7 @@
 // ══════════════════════════════════════════════════════════════════════
 
 import { state } from './state.js';
-import { esc, fmtDateLong, fmtPrice } from './utils.js';
+import { esc, fmtDateLong, fmtPrice, imgUrl, jsArg } from './utils.js';
 import { icon } from './icons.js';
 
 /**
@@ -92,8 +92,8 @@ export function closeDrawer() {
  */
 export function posterEl(poster, placeholder) {
   if (!poster) return `<div class="event-poster-placeholder">${placeholder}</div>`;
-  return `<img class="event-poster" src="/api/img/${poster}" alt=""
-    onclick="event.stopPropagation();openLightbox('/api/img/${poster}')" title="Poster vergrößern"
+  return `<img class="event-poster" src="${imgUrl(poster)}" alt=""
+    onclick="event.stopPropagation();openLightbox(${jsArg(imgUrl(poster))})" title="Poster vergrößern"
     style="cursor:zoom-in">`;
 }
 
@@ -142,6 +142,25 @@ export function showPopover(e, c) {
 /** Hide the popover. */
 export function hidePopover() {
   document.getElementById('popover').classList.remove('vis');
+}
+
+/**
+ * Text in die Zwischenablage kopieren. Über http (Heimnetz) gibt es
+ * `navigator.clipboard` nicht, dort hilft `execCommand`.
+ * @param {string} text
+ * @returns {Promise<boolean>}
+ */
+export async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* Ersatzweg unten */ }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.cssText = 'position:fixed;opacity:0';
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch { /* nicht unterstützt */ }
+  ta.remove();
+  return ok;
 }
 
 /**

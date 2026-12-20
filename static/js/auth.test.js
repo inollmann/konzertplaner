@@ -1,5 +1,5 @@
-// Tests for the fetch wrapper and logout. auth.js wraps window.fetch at
-// import time, so each test stubs fetch first and imports a fresh module.
+// Tests for the fetch wrapper. auth.js wraps window.fetch at import time, so
+// each test stubs fetch first and imports a fresh module.
 
 const res = (status, headers = {}, body = '{}') => new Response(body, { status, headers });
 const AUTH = { 'X-KP-Auth': 'required' };
@@ -21,10 +21,7 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-  document.body.innerHTML = '';
-});
+afterEach(() => vi.unstubAllGlobals());
 
 describe('fetch wrapper', () => {
   it('redirects once on marked 401 and never resolves', async () => {
@@ -60,32 +57,12 @@ describe('fetch wrapper', () => {
   });
 });
 
-describe('logout', () => {
-  it('posts and navigates to /login', async () => {
-    fetchMock.mockResolvedValue(res(200, {}, '{"ok":true}'));
-    const { logout } = await load();
-    await logout();
-    expect(fetchMock).toHaveBeenCalledWith('/api/auth/logout', { method: 'POST' });
-    expect(assign).toHaveBeenCalledWith('/login');
-  });
-
-  it('stays on the page and reports a failure', async () => {
-    const showAlert = vi.fn();
-    vi.stubGlobal('showAlert', showAlert);
-    fetchMock.mockResolvedValue(res(500));
-    const { logout } = await load();
-    await logout();
-    expect(assign).not.toHaveBeenCalled();
-    expect(showAlert).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('initAuth', () => {
-  it.each([[true, false], [false, true]])('enabled=%s sets hidden=%s', async (enabled, hidden) => {
-    document.body.innerHTML = '<div id="auth-logout" hidden></div>';
-    fetchMock.mockResolvedValue(res(200, {}, JSON.stringify({ enabled, authenticated: true })));
-    const { initAuth } = await load();
-    await initAuth();
-    expect(document.getElementById('auth-logout').hidden).toBe(hidden);
+describe('fetchAuthStatus', () => {
+  it('returns the status and throws on server errors', async () => {
+    const { fetchAuthStatus } = await load();
+    fetchMock.mockResolvedValueOnce(res(200, {}, '{"enabled":true,"authenticated":true,"user":null}'));
+    expect((await fetchAuthStatus()).enabled).toBe(true);
+    fetchMock.mockResolvedValueOnce(res(500));
+    await expect(fetchAuthStatus()).rejects.toThrow('500');
   });
 });

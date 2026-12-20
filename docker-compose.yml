@@ -11,8 +11,9 @@ services:
       # external server (this compose file ships no Postgres service), e.g.:
       #   DATABASE_URL: postgresql+psycopg://kp:kp@host:5432/kp
       KP_DEBUG: "0"
-      # Password for the login page. Set it in the shell or in a .env file next
-      # to this file. Empty = no login, anyone who can reach the port has access.
+      # Password of the first account, "admin". Set it in the shell or in a .env
+      # file next to this file. Never set = no login, anyone who can reach the
+      # port has access. A new value resets that account's password.
       KP_PASSWORD: "${KP_PASSWORD:-}"
     volumes:
       # Read-write: holds the SQLite database (konzertplaner.db) plus the

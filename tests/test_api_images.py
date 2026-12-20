@@ -19,7 +19,7 @@ def test_upload_poster_success(client):
 def test_upload_poster_no_file(client):
     resp = client.post("/api/upload-poster", data={}, content_type="multipart/form-data")
     assert resp.status_code == 400
-    assert resp.get_json() == {"error": "No file"}
+    assert resp.get_json() == {"error": "Keine Datei"}
 
 
 def test_upload_poster_disallowed_extension(client):
@@ -31,7 +31,7 @@ def test_upload_poster_disallowed_extension(client):
         content_type="multipart/form-data",
     )
     assert resp.status_code == 400
-    assert resp.get_json() == {"error": "Type not allowed"}
+    assert resp.get_json() == {"error": "Dateityp nicht erlaubt"}
 
 
 def test_upload_poster_allowed_extensions(client):
@@ -75,7 +75,7 @@ def test_upload_logo_with_type_photo(client):
 def test_upload_logo_no_file(client):
     resp = client.post("/api/upload-logo", data={}, content_type="multipart/form-data")
     assert resp.status_code == 400
-    assert resp.get_json() == {"error": "No file"}
+    assert resp.get_json() == {"error": "Keine Datei"}
 
 
 def test_upload_festival_logo_success(client):
@@ -93,7 +93,7 @@ def test_upload_festival_logo_success(client):
 def test_upload_festival_logo_no_file(client):
     resp = client.post("/api/upload-festival-logo", data={}, content_type="multipart/form-data")
     assert resp.status_code == 400
-    assert resp.get_json() == {"error": "No file"}
+    assert resp.get_json() == {"error": "Keine Datei"}
 
 
 def test_serve_image(client):

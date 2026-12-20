@@ -1,13 +1,77 @@
 // ══════════════════════════════════════════════════════════════════════
-// api.js — pure data-fetch / state-mutation helpers (no DOM, no render)
+// api.js — data-fetch / state-mutation helpers (no render)
 //
 // Every function here talks to the Flask backend and writes results into
-// the shared `state` object from ./state.js. None of them touch the DOM
-// or call render functions; orchestration (re-render, detail-panel refresh)
+// the shared `state` object from ./state.js. Apart from error dialogs none
+// of them touch the DOM or call render functions; orchestration (re-render, detail-panel refresh)
 // is the caller's job — typically main.js or globals.js wrappers.
 // ══════════════════════════════════════════════════════════════════════
 
 import { state, getEvent } from './state.js';
+import { fetchAuthStatus } from './auth.js';
+import { canEdit } from './access.js';
+import { showAlert } from './ui.js';
+
+const STATUS_TEXT = {
+  403: 'Dafür fehlt dir die Berechtigung.',
+  404: 'Der Eintrag wurde gelöscht oder ist nicht mehr für dich freigegeben.',
+  409: 'Das Event wurde inzwischen geändert.',
+  413: 'Die Datei ist zu groß.',
+};
+
+export class ApiError extends Error {
+  /** @param {string} message @param {number} status */
+  constructor(message, status) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/**
+ * JSON-Anfrage an das Backend; wirft bei jedem Fehler einen `ApiError` mit
+ * deutscher Meldung.
+ * @param {string} url
+ * @param {string} [method]
+ * @param {any} [body]
+ * @returns {Promise<any>}
+ */
+export async function apiCall(url, method = 'GET', body = undefined) {
+  /** @type {RequestInit} */
+  const init = { method };
+  if (body !== undefined) {
+    init.headers = { 'Content-Type': 'application/json' };
+    init.body = JSON.stringify(body);
+  }
+  let r;
+  try { r = await fetch(url, init); } catch { throw new ApiError('Der Server ist nicht erreichbar.', 0); }
+  const data = await r.json().catch(() => null);
+  if (!r.ok) throw new ApiError(data?.error || STATUS_TEXT[r.status] || `Serverfehler (${r.status})`, r.status);
+  return data;
+}
+
+/** Nur die Event-Liste neu laden. */
+export async function reloadEvents() {
+  state.allEvents = await apiCall('/api/events');
+}
+
+/** Ein vom Server geliefertes Event in der Liste ersetzen. @param {any} ev */
+export function replaceEvent(ev) {
+  state.allEvents = state.allEvents.map(e => e.id === ev.id ? ev : e);
+}
+
+/**
+ * Fehler einer Event-Aktion anzeigen und die Liste auf den Serverstand bringen,
+ * damit nichts Veraltetes stehen bleibt.
+ * @param {any} err
+ * @param {string} [hint]
+ */
+export async function handleEventError(err, hint = '') {
+  // Bei 409 nicht den Servertext („Bitte neu laden“): das passiert hier von selbst.
+  const msg = err.status === 409 ? STATUS_TEXT[409] : err.message;
+  showAlert([msg, hint].filter(Boolean).join(' '), 'Fehler');
+  try { await reloadEvents(); } catch { /* offline: alter Stand bleibt sichtbar */ }
+  window.dispatchEvent(new CustomEvent('datachange'));
+}
 
 /**
  * Load all server data in parallel into `state`: events, known bands/venues
@@ -17,15 +81,10 @@ import { state, getEvent } from './state.js';
  * localStorage value is uploaded so existing users don't lose their data.
  */
 export async function fetchAll() {
-  const [evR, bR, vR, aR, vcR] = await Promise.all([
-    fetch('/api/events'), fetch('/api/bands'), fetch('/api/venues'),
-    fetch('/api/artists'), fetch('/api/venues-catalogue'),
+  [state.allEvents, state.knownBands, state.knownVenues, state.artists, state.venuesCat] = await Promise.all([
+    apiCall('/api/events'), apiCall('/api/bands'), apiCall('/api/venues'),
+    apiCall('/api/artists'), apiCall('/api/venues-catalogue'),
   ]);
-  state.allEvents   = await evR.json();
-  state.knownBands  = await bR.json();
-  state.knownVenues = await vR.json();
-  state.artists     = await aR.json();
-  state.venuesCat   = await vcR.json();
 
   await Promise.all([
     syncKv('ratings', 'kp-ratings', 'ratings'),
@@ -47,6 +106,7 @@ export async function fetchAll() {
  *                           localStorage-backed caches like venueCache)
  */
 async function syncKv(kvKey, lsKey, stateKey) {
+  if (!state.user) return; // erst nach adoptAccount(), sonst fremde Werte
   try {
     const r = await fetch(`/api/kv/${kvKey}`);
     if (r.status === 404) {
@@ -68,7 +128,8 @@ async function syncKv(kvKey, lsKey, stateKey) {
 
 // ── KV sync: debounced per-key PUT ─────────────────────────────────────────────
 
-const _kvTimers = {};
+/** @type {Record<string, {timer: any, blob: any}>} */
+const _kvPending = {};
 
 /**
  * Persist `blob` under server key `kvKey`, debounced 400ms per key so a
@@ -79,11 +140,17 @@ const _kvTimers = {};
  * @param {any} blob
  */
 export function saveKv(kvKey, blob) {
-  const prev = _kvTimers[kvKey];
-  if (prev) clearTimeout(prev);
-  _kvTimers[kvKey] = setTimeout(async () => {
-    delete _kvTimers[kvKey];
+  const uid = state.user?.id;
+  if (!uid) return;
+  clearTimeout(_kvPending[kvKey]?.timer);
+  const timer = setTimeout(async () => {
+    delete _kvPending[kvKey];
     try {
+      // Das Cookie gilt für alle Tabs: anderswo kann sich inzwischen ein
+      // anderes Konto angemeldet haben, dem diese Daten nicht gehören.
+      const { user } = await fetchAuthStatus();
+      if (state.user?.id !== uid) return;
+      if (user?.id !== uid) { location.reload(); return; }
       await fetch(`/api/kv/${kvKey}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -91,6 +158,21 @@ export function saveKv(kvKey, blob) {
       });
     } catch (e) { /* offline — keep going, sync next boot */ }
   }, 400);
+  _kvPending[kvKey] = { timer, blob };
+}
+
+/**
+ * Ausstehende saveKv-Aufrufe verwerfen (vor dem Abmelden).
+ * @returns {Record<string, any>} die nicht gesendeten Werte je Schlüssel
+ */
+export function cancelPendingKv() {
+  const out = {};
+  for (const [key, { timer, blob }] of Object.entries(_kvPending)) {
+    clearTimeout(timer);
+    delete _kvPending[key];
+    out[key] = blob;
+  }
+  return out;
 }
 
 /**
@@ -100,25 +182,24 @@ export function saveKv(kvKey, blob) {
  * @returns {Promise<void>} resolves once state has been reloaded
  */
 export async function deleteEvent(id) {
-  await fetch('/api/events/' + id, { method: 'DELETE' });
-  await fetchAll();
-  window.dispatchEvent(new CustomEvent('datachange'));
+  try {
+    await apiCall('/api/events/' + encodeURIComponent(id), 'DELETE');
+    await fetchAll();
+    window.dispatchEvent(new CustomEvent('datachange'));
+  } catch (err) { await handleEventError(err); }
 }
 
 /**
- * PUT an event to the server, reload `state.allEvents` from the canonical
- * server list, and return the freshly-loaded event.
+ * PUT an event to the server (including its `rev`, so concurrent changes are
+ * rejected with 409), reload `state.allEvents` and return the fresh event.
  * @param {any} ev
  * @returns {Promise<any|undefined>} the updated event (or undefined if gone)
+ * @throws {ApiError}
  */
 export async function patchEvent(ev) {
-  await fetch(`/api/events/${ev.id}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(ev.to_dict ? ev.to_dict() : ev),
-  });
-  const r = await fetch('/api/events');
-  state.allEvents = await r.json();
+  const { owner, access, shares, ...payload } = ev;
+  await apiCall(`/api/events/${encodeURIComponent(ev.id)}`, 'PUT', payload);
+  await reloadEvents();
   return getEvent(ev.id);
 }
 
@@ -127,14 +208,32 @@ export async function patchEvent(ev) {
  * the derived known-bands/known-venues lists.
  */
 export async function reloadCatalogue() {
-  const [aR, vcR, bR, vR] = await Promise.all([
-    fetch('/api/artists'), fetch('/api/venues-catalogue'),
-    fetch('/api/bands'), fetch('/api/venues'),
+  [state.artists, state.venuesCat, state.knownBands, state.knownVenues] = await Promise.all([
+    apiCall('/api/artists'), apiCall('/api/venues-catalogue'),
+    apiCall('/api/bands'), apiCall('/api/venues'),
   ]);
-  state.artists     = await aR.json();
-  state.venuesCat   = await vcR.json();
-  state.knownBands  = await bR.json();
-  state.knownVenues = await vR.json();
+}
+
+/**
+ * Eigene Tags eines Events/Konzerts sofort anzeigen und speichern; bei einem
+ * Fehler zurücknehmen. Tags gehören zum Konto, daher auch ohne Schreibrecht.
+ * @param {string} eventId
+ * @param {string|null} concertId null = Festival
+ * @param {any} target Event oder Konzert mit `tags`
+ * @param {string} tag
+ * @param {boolean} add
+ */
+async function saveTags(eventId, concertId, target, tag, add) {
+  const before = target.tags || [];
+  target.tags = before.filter(t => t !== tag).concat(add ? [tag] : []);
+  try {
+    replaceEvent(await apiCall(`/api/events/${encodeURIComponent(eventId)}/tags`, 'PUT',
+      { concert_id: concertId, tags: target.tags }));
+    window.dispatchEvent(new CustomEvent('datachange'));
+  } catch (err) {
+    target.tags = before;
+    await handleEventError(err);
+  }
 }
 
 /**
@@ -149,10 +248,7 @@ export async function setConcertTag(eventId, concertId, tag, add) {
   if (!ev || ev.event_type !== 'tour') return;
   const conc = (ev.concerts || []).find(c => c.id === concertId);
   if (!conc) return;
-  if (add) { if (!conc.tags.includes(tag)) conc.tags.push(tag); }
-  else { conc.tags = conc.tags.filter(t => t !== tag); }
-  await patchEvent(ev);
-  window.dispatchEvent(new CustomEvent('datachange'));
+  await saveTags(eventId, concertId, conc, tag, add);
 }
 
 /**
@@ -164,10 +260,7 @@ export async function setConcertTag(eventId, concertId, tag, add) {
 export async function setFestivalTag(eventId, tag, add) {
   const ev = getEvent(eventId);
   if (!ev || ev.event_type !== 'festival') return;
-  if (add) { if (!ev.tags.includes(tag)) ev.tags.push(tag); }
-  else { ev.tags = ev.tags.filter(t => t !== tag); }
-  await patchEvent(ev);
-  window.dispatchEvent(new CustomEvent('datachange'));
+  await saveTags(eventId, null, ev, tag, add);
 }
 
 /**
@@ -179,16 +272,18 @@ export async function setFestivalTag(eventId, tag, add) {
 export async function promptAddSupport(eventId, concertId) {
   const name = prompt('Support-Act Name:');
   if (!name || !name.trim()) return;
-  const ev = getEvent(eventId);
-  if (!ev || ev.event_type !== 'tour') return;
+  const ev = structuredClone(getEvent(eventId));
+  if (!ev || ev.event_type !== 'tour' || !canEdit(ev)) return;
   const conc = (ev.concerts || []).find(c => c.id === concertId);
   if (!conc) return;
   if (!conc.support_present) conc.support_present = [];
   if (!conc.support_present.includes(name.trim())) {
     conc.support_present.push(name.trim());
   }
-  await patchEvent(ev);
-  window.dispatchEvent(new CustomEvent('datachange'));
+  try {
+    await patchEvent(ev);
+    window.dispatchEvent(new CustomEvent('datachange'));
+  } catch (err) { await handleEventError(err, `„${name.trim()}“ wurde nicht gespeichert, bitte erneut hinzufügen.`); }
 }
 
 /**
@@ -199,14 +294,16 @@ export async function promptAddSupport(eventId, concertId) {
 export async function promptAddFestivalBand(eventId) {
   const name = prompt('Band Name:');
   if (!name || !name.trim()) return;
-  const ev = getEvent(eventId);
-  if (!ev || ev.event_type !== 'festival') return;
+  const ev = structuredClone(getEvent(eventId));
+  if (!ev || ev.event_type !== 'festival' || !canEdit(ev)) return;
   if (!ev.bands_to_watch) ev.bands_to_watch = [];
   if (!ev.bands_to_watch.includes(name.trim())) {
     ev.bands_to_watch.push(name.trim());
   }
-  await patchEvent(ev);
-  window.dispatchEvent(new CustomEvent('datachange'));
+  try {
+    await patchEvent(ev);
+    window.dispatchEvent(new CustomEvent('datachange'));
+  } catch (err) { await handleEventError(err, `„${name.trim()}“ wurde nicht gespeichert, bitte erneut hinzufügen.`); }
 }
 
 /**
@@ -217,12 +314,10 @@ export async function promptAddFestivalBand(eventId) {
  */
 export async function toggleFollow(artistId, follow) {
   if (!artistId) return;
-  await fetch('/api/artists/' + artistId, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ followed: follow }),
-  });
-  await reloadCatalogue();
+  try {
+    await apiCall('/api/artists/' + encodeURIComponent(artistId), 'PUT', { followed: follow });
+    await reloadCatalogue();
+  } catch (err) { showAlert(err.message, 'Fehler'); }
 }
 
 /**
@@ -244,5 +339,7 @@ export async function uploadArtistImg(blob, artistName = null, imgType = 'logo',
   if (artistName) fd.append('artist', artistName);
   fd.append('type', imgType);
   const r = await fetch('/api/upload-logo', { method: 'POST', body: fd });
-  return (await r.json()).id;
+  const data = await r.json().catch(() => null);
+  if (!r.ok) throw new ApiError(data?.error || STATUS_TEXT[r.status] || 'Upload fehlgeschlagen.', r.status);
+  return data.id;
 }

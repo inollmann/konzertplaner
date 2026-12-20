@@ -16,9 +16,9 @@
 // ══════════════════════════════════════════════════════════════════════
 
 import { state } from './state.js';
-import { esc, parseDate, fmtDateShort, venueMapHtml } from './utils.js';
+import { esc, parseDate, fmtDateShort, venueMapHtml, safeUrl } from './utils.js';
 import { openModal, closeModal, showAlert } from './ui.js';
-import { fetchAll, saveKv } from './api.js';
+import { fetchAll, saveKv, apiCall } from './api.js';
 import { icon } from './icons.js';
 
 let _notifImportData = null;
@@ -90,7 +90,7 @@ export function onNotifClick(notifId) {
     const u = state.updateNotifs.find(n=>n.id===notifId);
     if (!u) return;
     u.read = true; saveUpdateNotifs(); updateNotifBadge(); renderNotifPanel();
-    if (u.link) window.open(u.link, '_blank', 'noopener');
+    if (safeUrl(u.link)) window.open(safeUrl(u.link), '_blank', 'noopener');
     document.getElementById('notif-panel').classList.remove('open');
     return;
   }
@@ -117,7 +117,7 @@ export function markAllNotifRead() {
 export function openNotifEventModal(concertData, artistName) {
   _notifImportData = {concertData, artistName};
   const d = parseDate(concertData.date);
-  document.getElementById('notif-event-title').textContent = `${esc(artistName)} – Event speichern`;
+  document.getElementById('notif-event-title').textContent = `${artistName} – Event speichern`;
   document.getElementById('notif-event-body').innerHTML = `
     <div style="display:grid;grid-template-columns:72px 1fr;gap:14px;padding:4px 0 16px">
       <div class="date-block" style="padding-top:0">
@@ -131,7 +131,7 @@ export function openNotifEventModal(concertData, artistName) {
         ${concertData.inStock!==undefined?`<div style="margin-top:6px;font-size:12px;color:${concertData.inStock?'var(--tickets-color)':'#f87171'}">${concertData.inStock?icon('check')+' Verfügbar':icon('circle-x')+' Ausverkauft'}</div>`:''}
       </div>
     </div>
-    ${concertData.link?`<a href="${esc(concertData.link)}" target="_blank" rel="noopener" class="ticket-link-btn" style="margin-bottom:10px;display:inline-flex">${icon('arrow-up-right')} Auf Eventim ansehen</a>`:''}`;
+    ${safeUrl(concertData.link)?`<a href="${esc(safeUrl(concertData.link))}" target="_blank" rel="noopener" class="ticket-link-btn" style="margin-bottom:10px;display:inline-flex">${icon('arrow-up-right')} Auf Eventim ansehen</a>`:''}`;
   openModal('notif-event-modal');
 }
 
@@ -142,11 +142,11 @@ export function openNotifEventModal(concertData, artistName) {
 export async function importNotifEvent() {
   if (!_notifImportData) return;
   const {concertData:c, artistName} = _notifImportData;
-  const r = await fetch('/api/events',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({event_type:'tour',artist:artistName,tour_name:c.name||artistName,
+  try {
+    await apiCall('/api/events', 'POST', {event_type:'tour',artist:artistName,tour_name:c.name||artistName,
       support:[],poster:null,comment:'',concerts:[{date:c.date||'',time:c.time||null,end_date:null,
-      city:c.city||'',venue:c.venue||c.name||'',price:null,ticket_link:c.link||null,tags:[],support_present:[]}]})});
-  if (!r.ok){showAlert('Fehler beim Speichern.');return;}
+      city:c.city||'',venue:c.venue||c.name||'',price:null,ticket_link:c.link||null,tags:[],support_present:[]}]});
+  } catch (err) { showAlert(err.message, 'Fehler'); return; }
   closeModal('notif-event-modal');
   await fetchAll();
   window.dispatchEvent(new CustomEvent('datachange'));

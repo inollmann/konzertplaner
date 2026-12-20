@@ -7,7 +7,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy app files
-COPY main.py auth.py concert.py db.py models.py ./
+COPY main.py accounts.py auth.py concert.py db.py models.py validation.py ./
 COPY static/ static/
 COPY templates/ templates/
 

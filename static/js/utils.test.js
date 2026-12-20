@@ -1,5 +1,5 @@
 import {
-  esc, localIso, parseDate, fmtDateShort, fmtDateLong, fmtPrice,
+  esc, jsArg, safeUrl, imgUrl, localIso, parseDate, fmtDateShort, fmtDateLong, fmtPrice,
   eventLatestDate, eventEarliestDate, pipColor, venueMapHtml,
   artistLogoSrc, artistLogoClass, haversineKm, wallLayout,
   nextUpcomingDate, daysBetween, fmtCountdown, fmtMonthHeader,
@@ -15,6 +15,7 @@ describe('esc', () => {
   });
   it('escapes double quotes', () => {
     expect(esc('"hello"')).toBe('&quot;hello&quot;');
+    expect(esc("it's")).toBe('it&#39;s');
   });
   it('coalesces null to empty string', () => {
     expect(esc(null)).toBe('');
@@ -28,6 +29,34 @@ describe('esc', () => {
   it('leaves plain text unchanged', () => {
     expect(esc('plain text')).toBe('plain text');
   });
+});
+
+describe('jsArg', () => {
+  // So wie der Browser: Attribut dekodieren, dann als JS ausführen.
+  const run = v => {
+    document.body.innerHTML = `<button onclick="window.__got=${jsArg(v)}"></button>`;
+    window.__pwned = false;
+    const code = document.body.firstElementChild.getAttribute('onclick');
+    new Function('window', code)(window);
+    return window.__got;
+  };
+  it.each(["Guns N' Roses", `'+(window.__pwned=true)+'`, `");window.__pwned=true;("`, '&quot;);window.__pwned=true;//',
+    "\\');window.__pwned=true;//", '</button><img src=x onerror=alert(1)>', 'a\nb\u2028c'])('round-trips %j without running it', v => {
+    expect(run(v)).toBe(v);
+    expect(window.__pwned).toBe(false);
+    expect(document.body.children).toHaveLength(1);
+  });
+  it('turns null into an empty string', () => expect(run(null)).toBe(''));
+});
+
+describe('safeUrl / imgUrl', () => {
+  it('keeps http(s) links', () => {
+    expect(safeUrl(' https://a.test/x?y=1 ')).toBe('https://a.test/x?y=1');
+    expect(safeUrl('HTTP://a.test')).toBe('HTTP://a.test');
+  });
+  it.each(['javascript:alert(1)', ' JaVaScRiPt:alert(1)', 'java\nscript:alert(1)', 'data:text/html,x', '//evil.test', 'x\nhttps://a.test', '', null])(
+    'drops %j', v => expect(safeUrl(v)).toBe(''));
+  it('encodes image ids', () => expect(imgUrl('x" onerror="1')).toBe('/api/img/x%22%20onerror%3D%221'));
 });
 
 describe('localIso', () => {
@@ -149,6 +178,7 @@ describe('fmtPrice', () => {
   });
   it('returns non-numeric string as-is', () => {
     expect(fmtPrice('not a number')).toBe('not a number');
+    expect(fmtPrice('<b>')).toBe('&lt;b&gt;');
   });
   it('formats zero as 0,00 €', () => {
     expect(fmtPrice(0)).toBe('0,00 €');

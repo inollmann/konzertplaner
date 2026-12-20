@@ -13,9 +13,9 @@
 // ══════════════════════════════════════════════════════════════════════
 
 import { state } from './state.js';
-import { esc, parseDate, fmtDateShort } from './utils.js';
+import { esc, parseDate, fmtDateShort, safeUrl } from './utils.js';
 import { openModal, closeModal, switchTab, showAlert } from './ui.js';
-import { fetchAll } from './api.js';
+import { fetchAll, apiCall } from './api.js';
 import { getLocationCity, getPreferredCities } from './tools.js';
 import { icon } from './icons.js';
 import { festivalFromEventim } from './event-convert.js';
@@ -88,7 +88,7 @@ export async function doSearch(page) {
  */
 export function showToursModal(query, data) {
   document.getElementById('eventim-tours-title').textContent =
-    `Ergebnisse für „${esc(query)}" (${data.totalResults || 0})`;
+    `Ergebnisse für „${query}" (${data.totalResults || 0})`;
 
   const list = document.getElementById('eventim-tour-list');
   if (!data.tours || !data.tours.length) {
@@ -168,7 +168,7 @@ export function showConcertsModal(tourIndex) {
   _selectedConcerts = new Set();
 
   document.getElementById('eventim-concerts-title').textContent =
-    `${_currentTour.is_festival ? 'Festival: ' : ''}${esc(_currentTour.artist)} – Termine auswählen`;
+    `${_currentTour.is_festival ? 'Festival: ' : ''}${_currentTour.artist} – Termine auswählen`;
 
   renderConcertSelection();
   openModal('eventim-concerts-modal');
@@ -223,7 +223,7 @@ export function renderConcertSelection() {
         <div class="ev-conc-stock ${c.inStock ? 'in-stock' : 'out-stock'}">
           ${c.inStock ? icon('check')+' Verfügbar' : icon('circle-x')+' Ausverkauft'}
         </div>
-        ${c.link ? `<div style="margin-top:4px"><a href="${esc(c.link)}" target="_blank" rel="noopener" class="ticket-link-btn" onclick="event.stopPropagation()" style="font-size:10px;padding:2px 7px">${icon('check')} Eventim</a></div>` : ''}
+        ${safeUrl(c.link) ? `<div style="margin-top:4px"><a href="${esc(safeUrl(c.link))}" target="_blank" rel="noopener" class="ticket-link-btn" onclick="event.stopPropagation()" style="font-size:10px;padding:2px 7px">${icon('check')} Eventim</a></div>` : ''}
       </div>
     </button>`;
   };
@@ -293,12 +293,7 @@ export async function importEventimTour() {
   };
 
   try {
-    const r = await fetch('/api/events', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    if (!r.ok) throw new Error('Server error ' + r.status);
+    await apiCall('/api/events', 'POST', payload);
     closeModal('eventim-concerts-modal');
     closeSearchPanel();
     await fetchAll();

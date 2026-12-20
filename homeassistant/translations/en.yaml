@@ -2,8 +2,8 @@ configuration:
   password:
     name: Password
     description: >-
-      Password for logging in to Konzertplaner, at least 10 characters.
-      Changing it logs out all devices.
+      Password of the first account (username "admin"), at least 10 characters.
+      A new value resets that account's password and logs out its devices.
   log_level:
     name: Log level
     description: Verbosity of the application logs.

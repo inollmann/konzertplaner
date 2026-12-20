@@ -15,9 +15,10 @@
 // ══════════════════════════════════════════════════════════════════════
 
 import { state, getEvent } from './state.js';
-import { esc, localIso, parseDate, fmtDateShort, eventLatestDate, artistLogoSrc, artistLogoClass } from './utils.js';
+import { esc, localIso, parseDate, fmtDateShort, eventLatestDate, artistLogoSrc, artistLogoClass, jsArg, imgUrl } from './utils.js';
 import { openModal, closeModal, closeDrawer, showAlert, showConfirm } from './ui.js';
-import { reloadCatalogue, uploadArtistImg, toggleFollow } from './api.js';
+import { reloadCatalogue, uploadArtistImg, toggleFollow, apiCall } from './api.js';
+import { isAdmin } from './access.js';
 import { artistRatingsSummary, artistDetailRatingsHtml } from './ratings.js';
 import { icon } from './icons.js';
 import { openLogoEditorFromBlob } from './logo-editor.js';
@@ -28,6 +29,22 @@ let _admPendingBlob   = null;
 let _admChoiceBlob     = null;  // blob staged in the destination-choice popup
 let _admPendingLogoMono = null;  // pending mono blob (derived artist, persisted on saveArtistDetail)
 let _artistListWired = false;
+
+/**
+ * Katalog-Änderung ausführen und danach neu laden; Fehler werden angezeigt.
+ * @param {() => Promise<any>} action
+ * @returns {Promise<boolean>} ob alles geklappt hat
+ */
+async function changeCatalogue(action) {
+  try {
+    await action();
+    await reloadCatalogue();
+    return true;
+  } catch (err) {
+    showAlert(err.message, 'Fehler');
+    return false;
+  }
+}
 
 /** Open the artist catalogue modal: close drawer, (re)render the list, show the modal. */
 export function openArtistCatalogue() {
@@ -63,7 +80,7 @@ export function renderArtistList() {
   el.innerHTML = state.artists.map(a => {
     const logoSrc = artistLogoSrc(a);
     const logoEl = logoSrc
-      ? `<div class="logo-drop-zone" style="border-style:solid"><img class="${artistLogoClass(a)}" src="/api/img/${logoSrc}" alt=""></div>`
+      ? `<div class="logo-drop-zone" style="border-style:solid"><img class="${artistLogoClass(a)}" src="${imgUrl(logoSrc)}" alt=""></div>`
       : `<div class="logo-drop-zone">\uD83C\uDFAD</div>`;
     const nameEl = `<span style="flex:1;font-size:14px">${esc(a.name)}</span>`;
     const ratingsSummary = artistRatingsSummary(a.name);
@@ -76,7 +93,7 @@ export function renderArtistList() {
         </div>
         <div class="cat-item-actions" onclick="event.stopPropagation()">
           <button class="follow-btn" title="${a.followed?'Entfolgen':'Folgen'}" style="${followStyle}"
-            onclick="toggleFollow('${a.id}',${!a.followed})">${followStar}</button>
+            onclick="toggleFollow(${jsArg(a.id)},${!a.followed})">${followStar}</button>
         </div>
         ${ratingsSummary ? `<div style="width:100%;padding:6px 0 2px 60px">${ratingsSummary}</div>` : ''}
       </div>`;
@@ -89,7 +106,7 @@ export function renderArtistList() {
       </div>
       <div class="cat-item-actions" onclick="event.stopPropagation()">
         <button class="follow-btn" title="${a.followed?'Entfolgen':'Folgen'}" style="${followStyle}"
-          onclick="toggleFollow('${a.id}',${!a.followed})">${followStar}</button>
+          onclick="toggleFollow(${jsArg(a.id)},${!a.followed})">${followStar}</button>
       </div>
       ${ratingsSummary ? `<div style="width:100%;padding:6px 0 2px 60px;font-size:12px;color:var(--muted)">${ratingsSummary}</div>` : ''}
     </div>`;
@@ -111,6 +128,7 @@ export function openArtistDetail(a) {
   _admChoiceBlob      = null;
   document.getElementById('adm-title').textContent = _admCurrentArtist.derived ? 'Artist speichern' : 'Artist bearbeiten';
   document.getElementById('adm-name').value = _admCurrentArtist.name;
+  document.getElementById('adm-delete').hidden = !isAdmin();
   const logoZone  = document.getElementById('adm-logo-zone');
   const photoZone = document.getElementById('adm-photo-zone');
   if (_admCurrentArtist.logo) {
@@ -121,17 +139,17 @@ export function openArtistDetail(a) {
     // onclick (file picker) isn't triggered.
     const editBtn = `<button class="logo-edit-btn" type="button"
         title="Logo auf weiß/transparent bearbeiten"
-        onclick="event.stopPropagation(); openLogoEditorById('${_admCurrentArtist.id}')">${icon('sparkles')}</button>`;
+        onclick="event.stopPropagation(); openLogoEditorById(${jsArg(_admCurrentArtist.id)})">${icon('sparkles')}</button>`;
     logoZone.classList.add('has-img');
     document.getElementById('adm-logo-inner').innerHTML =
-      `<img class="${logoCls}" src="/api/img/${logoSrc}" alt="">${editBtn}`;
+      `<img class="${logoCls}" src="${imgUrl(logoSrc)}" alt="">${editBtn}`;
   } else {
     logoZone.classList.remove('has-img');
     document.getElementById('adm-logo-inner').innerHTML = '\uD83C\uDFAD';
   }
   if (_admCurrentArtist.photo) {
     photoZone.classList.add('has-img');
-    document.getElementById('adm-photo-inner').innerHTML = `<img src="/api/img/${_admCurrentArtist.photo}" alt="">`;
+    document.getElementById('adm-photo-inner').innerHTML = `<img src="${imgUrl(_admCurrentArtist.photo)}" alt="">`;
   } else {
     photoZone.classList.remove('has-img');
     document.getElementById('adm-photo-inner').innerHTML = '\uD83D\uDCF7';
@@ -227,8 +245,7 @@ export async function deleteCurrentArtist() {
     return;
   }
   showConfirm(`Artist "${a.name}" löschen?`, async () => {
-    await fetch('/api/artists/'+a.id, { method:'DELETE' });
-    await reloadCatalogue();
+    if (!await changeCatalogue(() => apiCall('/api/artists/' + encodeURIComponent(a.id), 'DELETE'))) return;
     renderArtistList();
     closeModal('artist-detail-modal');
   });
@@ -244,16 +261,17 @@ export async function saveArtistDetail() {
   const name = document.getElementById('adm-name').value.trim();
   if (!name) { showAlert('Bitte einen Namen eingeben.'); return; }
   const a = _admCurrentArtist;
-  const logoFilename    = _admPendingBlob.logo  ? await uploadArtistImg(_admPendingBlob.logo,  name, 'logo',     'logo.png')     : (a.logo     || null);
-  const logoMonoFilename = _admPendingLogoMono  ? await uploadArtistImg(_admPendingLogoMono, name, 'logo-mono', 'logo-mono.png') : (a.logo_mono || null);
-  const photoFilename   = _admPendingBlob.photo ? await uploadArtistImg(_admPendingBlob.photo, name, 'photo')                   : (a.photo    || null);
-  const payload = { name, logo: logoFilename, logo_mono: logoMonoFilename, photo: photoFilename };
-  if (a.derived || !a.id) {
-    await fetch('/api/artists', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
-  } else {
-    await fetch('/api/artists/'+a.id, { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
-  }
-  await reloadCatalogue();
+  const ok = await changeCatalogue(async () => {
+    const payload = {
+      name,
+      logo: _admPendingBlob.logo ? await uploadArtistImg(_admPendingBlob.logo, name, 'logo', 'logo.png') : (a.logo || null),
+      logo_mono: _admPendingLogoMono ? await uploadArtistImg(_admPendingLogoMono, name, 'logo-mono', 'logo-mono.png') : (a.logo_mono || null),
+      photo: _admPendingBlob.photo ? await uploadArtistImg(_admPendingBlob.photo, name, 'photo') : (a.photo || null),
+    };
+    if (a.derived || !a.id) await apiCall('/api/artists', 'POST', payload);
+    else await apiCall('/api/artists/' + encodeURIComponent(a.id), 'PUT', payload);
+  });
+  if (!ok) return;
   renderArtistList();
   closeModal('artist-detail-modal');
 }
@@ -262,18 +280,15 @@ export async function saveArtistDetail() {
 export async function addArtist() {
   const name = document.getElementById('new-artist-name').value.trim();
   if (!name) return;
-  await fetch('/api/artists', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name}) });
+  if (!await changeCatalogue(() => apiCall('/api/artists', 'POST', { name }))) return;
   document.getElementById('new-artist-name').value = '';
-  await reloadCatalogue();
   renderArtistList();
 }
 
 /** Delete the artist `id` after confirmation, then reload & re-render. @param {string} id @returns {Promise<void>} */
 export async function deleteArtist(id) {
   showConfirm('Artist löschen?', async () => {
-    await fetch('/api/artists/'+id, { method:'DELETE' });
-    await reloadCatalogue();
-    renderArtistList();
+    if (await changeCatalogue(() => apiCall('/api/artists/' + encodeURIComponent(id), 'DELETE'))) renderArtistList();
   });
 }
 
@@ -291,16 +306,16 @@ export function renderVenueList() {
         <span style="flex:1;font-size:14px;color:var(--muted)">${esc(v.name)}</span>
         <span style="font-size:12px;color:var(--muted);min-width:80px">${esc(v.city)}</span>
         <div class="cat-item-actions">
-          <button class="btn-sm" onclick="promoteVenue('${esc(v.name).replace(/'/g,"\'")}','${esc(v.city).replace(/'/g,"\'")}')">${icon('plus')} Speichern</button>
+          <button class="btn-sm" onclick="promoteVenue(${jsArg(v.name)},${jsArg(v.city)})">${icon('plus')} Speichern</button>
         </div>
       </div>`;
     }
     return `<div class="cat-item">
       <div class="cat-logo">${icon('building-2')}</div>
-      <input class="cat-name-input" value="${esc(v.name)}" id="vn-${v.id}" onblur="saveVenue('${v.id}')">
-      <input class="cat-city-input" value="${esc(v.city)}" id="vc-${v.id}" placeholder="Stadt" onblur="saveVenue('${v.id}')">
+      <input class="cat-name-input" value="${esc(v.name)}" id="vn-${esc(v.id)}" onblur="saveVenue(${jsArg(v.id)})">
+      <input class="cat-city-input" value="${esc(v.city)}" id="vc-${esc(v.id)}" placeholder="Stadt" onblur="saveVenue(${jsArg(v.id)})">
       <div class="cat-item-actions">
-        <button class="btn-sm danger" onclick="deleteVenue('${v.id}')">${icon('trash-2')}</button>
+        ${isAdmin() ? `<button class="btn-sm danger" onclick="deleteVenue(${jsArg(v.id)})" title="Venue löschen" aria-label="Venue löschen">${icon('trash-2')}</button>` : ''}
       </div>
     </div>`;
   }).join('');
@@ -308,9 +323,7 @@ export function renderVenueList() {
 
 /** Persist a derived venue (name, city) into the catalogue, then reload & re-render. @param {string} name @param {string} city @returns {Promise<void>} */
 export async function promoteVenue(name, city) {
-  await fetch('/api/venues-catalogue', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name, city}) });
-  await reloadCatalogue();
-  renderVenueList();
+  if (await changeCatalogue(() => apiCall('/api/venues-catalogue', 'POST', { name, city }))) renderVenueList();
 }
 
 /** Create a new venue from `#new-venue-name`/`#new-venue-city`, clear the fields, reload & re-render. @returns {Promise<void>} */
@@ -318,10 +331,9 @@ export async function addVenue() {
   const name = document.getElementById('new-venue-name').value.trim();
   const city = document.getElementById('new-venue-city').value.trim();
   if (!name) return;
-  await fetch('/api/venues-catalogue', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name,city}) });
+  if (!await changeCatalogue(() => apiCall('/api/venues-catalogue', 'POST', { name, city }))) return;
   document.getElementById('new-venue-name').value = '';
   document.getElementById('new-venue-city').value = '';
-  await reloadCatalogue();
   renderVenueList();
 }
 
@@ -329,16 +341,13 @@ export async function addVenue() {
 export async function saveVenue(id) {
   const name = document.getElementById('vn-'+id).value.trim();
   const city = document.getElementById('vc-'+id).value.trim();
-  await fetch('/api/venues-catalogue/'+id, { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name,city}) });
-  await reloadCatalogue();
+  await changeCatalogue(() => apiCall('/api/venues-catalogue/' + encodeURIComponent(id), 'PUT', { name, city }));
 }
 
 /** Delete venue `id` after confirmation, then reload & re-render. @param {string} id @returns {Promise<void>} */
 export async function deleteVenue(id) {
   showConfirm('Venue löschen?', async () => {
-    await fetch('/api/venues-catalogue/'+id, { method:'DELETE' });
-    await reloadCatalogue();
-    renderVenueList();
+    if (await changeCatalogue(() => apiCall('/api/venues-catalogue/' + encodeURIComponent(id), 'DELETE'))) renderVenueList();
   });
 }
 

@@ -27,7 +27,7 @@ def test_export_css(client):
 def test_export_css_no_vars(client):
     resp = client.get("/api/design/export-css")
     assert resp.status_code == 400
-    assert resp.get_json() == {"error": "No vars"}
+    assert resp.get_json() == {"error": "Keine Variablen angegeben"}
 
 
 def test_export_css_skip_no_colon(client):

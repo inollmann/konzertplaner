@@ -30,21 +30,38 @@ im Repository angepasst werden.
 
 | Option | Beschreibung |
 |---|---|
-| `password` | **Pflicht.** Passwort für die Anmeldung, mindestens 10 Zeichen. Ohne gültiges Passwort startet das Add-on nicht. |
+| `password` | **Pflicht.** Passwort des ersten Kontos `admin`, mindestens 10 Zeichen. Ohne gültiges Passwort startet das Add-on nicht. |
 | `log_level` | Ausführlichkeit der Logs (`trace` … `fatal`). |
 | `database_url` | Optional. Leer lassen für die eingebaute SQLite-Datenbank. |
 
 ### Anmeldung
 
-- Jedes Gerät meldet sich einmal mit dem Passwort an und bleibt ein Jahr
-  angemeldet. Jede Nutzung verlängert diesen Zeitraum.
-- Wird das Passwort geändert, sind nach dem Neustart alle Geräte abgemeldet.
+- Das erste Konto heißt `admin` und bekommt das Passwort aus der Option
+  `password`. Benutzername und Passwort lassen sich in der App ändern.
+- Jedes Gerät meldet sich einmal an und bleibt ein Jahr angemeldet. Jede Nutzung
+  verlängert diesen Zeitraum. Einzelne Geräte lassen sich in der App abmelden.
+- **Passwort vergessen?** Die Option `password` auf einen *neuen* Wert setzen und
+  das Add-on neu starten. Das setzt das Passwort des ersten Admin-Kontos zurück
+  und meldet dessen Geräte ab. Bleibt die Option unverändert, gilt weiter das in
+  der App gesetzte Passwort.
 - Nach 5 Fehlversuchen innerhalb von 15 Minuten ist die Anmeldung für die
   betreffende IP-Adresse vorübergehend gesperrt.
-- Auch Einladungslinks (`/invite/…`) funktionieren nur nach Anmeldung.
 - Von unterwegs die HTTPS-Adresse verwenden (z. B. Tailscale Funnel). Der
   direkte Zugriff im LAN über `http://` ist unverschlüsselt, dort wird auch das
   Passwort im Klartext übertragen.
+
+### Weitere Konten und Teilen
+
+- Neue Konten entstehen nur über Einladungslinks, die der Admin in der App
+  erstellt. Ein Link gilt 7 Tage und für genau ein Konto. Über einen ähnlichen
+  Link setzt der Admin vergessene Passwörter zurück.
+- Jedes Konto hat eigene Events, Tags, Bewertungen und Favoriten. Events lassen
+  sich mit anderen Konten teilen, zum Ansehen oder zum Bearbeiten. Auch der Admin
+  sieht fremde Events nur, wenn sie mit ihm geteilt sind.
+- Künstler- und Venue-Katalog sind gemeinsam. Löschen darf dort nur der Admin.
+- Wird ein Konto gelöscht, werden auch seine Events gelöscht.
+- Event-Einladungslinks (`/invite/…`) legen eine eigene Kopie des Events an und
+  funktionieren nur nach Anmeldung.
 
 ### PostgreSQL verwenden
 
@@ -63,6 +80,8 @@ Zum Übernehmen bestehender PostgreSQL-Daten nach SQLite gibt es das Skript
 - Datenbank: `/data/konzertplaner.db` (SQLite, inkl. WAL-Dateien)
 - Bilder werden als BLOB in der Datenbank gespeichert.
 - Da alles unter `/data` liegt, sind die Daten in jedem HA-Backup enthalten.
+- Beim ersten Start von 0.4.0 wird die bisherige Datenbank nach
+  `/data/konzertplaner-vor-0.4.0.db` kopiert.
 
 ## Standalone-Betrieb
 

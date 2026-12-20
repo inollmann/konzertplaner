@@ -27,7 +27,7 @@ import os
 # importing `main`).
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 os.environ.setdefault("KP_TESTING", "1")
-# Tests run without a login; test_auth.py enables it via `configure_auth`.
+# Tests run without a login unless they enable it via `configure_auth`.
 os.environ.pop("KP_PASSWORD", None)
 
 import db  # noqa: E402
@@ -40,7 +40,10 @@ db._auto_migrate = lambda: None
 import pytest  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 from sqlmodel import Session, SQLModel, create_engine  # noqa: E402
+from werkzeug.security import generate_password_hash  # noqa: E402
 
+import accounts as accounts_module  # noqa: E402
+import auth  # noqa: E402
 import main  # noqa: E402
 
 
@@ -65,7 +68,9 @@ def test_engine():
 
 @pytest.fixture(autouse=True)
 def _clean_db(test_engine):
-    """Delete all rows after every test for full isolation."""
+    """Delete all rows after every test for full isolation. Each test starts in
+    open local mode, with a fresh admin account."""
+    auth.configure_auth(main.app, None)
     yield
     with Session(test_engine) as s:
         for table in reversed(SQLModel.metadata.sorted_tables):
@@ -83,3 +88,50 @@ def client(test_engine):
 def app():
     """The Flask app instance (for direct app-level assertions)."""
     return main.app
+
+
+# ── Accounts ──────────────────────────────────────────────────────────────────
+
+PASSWORD = "ein-gutes-passwort"
+
+
+class Accounts:
+    """Logged-in test clients for the admin and further accounts."""
+
+    def __init__(self):
+        auth.configure_auth(main.app, PASSWORD)
+        self.ids = {}
+        self.admin = self.login("admin")
+
+    def login(self, username, password=PASSWORD):
+        client = main.app.test_client()
+        resp = client.post("/login", data={"username": username, "password": password})
+        assert resp.status_code == 303, resp.status_code
+        self.ids[username] = client.get("/api/auth/status").get_json()["user"]["id"]
+        return client
+
+    def join(self, username):
+        """Create an account through an invite link; returns its client."""
+        client = main.app.test_client()
+        resp = client.post(
+            self.admin.post("/api/invites").get_json()["url"],
+            data={
+                "name": username.title(),
+                "username": username,
+                "password": PASSWORD,
+                "password2": PASSWORD,
+            },
+        )
+        assert (resp.status_code, resp.location) == (303, "/")
+        self.ids[username] = client.get("/api/auth/status").get_json()["user"]["id"]
+        return client
+
+
+@pytest.fixture
+def accounts(test_engine, monkeypatch):
+    # Cheap hashes: these tests create many accounts.
+    for module in (auth, accounts_module):
+        monkeypatch.setattr(
+            module, "generate_password_hash", lambda p: generate_password_hash(p, "scrypt:1024:8:1")
+        )
+    return Accounts()

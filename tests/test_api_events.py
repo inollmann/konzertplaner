@@ -1,4 +1,5 @@
 import base64
+import io
 import json
 
 
@@ -88,7 +89,7 @@ def test_create_festival(client):
             "venue": "Park",
             "date": "2026-07-15",
             "bands_to_watch": ["X"],
-            "tags": ["rock"],
+            "tags": ["tickets"],
         },
     )
     assert resp.status_code == 201
@@ -96,7 +97,7 @@ def test_create_festival(client):
     assert body["event_type"] == "festival"
     assert body["name"] == "Rock Fest"
     assert body["bands_to_watch"] == ["X"]
-    assert body["tags"] == ["rock"]
+    assert body["tags"] == ["tickets"]
 
 
 def test_put_update_tour(client):
@@ -150,7 +151,7 @@ def test_put_update_festival(client):
             "venue": "Park",
             "date": "2026-07-15",
             "bands_to_watch": ["X"],
-            "tags": ["rock"],
+            "tags": ["tickets"],
         },
     )
     eid = create.get_json()["id"]
@@ -161,7 +162,7 @@ def test_put_update_festival(client):
             "name": "Rock Fest 2",
             "city": "Berlin",
             "date": "2026-08-01",
-            "tags": ["metal"],
+            "tags": ["watchlist"],
         },
     )
     assert resp.status_code == 200
@@ -169,7 +170,7 @@ def test_put_update_festival(client):
     assert updated["name"] == "Rock Fest 2"
     assert updated["city"] == "Berlin"
     assert updated["date"] == "2026-08-01"
-    assert updated["tags"] == ["metal"]
+    assert updated["tags"] == ["watchlist"]
 
 
 def test_put_tour_replace_concerts(client):
@@ -291,7 +292,7 @@ def test_get_invite_festival(client):
             "venue": "Park",
             "date": "2026-07-15",
             "bands_to_watch": ["X"],
-            "tags": ["rock"],
+            "tags": ["tickets"],
         },
     )
     eid = create.get_json()["id"]
@@ -304,7 +305,7 @@ def test_get_invite_festival(client):
     assert payload["t"] == "festival"
     assert payload["n"] == "Rock Fest"
     assert payload["bw"] == ["X"]
-    assert payload["tg"] == ["rock"]
+    assert payload["tg"] == ["tickets"]
 
 
 def test_get_invite_nonexistent(client):
@@ -484,13 +485,18 @@ def test_get_venues_query(client):
 
 
 def test_put_convert_tour_to_festival_and_back(client):
+    poster = client.post(
+        "/api/upload-poster",
+        data={"poster": (io.BytesIO(b"x"), "p.png")},
+        content_type="multipart/form-data",
+    ).get_json()["id"]
     eid = client.post(
         "/api/events",
         json={
             "event_type": "tour",
             "artist": ["Band"],
             "tour_name": "T",
-            "poster": "11111111-1111-1111-1111-111111111111",
+            "poster": poster,
             "comment": "c",
             "concerts": [{"date": "2026-09-01", "city": "Berlin", "venue": "Arena"}],
         },
@@ -509,7 +515,7 @@ def test_put_convert_tour_to_festival_and_back(client):
     ev = next(e for e in client.get("/api/events").get_json() if e["id"] == eid)
     assert ev["event_type"] == "festival"
     assert ev["name"] == "Fest"
-    assert ev["poster"] == "11111111-1111-1111-1111-111111111111"
+    assert ev["poster"] == poster
     assert "concerts" not in ev
 
     resp = client.put(

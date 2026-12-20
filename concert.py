@@ -31,6 +31,9 @@ class Event:
         self.name: str = name
         self.poster: str | None = poster
         self.comment: str = comment  # free-text note, shown only in detail view
+        # Owner, access level, revision and shares as seen by the requesting
+        # account. Filled by db.py, never persisted from here.
+        self.meta: dict = {}
 
     def set_poster(self, filename: str | None):
         self.poster = filename

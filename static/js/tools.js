@@ -20,14 +20,21 @@
 // ══════════════════════════════════════════════════════════════════════
 
 import { state } from './state.js';
-import { esc, localIso, parseDate, fmtDateShort, fmtPrice, dlBlob, eventLatestDate, eventEarliestDate } from './utils.js';
-import { openModal, closeModal, closeDrawer } from './ui.js';
-import { fetchAll, saveKv } from './api.js';
+import { esc, localIso, parseDate, fmtDateShort, fmtPrice, dlBlob, eventLatestDate, eventEarliestDate, safeUrl } from './utils.js';
+import { openModal, closeModal, closeDrawer, showAlert } from './ui.js';
+import { fetchAll, saveKv, apiCall } from './api.js';
+import { isOwner } from './access.js';
 import { loadTheme } from './theme.js';
 import { updateNotifBadge } from './notifications.js';
 import { icon } from './icons.js';
 
 let _statsWired = false;
+
+/** Event ohne kontobezogene Angaben, für Backup und Import. @param {any} ev */
+function portableEvent(ev) {
+  const { owner, access, shares, rev, ...rest } = ev;
+  return rest;
+}
 
 // ── Location settings ─────────────────────────────────────────────────
 
@@ -67,19 +74,19 @@ export function openBackupModal() {
   openModal('backup-modal');
 }
 
-/** Fetch events/artists/venues + local settings and download a versioned JSON backup. */
+/** Eigene Events (keine freigegebenen), Artists, Venues und Einstellungen als JSON-Backup laden. */
 export async function exportBackup() {
-  const [evR, aR, vcR] = await Promise.all([
-    fetch('/api/events'), fetch('/api/artists'), fetch('/api/venues-catalogue')
-  ]);
-  const events = await evR.json();
-  const artists = await aR.json();
-  const venues = await vcR.json();
+  let events, artists, venues;
+  try {
+    [events, artists, venues] = await Promise.all([
+      apiCall('/api/events'), apiCall('/api/artists'), apiCall('/api/venues-catalogue'),
+    ]);
+  } catch (err) { showAlert(err.message, 'Fehler'); return; }
 
   const backup = {
     version: 2,
     exported: new Date().toISOString(),
-    events,
+    events: events.filter(isOwner).map(portableEvent),
     artists,
     venues,
     settings: {
@@ -119,29 +126,26 @@ export async function importBackup(input) {
       throw new Error('Ungültiges Backup-Format');
     }
 
-    for (const ev of backup.events) {
-      await fetch('/api/events', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(ev)
-      });
-    }
-
+    let failed = 0, withoutImages = 0;
+    const post = async (url, body) => {
+      const { poster, logo, photo, ...rest } = body;
+      const hasImages = !!(poster || logo || photo);
+      try { await apiCall(url, 'POST', body); } catch (err) {
+        if (err.status === 0) throw err;
+        // Das Backup enthält nur Bild-IDs. Fehlt ein Bild auf dem Server, wird
+        // der ganze Eintrag abgelehnt: dann lieber ohne Bilder importieren.
+        if (err.status !== 400 || !hasImages) { failed++; return; }
+        try { await apiCall(url, 'POST', rest); withoutImages++; } catch (err2) {
+          if (err2.status === 0) throw err2;
+          failed++;
+        }
+      }
+    };
+    for (const ev of backup.events) await post('/api/events', portableEvent(ev));
     for (const a of (backup.artists || [])) {
-      await fetch('/api/artists', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: a.name, logo: a.logo, photo: a.photo, eventim_name: a.eventim_name })
-      });
+      await post('/api/artists', { name: a.name, logo: a.logo, photo: a.photo, eventim_name: a.eventim_name });
     }
-
-    for (const v of (backup.venues || [])) {
-      await fetch('/api/venues-catalogue', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: v.name, city: v.city })
-      });
-    }
+    for (const v of (backup.venues || [])) await post('/api/venues-catalogue', { name: v.name, city: v.city });
 
     if (backup.settings) {
       if (backup.settings.location) {
@@ -179,12 +183,18 @@ export async function importBackup(input) {
       updateNotifBadge();
     }
 
-    document.getElementById('backup-status').innerHTML = `<span style="color:var(--tickets-color)">${icon('check')} Backup erfolgreich importiert</span>`;
+    const notes = [
+      failed && `${failed} Einträge wurden abgelehnt`,
+      withoutImages && `${withoutImages} Einträge ohne Bilder übernommen`,
+    ].filter(Boolean);
+    document.getElementById('backup-status').innerHTML = notes.length
+      ? `<span style="color:var(--danger)">Backup importiert, ${notes.join(', ')}.</span>`
+      : `<span style="color:var(--tickets-color)">${icon('check')} Backup erfolgreich importiert</span>`;
 
     await fetchAll();
     window.dispatchEvent(new CustomEvent('datachange'));
   } catch (err) {
-    document.getElementById('backup-status').innerHTML = '<span style="color:#f87171">Fehler: ' + err.message + '</span>';
+    document.getElementById('backup-status').innerHTML = '<span style="color:var(--danger)">Fehler: ' + esc(err.message) + '</span>';
   }
 
   input.value = '';
@@ -339,7 +349,7 @@ export function renderStatsHtml(s) {
     <div class="stat-list">
       ${yearBars.map(([year, count]) => {
         const pct = Math.round(count / maxYear * 100);
-        return `<div class="stat-list-item"><span>${year}</span><span style="display:flex;align-items:center;gap:8px"><div style="width:60px;height:6px;background:var(--surface3);border-radius:3px;overflow:hidden"><div style="width:${pct}%;height:100%;background:var(--accent)"></div></div>${count}</span></div>`;
+        return `<div class="stat-list-item"><span>${esc(year)}</span><span style="display:flex;align-items:center;gap:8px"><div style="width:60px;height:6px;background:var(--surface3);border-radius:3px;overflow:hidden"><div style="width:${pct}%;height:100%;background:var(--accent)"></div></div>${count}</span></div>`;
       }).join('')}
     </div>
   </div>`;
@@ -467,6 +477,12 @@ export function runExport() {
   closeModal('export-modal');
 }
 
+/** Zellen, die Tabellenprogramme als Formel ausführen würden, mit ' entschärfen. @param {any} v */
+export function csvText(v) {
+  const s = String(v);
+  return /^[=+\-@\t\r]/.test(s) ? "'" + s : s;
+}
+
 /** Build a CSV (semicolon-tagged, CRLF) from the upcoming/past event slices and download it. */
 export function exportCSV(upcoming, past, todayIso) {
   const rows = [['Typ', 'Name/Artist', 'Tour/Festival', 'Datum', 'Enddatum', 'Uhrzeit', 'Stadt', 'Venue', 'Preis', 'Ticketlink', 'Tags', 'Support/Bands', 'Status']];
@@ -490,7 +506,7 @@ export function exportCSV(upcoming, past, todayIso) {
   }
   upcoming.forEach(ev => addEv(ev, 'anstehend'));
   past.forEach(ev => addEv(ev, 'vergangen'));
-  const csv = rows.map(r => r.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+  const csv = rows.map(r => r.map(cell => `"${csvText(cell).replace(/"/g, '""')}"`).join(',')).join('\r\n');
   dlBlob(csv, `konzertplaner-${todayIso}.csv`, 'text/csv;charset=utf-8');
 }
 
@@ -565,7 +581,7 @@ export function exportICS(upcoming, past, todayIso) {
 
   lines.push('END:VCALENDAR');
 
-  const ics = lines.filter(l => l.trim()).join('\r\n');
+  const ics = lines.map(l => l.replace(/[\r\n]+/g, ' ')).filter(l => l.trim()).join('\r\n');
   dlBlob(ics, `konzertplaner-${todayIso}.ics`, 'text/calendar;charset=utf-8');
 }
 
@@ -592,7 +608,7 @@ export function exportHTML(upcoming, past, todayIso) {
             <div class="ev-badge" style="color:${festCol};border-color:${festCol}">Festival</div>
             <div class="ev-title">${esc(ev.name)}</div>
             <div class="ev-sub">${icon('map-pin')} ${esc(ev.venue)}${ev.city ? ', ' + esc(ev.city) : ''}${ev.time ? ' · ' + icon('clock') + ' ' + esc(ev.time) + ' Uhr' : ''}</div>
-            ${ev.price || ev.ticket_link ? `<div class="ev-detail">${ev.price ? '€ ' + fmtPrice(ev.price) : ''}${ev.ticket_link ? ` <a href="${esc(ev.ticket_link)}">${icon('check')} Tickets</a>` : ''}${tagTxt ? ' · ' + tagTxt : ''}</div>` : (tagTxt ? `<div class="ev-detail">${tagTxt}</div>` : '')}
+            ${ev.price || safeUrl(ev.ticket_link) ? `<div class="ev-detail">${ev.price ? '€ ' + fmtPrice(ev.price) : ''}${safeUrl(ev.ticket_link) ? ` <a href="${esc(safeUrl(ev.ticket_link))}">${icon('check')} Tickets</a>` : ''}${tagTxt ? ' · ' + tagTxt : ''}</div>` : (tagTxt ? `<div class="ev-detail">${tagTxt}</div>` : '')}
             ${bands ? `<div class="ev-detail" style="color:#999">Bands: ${esc(bands)}</div>` : ''}
           </div>
         </div>
@@ -613,7 +629,7 @@ export function exportHTML(upcoming, past, todayIso) {
           <strong>${esc(c.venue)}</strong>, ${esc(c.city)}
           ${c.time ? ' · ' + icon('clock') + ' ' + esc(c.time) + ' Uhr' : ''}
           ${c.price ? ' · € ' + fmtPrice(c.price) : ''}
-          ${c.ticket_link ? ` · <a href="${esc(c.ticket_link)}">${icon('check')} Tickets</a>` : ''}
+          ${safeUrl(c.ticket_link) ? ` · <a href="${esc(safeUrl(c.ticket_link))}">${icon('check')} Tickets</a>` : ''}
           ${acts ? `<br><span style="color:#777">${esc(acts)}</span>` : ''}
         </div>
         <div class="conc-tags">${tagIcons}</div>

@@ -10,7 +10,7 @@ vi.mock('./notifications.js', () => ({
   updateNotifBadge: () => {},
 }));
 
-import { calculateStats, getLocationCity, getPreferredCities } from './tools.js';
+import { calculateStats, csvText, getLocationCity, getPreferredCities } from './tools.js';
 import { state } from './state.js';
 
 const thisYear = new Date().getFullYear();
@@ -19,6 +19,14 @@ const lastYear = thisYear - 1;
 beforeEach(() => {
   state.allEvents = [];
   state.locationSettings = { city: '', preferred: [] };
+});
+
+describe('csvText', () => {
+  it('defuses spreadsheet formulas only', () => {
+    expect(csvText('=HYPERLINK(1)')).toBe("'=HYPERLINK(1)");
+    expect(csvText('Band')).toBe('Band');
+    expect(csvText(12)).toBe('12');
+  });
 });
 
 describe('calculateStats', () => {

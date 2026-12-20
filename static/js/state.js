@@ -41,6 +41,8 @@ export const today = new Date();
  *   locationSettings: {city:string, preferred:string[]},
  *   statEvents: Array<any>,
  *   openDetailId: string|null,
+ *   user: {id:string, username:string, name:string, is_admin:boolean}|null,
+ *   authEnabled: boolean,
  * }}
  */
 export const state = {
@@ -61,14 +63,17 @@ export const state = {
   listView: 'list',
   calYear: today.getFullYear(),
   calMonth: today.getMonth(),
-  ratings: JSON.parse(localStorage.getItem('kp-ratings') || '{}'),
-  notifications: JSON.parse(localStorage.getItem('kp-notifs') || '[]'),
+  // Persönliche Werte füllt session.js, sobald das Konto feststeht.
+  ratings: {},
+  notifications: [],
   updateNotifs: JSON.parse(localStorage.getItem('kp-update-notifs') || '[]'),
   favCardState: {},
   favSelectedId: null,
-  locationSettings: JSON.parse(localStorage.getItem('kp-location') || '{"city":"","preferred":[]}'),
+  locationSettings: { city: '', preferred: [] },
   statEvents: [],
   openDetailId: null,
+  user: null,
+  authEnabled: false,
 };
 
 /**

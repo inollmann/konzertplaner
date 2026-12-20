@@ -1,5 +1,5 @@
 // ══════════════════════════════════════════════════════════════════════
-// auth.js — Login-Anbindung (401-Weiterleitung, Abmelden)
+// auth.js — Login-Anbindung (401-Weiterleitung, Anmeldestatus)
 //
 // Umhüllt window.fetch bereits beim Laden des Moduls und muss deshalb in
 // main.js zuerst importiert werden. Bewusst ohne eigene Imports, damit
@@ -15,6 +15,14 @@ function isSameOrigin(input) {
   return new URL(url, location.href).origin === location.origin;
 }
 
+/** Einmalig zur Login-Seite wechseln; danach geht es hierher zurück. */
+export function redirectToLogin() {
+  if (redirecting) return;
+  redirecting = true;
+  const next = location.pathname + location.search + location.hash;
+  location.assign('/login?next=' + encodeURIComponent(next));
+}
+
 window.fetch = async (input, init) => {
   const res = await origFetch(input, init);
   // Nur der Marker-Header bedeutet "nicht angemeldet": der Eventim-Proxy
@@ -22,34 +30,16 @@ window.fetch = async (input, init) => {
   if (res.status !== 401 || res.headers.get('X-KP-Auth') !== 'required' || !isSameOrigin(input)) {
     return res;
   }
-  if (!redirecting) {
-    redirecting = true;
-    const next = location.pathname + location.search + location.hash;
-    location.assign('/login?next=' + encodeURIComponent(next));
-  }
+  redirectToLogin();
   // Nie auflösen, damit Aufrufer den Fehler-Body nicht als Daten behandeln.
   return new Promise(() => {});
 };
 
-/** Abmelden und zur Login-Seite wechseln. */
-export async function logout() {
-  try {
-    const res = await fetch('/api/auth/logout', { method: 'POST' });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-  } catch {
-    window.showAlert?.('Abmelden fehlgeschlagen. Bitte erneut versuchen.');
-    return;
-  }
-  location.assign('/login');
-}
-
-/** Blendet "Abmelden" im Menü ein, wenn der Passwortschutz aktiv ist. */
-export async function initAuth() {
-  try {
-    const res = await fetch('/api/auth/status');
-    if (!res.ok) return;
-    const status = await res.json();
-    const el = document.getElementById('auth-logout');
-    if (el) el.hidden = !status.enabled;
-  } catch { /* offline: Eintrag bleibt verborgen */ }
+/**
+ * @returns {Promise<{enabled:boolean, authenticated:boolean, user: {id:string, username:string, name:string, is_admin:boolean}|null}>}
+ */
+export async function fetchAuthStatus() {
+  const res = await fetch('/api/auth/status', { cache: 'no-store' });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.json();
 }

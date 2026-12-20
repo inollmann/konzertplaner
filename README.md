@@ -7,12 +7,14 @@ Lokales Planungstool für Konzerte und Touren — Flask-Backend + Vanilla-JS-Sin
 ```
 konzertplaner/
 ├── main.py            Flask-Server & API (~30 Routes)
-├── auth.py            Optionaler Passwort-Login (KP_PASSWORD)
+├── auth.py            Anmeldung, Sitzungen, Zugriffsprüfung (KP_PASSWORD)
+├── accounts.py        API für Konten und Einladungen
+├── validation.py      Prüfung aller Eingaben
 ├── concert.py         Datenmodelle (Tour/Festival/Concert/Artist/Venue)
 ├── db.py              DB-Layer (SQLModel-Engine, CRUD, JSON-Migration)
-├── models.py          SQLModel-Tabellen (Image, EventRow, ArtistRow, VenueRow)
+├── models.py          SQLModel-Tabellen
 ├── static/            SPA ohne Build-Step (index.html, js/, style.css, PWA-Assets)
-├── templates/         Login-Seite (login.html)
+├── templates/         Login- und Einladungsseite (login.html, join.html)
 ├── data/              SQLite-DB + Legacy-Migrationsquelle (events.json, catalogue.json)
 ├── scripts/           Hilfsskripte (z. B. PostgreSQL → SQLite Migration)
 ├── homeassistant/     Home-Assistant-Add-on (config.yaml, Dockerfile, run.sh)
@@ -78,16 +80,19 @@ Die Daten liegen unter `/data/konzertplaner.db` und sind damit in HA-Backups ent
 
 ---
 
-## Anmeldung (`KP_PASSWORD`)
+## Anmeldung & Konten (`KP_PASSWORD`)
 
-Ist die Umgebungsvariable `KP_PASSWORD` gesetzt, verlangt die App ein Passwort. **Ohne Passwort ist sie für jeden offen, der sie erreichen kann** — vor einer Freigabe ins Internet also unbedingt setzen.
+Ist die Umgebungsvariable `KP_PASSWORD` gesetzt, verlangt die App eine Anmeldung. Das erste Konto heißt `admin` und bekommt dieses Passwort. **Ohne Passwort ist die App für jeden offen, der sie erreichen kann** — vor einer Freigabe ins Internet also unbedingt setzen.
 
 ```bash
 KP_PASSWORD='ein-langes-passwort' python main.py
 KP_PASSWORD='ein-langes-passwort' docker compose up --build
 ```
 
-Jedes Gerät bleibt nach der Anmeldung ein Jahr ab der letzten Nutzung angemeldet. Ein neues Passwort meldet alle Geräte ab. Über das Internet nur per HTTPS zugreifen (z. B. Tailscale Funnel).
+- Jedes Gerät bleibt nach der Anmeldung ein Jahr ab der letzten Nutzung angemeldet.
+- Weitere Konten entstehen über Einladungslinks des Admins. Jedes Konto hat eigene Events und kann sie mit anderen teilen (ansehen oder bearbeiten).
+- Passwort vergessen: `KP_PASSWORD` auf einen neuen Wert setzen und neu starten. Das setzt das Passwort des ersten Admin-Kontos zurück. Die Variable zu entfernen, öffnet die App nicht wieder.
+- Über das Internet nur per HTTPS zugreifen (z. B. Tailscale Funnel).
 
 ---
 

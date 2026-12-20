@@ -9,6 +9,11 @@ All primary keys are UUIDs and there are no foreign-key constraints between
 tables, so the copy order does not matter. Rows are written with
 ``Session.merge`` to make the migration idempotent (safe to re-run).
 
+Sources from before 0.4.0 (without accounts) work too: the app hands their data
+to the first admin on its next start. If the source has accounts, they replace
+those of the target. Login sessions and secrets are not copied, so every device
+has to log in again.
+
 Usage examples::
 
     # From PostgreSQL into a SQLite file (plain path is converted automatically)
@@ -33,14 +38,31 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from sqlalchemy import create_engine, func  # noqa: E402
-from sqlalchemy.exc import OperationalError  # noqa: E402
+from sqlalchemy import create_engine, delete, func, inspect, update  # noqa: E402
+from sqlalchemy import select as sa_select  # noqa: E402
+from sqlalchemy.exc import SQLAlchemyError  # noqa: E402
 from sqlmodel import Session, SQLModel, select  # noqa: E402
 
-from models import ArtistRow, EventRow, Image, KvRow, VenueRow  # noqa: E402
+from models import (  # noqa: E402
+    ArtistFollow,
+    ArtistRow,
+    EventRow,
+    EventShare,
+    EventTag,
+    Image,
+    KvRow,
+    User,
+    UserInvite,
+    UserKv,
+    UserSession,
+    VenueRow,
+    add_missing_columns,
+)
 
 # Fixed copy order: images first, then events, artists, venues and the kv store.
 MODELS = [Image, EventRow, ArtistRow, VenueRow, KvRow]
+# Accounts and what belongs to them.
+ACCOUNT_MODELS = [User, UserInvite, EventShare, EventTag, ArtistFollow, UserKv]
 
 
 def _target_url_and_path(target: str) -> tuple[str, Path | None]:
@@ -52,10 +74,32 @@ def _target_url_and_path(target: str) -> tuple[str, Path | None]:
     return f"sqlite:///{path.as_posix()}", path
 
 
-def _is_missing_table(exc: OperationalError) -> bool:
-    """True when the source simply lacks the table (empty/uninitialised DB)."""
-    text = str(exc).lower()
-    return "no such table" in text or "does not exist" in text
+def _read_rows(source_engine, model) -> list:
+    """All rows of a table. Tables and columns the source does not have yet are
+    skipped, leaving the model's defaults."""
+    inspector = inspect(source_engine)
+    if not inspector.has_table(model.__tablename__):
+        return []
+    existing = {c["name"] for c in inspector.get_columns(model.__tablename__)}
+    columns = [c for c in model.__table__.columns if c.name in existing]
+    with source_engine.connect() as conn:
+        return [model(**row) for row in conn.execute(sa_select(*columns)).mappings()]
+
+
+def _replace_accounts(target_session: Session, users: list[User]) -> None:
+    """Drop target accounts that the source does not know (e.g. the admin created
+    when the app was first started), handing their content to the source's admin."""
+    admins = sorted((u for u in users if u.is_admin), key=lambda u: u.created_at)
+    known = [u.id for u in users]
+    for model in (EventRow, Image):
+        target_session.execute(
+            update(model)
+            .where(model.owner_id.not_in(known))
+            .values(owner_id=admins[0].id if admins else None)
+        )
+    for model in (EventShare, EventTag, ArtistFollow, UserKv, UserSession, UserInvite):
+        target_session.execute(delete(model).where(model.user_id.not_in(known)))
+    target_session.execute(delete(User).where(User.id.not_in(known)))
 
 
 def _parse_args() -> argparse.Namespace:
@@ -90,6 +134,8 @@ def main() -> int:
     source_engine = create_engine(args.source)
     target_engine = create_engine(target_url, connect_args={"check_same_thread": False})
     SQLModel.metadata.create_all(target_engine)
+    with target_engine.begin() as conn:
+        add_missing_columns(conn)
 
     # Pre-flight: refuse to touch a target that already has data unless --force.
     with Session(target_engine) as target_session:
@@ -103,21 +149,19 @@ def main() -> int:
                 )
                 return 1
 
-    total = 0
-    for model in MODELS:
-        try:
-            with Session(source_engine) as source_session:
-                rows = source_session.exec(select(model)).all()
-        except OperationalError as exc:
-            if _is_missing_table(exc):
-                rows = []
-            else:
-                print(f"error: cannot read from source database: {exc}", file=sys.stderr)
-                return 1
+    try:
+        data = [(model, _read_rows(source_engine, model)) for model in MODELS + ACCOUNT_MODELS]
+    except SQLAlchemyError as exc:
+        print(f"error: cannot read from source database: {exc}", file=sys.stderr)
+        return 1
 
+    total = 0
+    for model, rows in data:
         with Session(target_engine) as target_session:
+            if model is User and rows:
+                _replace_accounts(target_session, rows)
             for row in rows:
-                target_session.merge(model(**row.model_dump()))
+                target_session.merge(row)
             target_session.commit()
 
         print(f"{model.__tablename__}: copied {len(rows)} rows")

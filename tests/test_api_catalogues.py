@@ -1,4 +1,13 @@
-import uuid
+import io
+
+
+def _upload(client):
+    resp = client.post(
+        "/api/upload-logo",
+        data={"logo": (io.BytesIO(b"x"), "logo.png")},
+        content_type="multipart/form-data",
+    )
+    return resp.get_json()["id"]
 
 
 def test_get_artists_empty(client):
@@ -78,8 +87,8 @@ def test_post_artist_minimal(client):
 
 
 def test_post_artist_with_all_fields(client):
-    logo_id = str(uuid.uuid4())
-    photo_id = str(uuid.uuid4())
+    logo_id = _upload(client)
+    photo_id = _upload(client)
     resp = client.post(
         "/api/artists",
         json={
@@ -108,7 +117,7 @@ def test_put_artist_update(client):
         f"/api/artists/{aid}",
         json={
             "name": "New",
-            "logo": str(uuid.uuid4()),
+            "logo": _upload(client),
             "followed": True,
         },
     )
@@ -122,7 +131,7 @@ def test_put_artist_update(client):
 def test_put_artist_logo_mono_persists(client):
     create = client.post("/api/artists", json={"name": "Band"})
     aid = create.get_json()["id"]
-    mono_id = str(uuid.uuid4())
+    mono_id = _upload(client)
     resp = client.put(f"/api/artists/{aid}", json={"logo_mono": mono_id})
     assert resp.status_code == 200
     assert resp.get_json()["logo_mono"] == mono_id

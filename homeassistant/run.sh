@@ -28,8 +28,9 @@ export PORT=5000
 # Default to the built-in SQLite database inside the add-on's persistent
 # /data volume. Set the `database_url` option to use PostgreSQL instead.
 if [ -z "$DATABASE_URL" ]; then
-    export DATABASE_URL="sqlite:////data/konzertplaner.db"
+    DATABASE_URL="sqlite:////data/konzertplaner.db"
 fi
+export DATABASE_URL
 
 echo "[konzertplaner] log_level=$LOG_LEVEL"
 echo "[konzertplaner] database=$DATABASE_URL"

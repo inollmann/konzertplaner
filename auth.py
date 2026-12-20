@@ -1,29 +1,32 @@
-"""Optional single-password login for Konzertplaner.
+"""Accounts login for Konzertplaner.
 
-Enabled when a password is configured (`KP_PASSWORD`); without one the app stays
-open. A successful login is remembered per device through a signed, rolling
-one-year session cookie. The signing key is derived from a persisted random
-secret *and* the password: restarts keep devices logged in, changing the
-password logs all of them out.
+The login is active when `KP_PASSWORD` is set or any account has a password.
+Otherwise the app runs in open local mode, where every request acts as the first
+admin. A device stays logged in through a signed cookie holding a random token;
+it is valid as long as its row in `user_sessions` exists, so sessions can be
+ended on the server.
 
 Access is denied by default: every endpoint not listed as public below needs a
-session, so new routes are protected automatically.
+session, so new routes are protected automatically. The requesting account is
+available through `current_user()`.
 """
 
 import hashlib
 import hmac
 import ipaddress
 import math
+import secrets
 import threading
 import time
 from collections import deque
 from dataclasses import dataclass, field
-from datetime import timedelta
+from functools import cache
 from urllib.parse import quote, urlsplit
 
 from flask import (
     Flask,
     current_app,
+    g,
     jsonify,
     make_response,
     redirect,
@@ -33,18 +36,20 @@ from flask import (
     url_for,
 )
 from flask.sessions import SecureCookieSessionInterface
+from werkzeug.security import check_password_hash, generate_password_hash
 
-from db import get_or_create_secret
+import db
+from models import User
+from validation import ApiError, check_name, check_new_password, check_username
 
 EXTENSION_KEY = "kp_auth"
-SESSION_LIFETIME = timedelta(days=365)
 MAX_LOGIN_BODY = 16 * 1024
 
 THROTTLE_WINDOW = 15 * 60  # seconds
 MAX_FAILURES_PER_IP = 5
 MAX_FAILURES_TOTAL = 100
 
-PUBLIC_ENDPOINTS = {"login", "auth_status", "service_worker"}
+PUBLIC_ENDPOINTS = {"login", "join", "auth_status", "service_worker"}
 PUBLIC_STATIC_FILES = {
     "manifest.json",
     "style.css",
@@ -69,32 +74,36 @@ class LoginThrottle:
     Every attempt is recorded *before* the password is checked and only removed
     on success, so parallel requests cannot exceed the limit. Refused attempts
     are not recorded, hence at most MAX_FAILURES_TOTAL entries are kept.
+
+    A success only clears the attempts for the same username: otherwise an
+    account holder could guess other passwords without limit by logging in to
+    their own account in between.
     """
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._attempts: deque[tuple[float, str]] = deque()  # oldest first
+        self._attempts: deque[tuple[float, str, str]] = deque()  # oldest first
 
-    def reserve(self, ip: str) -> int:
+    def reserve(self, ip: str, username: str) -> int:
         """Record an attempt. Returns 0, or the seconds to wait if refused."""
         with self._lock:
             now = _now()
             while self._attempts and self._attempts[0][0] <= now - THROTTLE_WINDOW:
                 self._attempts.popleft()
             blocking = []
-            own = [t for t, attempt_ip in self._attempts if attempt_ip == ip]
+            own = [a[0] for a in self._attempts if a[1] == ip]
             if len(own) >= MAX_FAILURES_PER_IP:
                 blocking.append(own[0])
             if len(self._attempts) >= MAX_FAILURES_TOTAL:
                 blocking.append(self._attempts[0][0])
             if blocking:
                 return max(1, math.ceil(max(blocking) + THROTTLE_WINDOW - now))
-            self._attempts.append((now, ip))
+            self._attempts.append((now, ip, username))
             return 0
 
-    def clear(self, ip: str) -> None:
+    def clear(self, ip: str, username: str) -> None:
         with self._lock:
-            self._attempts = deque(a for a in self._attempts if a[1] != ip)
+            self._attempts = deque(a for a in self._attempts if a[1:] != (ip, username))
 
 
 # ── State & configuration ─────────────────────────────────────────────────────
@@ -102,7 +111,7 @@ class LoginThrottle:
 
 @dataclass
 class AuthState:
-    password: str | None = None
+    enabled: bool = False
     throttle: LoginThrottle = field(default_factory=LoginThrottle)
 
 
@@ -111,7 +120,7 @@ def _state() -> AuthState:
 
 
 def auth_enabled(app: Flask) -> bool:
-    return bool(app.extensions[EXTENSION_KEY].password)
+    return app.extensions[EXTENSION_KEY].enabled
 
 
 class _SessionInterface(SecureCookieSessionInterface):
@@ -123,21 +132,38 @@ class _SessionInterface(SecureCookieSessionInterface):
         return request.is_secure or request.headers.get("X-Forwarded-Proto") == "https"
 
 
+_FINGERPRINT = "kp_password_fingerprint"
+
+
 def configure_auth(app: Flask, password: str | None) -> None:
-    """(Re-)configure the password; an empty one disables the login."""
-    app.extensions[EXTENSION_KEY] = AuthState(password=password or None)
-    if not password:
-        app.secret_key = None
+    """Make sure the first admin exists and apply `KP_PASSWORD`.
+
+    The password is only written when it differs from the last one applied, so
+    it does not overwrite a password changed in the app, while setting a new
+    `KP_PASSWORD` is the way back in. Removing it never opens the app again.
+    """
+    db.ensure_first_admin()
+    secret = db.get_or_create_secret("session")
+    app.secret_key = secret
+    if password:
+        # Hashed slowly on top of the HMAC: the secret is stored in the same
+        # database, so a plain HMAC would allow fast offline guessing.
+        mac = hmac.new(secret, password.encode("utf-8"), hashlib.sha256).hexdigest()
+        known = db.get_secret_text(_FINGERPRINT)
+        if not known or not check_password_hash(known, mac):
+            db.reset_first_admin(
+                generate_password_hash(password), _FINGERPRINT, generate_password_hash(mac)
+            )
+    enabled = bool(password) or db.any_password_set()
+    app.extensions[EXTENSION_KEY] = AuthState(enabled=enabled)
+    if not enabled:
         app.logger.warning("KP_PASSWORD ist nicht gesetzt: Die App ist ohne Anmeldung zugänglich.")
-        return
-    secret = get_or_create_secret("session")
-    app.secret_key = hmac.new(secret, password.encode("utf-8"), hashlib.sha256).digest()
 
 
 def init_auth(app: Flask, password: str | None = None) -> None:
     """Register routes and the access check, then configure. Call once per app."""
     app.config.update(
-        PERMANENT_SESSION_LIFETIME=SESSION_LIFETIME,
+        PERMANENT_SESSION_LIFETIME=db.SESSION_LIFETIME,
         SESSION_REFRESH_EACH_REQUEST=True,
         SESSION_COOKIE_NAME="kp_session",
         SESSION_COOKIE_HTTPONLY=True,
@@ -146,16 +172,103 @@ def init_auth(app: Flask, password: str | None = None) -> None:
     app.session_interface = _SessionInterface()
     app.before_request(_require_login)
     app.add_url_rule("/login", "login", login, methods=["GET", "POST"])
+    app.add_url_rule("/join/<token>", "join", join, methods=["GET", "POST"])
     app.add_url_rule("/api/auth/logout", "auth_logout", logout, methods=["POST"])
     app.add_url_rule("/api/auth/status", "auth_status", status, methods=["GET"])
     configure_auth(app, password)
 
 
+# ── Current account & sessions ────────────────────────────────────────────────
+
+
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _load_user() -> User | None:
+    """The account behind this request, looked up once per request."""
+    if "user" not in g:
+        g.user, g.session_id = None, None
+        token = session.get("token")
+        if not _state().enabled:
+            g.user = db.ensure_first_admin()
+        elif isinstance(token, str) and (found := db.resolve_user_session(hash_token(token))):
+            g.user, g.session_id = found[0], found[1].id
+    return g.user
+
+
+def current_user() -> User:
+    """The requesting account. Only for routes behind the login."""
+    user = _load_user()
+    if user is None:
+        raise ApiError(401, "Nicht angemeldet")
+    return user
+
+
+def require_admin() -> User:
+    user = current_user()
+    if not user.is_admin:
+        raise ApiError(403, "Nur für Administratoren")
+    return user
+
+
+def user_json(user: User) -> dict:
+    return {
+        "id": user.id,
+        "username": user.username,
+        "name": user.name,
+        "is_admin": user.is_admin,
+    }
+
+
+def _end_session() -> None:
+    token = session.get("token")
+    if isinstance(token, str):
+        db.delete_session_by_token(hash_token(token))
+    session.clear()
+
+
+def _start_session(user: User) -> None:
+    """Log this device in as `user`, replacing any previous session."""
+    _end_session()
+    token = secrets.token_urlsafe(32)
+    db.create_user_session(user.id, hash_token(token), request.headers.get("User-Agent", ""))
+    session["token"] = token
+    session.permanent = True
+
+
+# ── Password check ────────────────────────────────────────────────────────────
+
+
+@cache
+def _dummy_hash() -> str:
+    return generate_password_hash(secrets.token_hex(16))
+
+
+def check_credentials(username: str, password: str) -> tuple[User | None, int]:
+    """Throttled password check. Returns the account (None if refused) and the
+    seconds to wait if there were too many attempts. Unknown, disabled and
+    password-less accounts cost the same time as a wrong password."""
+    throttle, ip = _state().throttle, _client_ip()
+    wait = throttle.reserve(ip, username)
+    if wait:
+        return None, wait
+    user = db.find_user(username)
+    known = user.password_hash if user else None
+    matches = check_password_hash(known or _dummy_hash(), password)
+    if not (user and known and matches) or user.disabled:
+        return None, 0
+    throttle.clear(ip, username)
+    return user, 0
+
+
+def throttle_message(wait: int) -> str:
+    minutes = math.ceil(wait / 60)
+    unit = "Minute" if minutes == 1 else "Minuten"
+    return f"Zu viele Fehlversuche. Bitte in {minutes} {unit} erneut versuchen."
+
+
 # ── Helpers ───────────────────────────────────────────────────────────────────
-
-
-def _is_authenticated() -> bool:
-    return not _state().password or session.get("authenticated") is True
 
 
 def _client_ip() -> str:
@@ -202,7 +315,7 @@ def _is_public() -> bool:
 
 
 def _require_login():
-    if _is_public() or _is_authenticated():
+    if _is_public() or _load_user():
         return None
     is_page = not request.path.startswith(("/api/", "/static/"))
     if is_page and request.method in ("GET", "HEAD"):
@@ -220,49 +333,89 @@ def _require_login():
 
 
 def login():
-    # The only route reading a request body without a session: keep it small.
+    # Readable without a session: keep the request body small.
     request.max_content_length = MAX_LOGIN_BODY
     next_url = safe_next(request.values.get("next"))
-    state = _state()
-    if not state.password or (request.method != "POST" and _is_authenticated()):
+    if not _state().enabled or (request.method != "POST" and _load_user()):
         return _no_store(redirect(next_url))
     if request.method != "POST":
         return _login_page(next_url)
 
-    ip = _client_ip()
-    wait = state.throttle.reserve(ip)
+    # Cut off so that the throttle never stores long strings.
+    username = request.form.get("username", "").strip().lower()[:64]
+    user, wait = check_credentials(username, request.form.get("password", ""))
     if wait:
-        minutes = math.ceil(wait / 60)
-        unit = "Minute" if minutes == 1 else "Minuten"
-        error = f"Zu viele Fehlversuche. Bitte in {minutes} {unit} erneut versuchen."
-        response = _login_page(next_url, error, 429)
+        response = _login_page(next_url, throttle_message(wait), 429, username)
         response.headers["Retry-After"] = str(wait)
         return response
-
-    given = request.form.get("password", "").encode("utf-8")
-    if not hmac.compare_digest(given, state.password.encode("utf-8")):
-        return _login_page(next_url, "Falsches Passwort", 401)
-
-    state.throttle.clear(ip)
-    session.clear()
-    session["authenticated"] = True
-    session.permanent = True
+    if not user:
+        return _login_page(next_url, "Benutzername oder Passwort falsch", 401, username)
+    _start_session(user)
     return _no_store(redirect(next_url, 303))
 
 
-def _login_page(next_url: str, error: str | None = None, code: int = 200):
-    html = render_template("login.html", next_url=next_url, error=error)
+def _login_page(next_url: str, error: str | None = None, code: int = 200, username: str = ""):
+    html = render_template("login.html", next_url=next_url, error=error, username=username)
     return _no_store(make_response(html, code))
 
 
+def join(token: str):
+    """Redeem a single-use link: create an account or reset a password."""
+    request.max_content_length = MAX_LOGIN_BODY
+    token_hash = hash_token(token)
+    found = db.get_user_invite(token_hash) if _state().enabled else None
+    if not found:
+        return _join_page("invalid", code=404)
+    user = found[1]
+    mode = "reset" if user else "invite"
+    form = request.form
+    username = user.username if user else form.get("username", "")
+    name = user.name if user else form.get("name", "")
+    if request.method != "POST":
+        return _join_page(mode, username=username, name=name)
+
+    try:
+        if not user:
+            name, username = check_name(name), check_username(username)
+        password = check_new_password(form.get("password"))
+        if password != form.get("password2"):
+            raise ApiError(400, "Die Passwörter stimmen nicht überein.")
+        user = db.redeem_user_invite(token_hash, generate_password_hash(password), username, name)
+    except ApiError as e:
+        return _join_page(mode, e.message, e.status, username[:64], name[:60])
+    if not user:
+        return _join_page("invalid", code=404)
+    _start_session(user)
+    return _private(redirect("/", 303))
+
+
+def _join_page(
+    mode: str, error: str | None = None, code: int = 200, username: str = "", name: str = ""
+):
+    html = render_template("join.html", mode=mode, error=error, username=username, name=name)
+    return _private(make_response(html, code))
+
+
+def _private(response):
+    """The URL contains a secret: do not store it or pass it on."""
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return _no_store(response)
+
+
 def logout():
-    if _state().password:  # without a secret key the session is read-only
-        session.clear()
+    _end_session()
     return _no_store(jsonify({"ok": True}))
 
 
 def status():
-    """`authenticated` is also true while the login is disabled (access granted)."""
+    """In local mode `user` is the admin account and `enabled` is false."""
+    user = _load_user()
     return _no_store(
-        jsonify({"enabled": bool(_state().password), "authenticated": _is_authenticated()})
+        jsonify(
+            {
+                "enabled": _state().enabled,
+                "authenticated": user is not None,
+                "user": user_json(user) if user else None,
+            }
+        )
     )

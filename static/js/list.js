@@ -18,7 +18,8 @@
 // ══════════════════════════════════════════════════════════════════════
 
 import { state, getEvent } from './state.js';
-import { esc, localIso, parseDate, fmtDateShort, fmtDateLong, fmtPrice, wallLayout, eventLatestDate, eventEarliestDate, venueMapHtml, nextUpcomingDate, daysBetween, fmtCountdown, fmtMonthHeader, concertLineup, festivalLineup } from './utils.js';
+import { esc, localIso, parseDate, fmtDateShort, fmtDateLong, fmtPrice, wallLayout, eventLatestDate, eventEarliestDate, venueMapHtml, nextUpcomingDate, daysBetween, fmtCountdown, fmtMonthHeader, concertLineup, festivalLineup, jsArg, safeUrl, imgUrl } from './utils.js';
+import { canEdit, isOwner, ownerLabel, shareSummary, sharingEnabled } from './access.js';
 import { posterEl, openLightbox } from './ui.js';
 import { icon } from './icons.js';
 import { getRating, ratingBarHtml, renderDetailRatings } from './ratings.js';
@@ -200,13 +201,13 @@ export function renderWallCard(ev, isPast) {
   const typeClass = isFest ? 'festival' : 'tour';
   const typeLabel = isFest ? 'Festival' : 'Tour';
   const posterInner = ev.poster
-    ? `<img src="/api/img/${ev.poster}" alt="" loading="lazy">`
+    ? `<img src="${imgUrl(ev.poster)}" alt="" loading="lazy">`
     : `<div class="poster-wall-placeholder">${isFest ? icon('disc') : icon('music')}</div>`;
   const tags = (ev.tags || []).concat(isFest ? [] : (ev.concerts || []).flatMap(c => c.tags || []));
   const hasTickets = tags.includes('tickets');
   const hasWatch = tags.includes('watchlist');
   const stripe = hasTickets ? ' has-tickets' : (hasWatch ? ' has-watch' : '');
-  return `<button class="unstyled poster-card${stripe}" type="button" data-event-id="${ev.id}">
+  return `<button class="unstyled poster-card${stripe}" type="button" data-event-id="${esc(ev.id)}">
     <div class="poster-card-img">${posterInner}</div>
     <div class="poster-card-overlay">
       <span class="type-badge ${typeClass}">${typeLabel}</span>
@@ -215,6 +216,7 @@ export function renderWallCard(ev, isPast) {
       <div class="poster-card-meta">
         ${dateStr ? `<span>${icon('calendar')} ${dateStr}</span>` : ''}
         ${venue ? `<span>${icon('map-pin')} ${venue}</span>` : ''}
+        ${ownerLabel(ev) ? `<span>${icon('users')} ${esc(ownerLabel(ev))}</span>` : ''}
       </div>
     </div>
   </button>`;
@@ -240,8 +242,8 @@ function countdownHtml(dateIso) {
 }
 
 /** Kopfblock einer Zeilen-Karte: Badge + Titel + Countdown, darunter Tour/Support. */
-function rowHeadHtml({ badge, title, subtitle, support, countdown }) {
-  const second = [subtitle ? `<span class="event-subtitle">${subtitle}</span>` : '', support ? `<span class="event-support"><span>Support: </span>${support}</span>` : ''].filter(Boolean).join(' \u00b7 ');
+function rowHeadHtml({ badge, title, subtitle, support, countdown, owner }) {
+  const second = [subtitle ? `<span class="event-subtitle">${subtitle}</span>` : '', support ? `<span class="event-support"><span>Support: </span>${support}</span>` : '', owner ? `<span class="owner-label">${icon('users')} ${esc(owner)}</span>` : ''].filter(Boolean).join(' \u00b7 ');
   return `<div class="row-head">
     <div class="row-head-line">${badge}<div class="event-title">${title}</div>${countdown}</div>
     ${second ? `<div class="row-head-sub">${second}</div>` : ''}
@@ -250,7 +252,7 @@ function rowHeadHtml({ badge, title, subtitle, support, countdown }) {
 
 /** Karte: Poster (volle Breite, ungeschnitten) links, Kopf + Body rechts. */
 function rowHtml(cls, id, label, poster, placeholder, head, body, blockCount = 0) {
-  return `<div class="event-card tour-row${cls}" role="button" tabindex="0" data-event-id="${id}" aria-label="${label}">
+  return `<div class="event-card tour-row${cls}" role="button" tabindex="0" data-event-id="${esc(id)}" aria-label="${label}">
     ${posterEl(poster, placeholder)}
     <div class="row-main">${rowHeadHtml(head)}<div class="row-body"${blockCount ? ` data-blocks="${blockCount}"` : ''}>${body}</div></div>
   </div>`;
@@ -276,7 +278,7 @@ function concertBlockHtml(c, { festival = false, bands = null, tour = null, isPa
   const done = !!tour && !isPast && (c.end_date || c.date) < localIso(new Date());
   const endLabel = c.end_date ? `<div class="date-end">${icon('arrow-right')} ${fmtDateShort(c.end_date, { weekday: true })}</div>` : '';
   const lineup = lineupHtml(festival ? { bands } : concertLineup(tour, c));
-  const hasRight = c.price || c.ticket_link || (c.tags || []).length;
+  const hasRight = c.price || safeUrl(c.ticket_link) || (c.tags || []).length;
   return `<div class="cblock${done ? ' is-done' : ''}"><div class="cb-grid">
     <div class="cb-date date-block${festival ? ' festival-date' : ''}">
       <div class="date-weekday">${d.weekday}</div>
@@ -293,7 +295,7 @@ function concertBlockHtml(c, { festival = false, bands = null, tour = null, isPa
     ${hasRight ? `<div class="cb-side">
       <div class="cb-price-row">
         <span class="cb-price${c.price ? '' : ' is-empty'}">${c.price ? fmtPrice(c.price) : '\u2013'}</span>
-        ${c.ticket_link ? `<a href="${esc(c.ticket_link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="cb-btn" title="Ticketlink" aria-label="Ticketlink">${icon('ticket')}<span class="cb-btn-label">Tickets</span></a>` : ''}
+        ${safeUrl(c.ticket_link) ? `<a href="${esc(safeUrl(c.ticket_link))}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="cb-btn" title="Ticketlink" aria-label="Ticketlink">${icon('ticket')}<span class="cb-btn-label">Tickets</span></a>` : ''}
       </div>
       ${(c.tags || []).length ? `<div class="cb-pills">${statusPillsHtml(c.tags)}</div>` : ''}
     </div>` : ''}
@@ -330,7 +332,7 @@ export function renderTourCard(tour, isPast) {
   return rowHtml('', tour.id, `${esc([].concat(tour.artist).join(" + "))} ${esc(tour.tour_name||'')}`, tour.poster, icon('music'), {
     badge: '<span class="type-badge tour">Tour</span>',
     title: esc([].concat(tour.artist).join(" + ")), subtitle: esc(tour.tour_name), support: tour.support.length ? esc(tour.support.join(' \u00b7 ')) : '',
-    countdown: countdownHtml(next),
+    countdown: countdownHtml(next), owner: ownerLabel(tour),
   }, body, blockCount);
 }
 
@@ -368,7 +370,7 @@ export function renderFestCard(fest, isPast) {
   const next = isPast ? '' : nextUpcomingDate(fest, localIso(new Date()));
   return rowHtml(' festival', fest.id, esc(fest.name), fest.poster, icon('disc'), {
     badge: '<span class="type-badge festival">Festival</span>',
-    title: esc(fest.name), subtitle: '', support: '', countdown: countdownHtml(next),
+    title: esc(fest.name), subtitle: '', support: '', countdown: countdownHtml(next), owner: ownerLabel(fest),
   }, `<div class="blocks">${concertBlockHtml(fest, { festival: true, bands: fest.bands_to_watch || [] })}</div>`);
 }
 
@@ -405,6 +407,28 @@ export function closeDetailOnBg(e) {
   if (e.target === document.getElementById('detail-bd')) closeDetail();
 }
 
+/** Kopf-Buttons der Detailansicht, je nach Rechten am Event. */
+function detailActionsHtml(ev) {
+  const id = jsArg(ev.id);
+  return `${canEdit(ev) ? `<button class="btn-icon" onclick="openEventModal(getEvent(${id}));closeDetail()" title="Event bearbeiten" aria-label="Event bearbeiten">${icon('pencil')}</button>` : ''}
+    ${isOwner(ev) ? `<button class="btn-icon delete" onclick="showConfirm('Event löschen?',()=>{deleteEvent(${id});closeDetail()})" title="Event löschen" aria-label="Event löschen">${icon('trash-2')}</button>` : ''}
+    <button class="btn-close" onclick="closeDetail()" title="Schließen" aria-label="Schließen">${icon('x')}</button>`;
+}
+
+/** Zeile unter dem Kopf: live mit einem Konto teilen, Kopie per Link, Freigabe-Status. */
+function detailShareHtml(ev) {
+  const id = jsArg(ev.id);
+  const summary = shareSummary(ev);
+  const live = !sharingEnabled() ? '' : isOwner(ev)
+    ? `<button class="btn-sm" onclick="openShareModal(${id})" title="Andere Konten sehen dieses Event und alle Änderungen daran">${icon('users')} Mit Konto teilen</button>`
+    : `<button class="btn-sm danger" onclick="leaveShare(${id})">${icon('log-out')} Freigabe verlassen</button>`;
+  return `<div class="detail-share-row">
+    ${live}
+    <button class="btn-sm" onclick="generateInvite(${id})" title="Wer den Link öffnet, bekommt eine eigene, unabhängige Kopie">${icon('link')} Kopie per Link</button>
+    ${summary ? `<span class="detail-share-info">${esc(summary)}</span>` : ''}
+  </div>`;
+}
+
 /**
  * Build the full detail-panel HTML for an event. A festival branch and a
  * tour branch diverge on `ev.event_type`. Past events render per-act rating
@@ -417,8 +441,8 @@ export function closeDetailOnBg(e) {
  */
 export function buildDetailHTML(ev) {
   const ps = ev.poster
-    ? `<img class="detail-poster" src="/api/img/${ev.poster}" alt=""
-        onclick="openLightbox('/api/img/${ev.poster}')"
+    ? `<img class="detail-poster" src="${imgUrl(ev.poster)}" alt=""
+        onclick="openLightbox(${jsArg(imgUrl(ev.poster))})"
         style="cursor:zoom-in" title="Poster vergrößern">`
     : `<div class="detail-poster-ph">${ev.event_type==='festival'?icon('disc'):icon('music')}</div>`;
 
@@ -434,8 +458,8 @@ export function buildDetailHTML(ev) {
     const tagHtml = (ev.tags||[]).map(t => `<span class="tag ${t==='tickets'?'tag-tickets':'tag-watchlist'}">${t==='tickets'?icon('check')+' Tickets':icon('star')+' Merkliste'}</span>`).join('');
     const bandsHtml = allBandsF.map(b=>`<span class="band-chip">${esc(b)}</span>`).join('');
     const festLogoHtml = ev.logo
-      ? `<img class="detail-festival-logo" src="/api/img/${ev.logo}" alt=""
-          onclick="openLightbox('/api/img/${ev.logo}')"
+      ? `<img class="detail-festival-logo" src="${imgUrl(ev.logo)}" alt=""
+          onclick="openLightbox(${jsArg(imgUrl(ev.logo))})"
           style="cursor:zoom-in" title="Logo vergrößern">`
       : '';
     return `
@@ -452,12 +476,10 @@ export function buildDetailHTML(ev) {
           <div class="detail-subtitle">${esc(ev.tour_name||'')}</div>
         </div>
         <div class="detail-close-row">
-          <button class="btn-icon" onclick="openEventModal(getEvent('${ev.id}'));closeDetail()" title="Event bearbeiten">${icon('pencil')}</button>
-          <button class="btn-icon" onclick="generateInvite('${ev.id}')" title="Event-Einladung erstellen">${icon('link')}</button>
-          <button class="btn-icon delete" onclick="showConfirm('Event löschen?',()=>{deleteEvent('${ev.id}');closeDetail()})" title="Event löschen">${icon('trash-2')}</button>
-          <button class="btn-close" onclick="closeDetail()">${icon('x')}</button>
+          ${detailActionsHtml(ev)}
         </div>
       </div>
+      ${detailShareHtml(ev)}
       <div class="detail-concerts">
         <div class="detail-concert-item">
           <div class="date-block festival-date">
@@ -475,7 +497,7 @@ export function buildDetailHTML(ev) {
           </div>
           <div class="concert-right">
             ${ev.price ? `<div class="concert-price">${fmtPrice(ev.price)}</div>` : ''}
-            ${ev.ticket_link ? `<a href="${esc(ev.ticket_link)}" target="_blank" rel="noopener" class="ticket-link-btn">Ticketlink</a>` : ''}
+            ${safeUrl(ev.ticket_link) ? `<a href="${esc(safeUrl(ev.ticket_link))}" target="_blank" rel="noopener" class="ticket-link-btn">Ticketlink</a>` : ''}
             <div class="tags">${tagHtml}</div>
           </div>
         </div>
@@ -483,11 +505,11 @@ export function buildDetailHTML(ev) {
       ${evIsPastF && allBandsF.length ? `<div style="padding:12px 22px;border-top:1px solid var(--border)">${renderDetailRatings(ev.id, allBandsF)}</div>` : ''}
       <div class="detail-tag-row">
         <button class="tag-toggle ${(ev.tags||[]).includes('tickets')?'active-tickets':''}"
-          onclick="setFestivalTag('${ev.id}','tickets',${!(ev.tags||[]).includes('tickets')});void 0">
+          onclick="setFestivalTag(${jsArg(ev.id)},'tickets',${!(ev.tags||[]).includes('tickets')});void 0">
           ${icon('ticket')} Tickets gekauft
         </button>
         <button class="tag-toggle ${(ev.tags||[]).includes('watchlist')?'active-watchlist':''}"
-          onclick="setFestivalTag('${ev.id}','watchlist',${!(ev.tags||[]).includes('watchlist')});void 0">
+          onclick="setFestivalTag(${jsArg(ev.id)},'watchlist',${!(ev.tags||[]).includes('watchlist')});void 0">
           ${icon('bookmark')} Merkliste
         </button>
       </div>
@@ -519,14 +541,14 @@ export function buildDetailHTML(ev) {
       </div>
       <div class="concert-right">
         ${c.price?`<div class="concert-price">${fmtPrice(c.price)}</div>`:''}
-        ${c.ticket_link?`<a href="${esc(c.ticket_link)}" target="_blank" rel="noopener" class="ticket-link-btn">Ticketlink</a>`:''}
+        ${safeUrl(c.ticket_link)?`<a href="${esc(safeUrl(c.ticket_link))}" target="_blank" rel="noopener" class="ticket-link-btn">Ticketlink</a>`:''}
         <div class="tags">
           <button class="tag-toggle ${(c.tags||[]).includes('tickets')?'active-tickets':''}"
-            onclick="event.stopPropagation();setConcertTag('${ev.id}','${c.id}','tickets',${!(c.tags||[]).includes('tickets')});void 0">
+            onclick="event.stopPropagation();setConcertTag(${jsArg(ev.id)},${jsArg(c.id)},'tickets',${!(c.tags||[]).includes('tickets')});void 0">
             ${icon('ticket')} Tickets
           </button>
           <button class="tag-toggle ${(c.tags||[]).includes('watchlist')?'active-watchlist':''}"
-            onclick="event.stopPropagation();setConcertTag('${ev.id}','${c.id}','watchlist',${!(c.tags||[]).includes('watchlist')});void 0">
+            onclick="event.stopPropagation();setConcertTag(${jsArg(ev.id)},${jsArg(c.id)},'watchlist',${!(c.tags||[]).includes('watchlist')});void 0">
             ${icon('bookmark')} Merkliste
           </button>
         </div>
@@ -545,12 +567,10 @@ export function buildDetailHTML(ev) {
         ${ev.support.length?`<div class="detail-support"><span style="color:var(--muted)">Support: </span>${esc(ev.support.join(' · '))}</div>`:''}
       </div>
       <div class="detail-close-row">
-        <button class="btn-icon" onclick="openEventModal(getEvent('${ev.id}'));closeDetail()">${icon('pencil')}</button>
-        <button class="btn-icon" onclick="generateInvite('${ev.id}')" title="Einladung erstellen">${icon('link')}</button>
-        <button class="btn-icon delete" onclick="showConfirm('Event löschen?',()=>{deleteEvent('${ev.id}');closeDetail()})">${icon('trash-2')}</button>
-        <button class="btn-close" onclick="closeDetail()">${icon('x')}</button>
+        ${detailActionsHtml(ev)}
       </div>
     </div>
+    ${detailShareHtml(ev)}
     <div class="detail-concerts">${concHtml}</div>
     ${commentBlock}`;
 }

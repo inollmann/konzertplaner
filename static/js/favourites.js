@@ -23,9 +23,9 @@
 // ══════════════════════════════════════════════════════════════════════
 
 import { state } from './state.js';
-import { esc, parseDate, artistLogoSrc, artistLogoClass, haversineKm } from './utils.js';
-import { openModal, closeModal, switchTab } from './ui.js';
-import { reloadCatalogue } from './api.js';
+import { esc, parseDate, artistLogoSrc, artistLogoClass, haversineKm, jsArg, safeUrl, imgUrl } from './utils.js';
+import { openModal, closeModal, switchTab, showAlert } from './ui.js';
+import { reloadCatalogue, apiCall } from './api.js';
 import { openNotifEventModal } from './notifications.js';
 import { geocodeCity } from './map.js';
 import { icon } from './icons.js';
@@ -113,11 +113,11 @@ export function buildFavCard(a) {
   const selected = wide && state.favSelectedId === a.id;
   const logoSrc = artistLogoSrc(a);
   const logoHtml = logoSrc
-    ? `<div class="fav-artist-logo"><img class="${artistLogoClass(a)}" src="/api/img/${logoSrc}" alt=""></div>`
+    ? `<div class="fav-artist-logo"><img class="${artistLogoClass(a)}" src="${imgUrl(logoSrc)}" alt=""></div>`
     : `<div class="fav-artist-logo">${icon('mic')}</div>`;
   const evimLabel = a.eventim_name
     ? `<div class="fav-artist-meta">Eventim: ${esc(a.eventim_name)}</div>` : '';
-  const header = `<button class="unstyled fav-card-header" type="button" data-fav-id="${a.id}" data-fav-name="${esc(a.eventim_name||a.name)}" style="display:flex;align-items:center;gap:var(--space-8);padding:var(--space-8) var(--space-9)">
+  const header = `<button class="unstyled fav-card-header" type="button" data-fav-id="${esc(a.id)}" data-fav-name="${esc(a.eventim_name||a.name)}" style="display:flex;align-items:center;gap:var(--space-8);padding:var(--space-8) var(--space-9)">
       ${logoHtml}
       <div style="flex:1;min-width:0">
         <div class="fav-artist-name">${esc(a.name)}</div>
@@ -126,10 +126,10 @@ export function buildFavCard(a) {
       <span class="fav-chevron">${icon('chevron-right')}</span>
     </button>`;
   if (wide) {
-    return `<div class="fav-card ${selected?'selected':''}" id="fav-card-${a.id}">${header}</div>`;
+    return `<div class="fav-card ${selected?'selected':''}" id="fav-card-${esc(a.id)}">${header}</div>`;
   }
   const bodyHtml = isOpen ? buildFavConcertsBody(a, cs) : '';
-  return `<div class="fav-card ${isOpen?'open':''}" id="fav-card-${a.id}">
+  return `<div class="fav-card ${isOpen?'open':''}" id="fav-card-${esc(a.id)}">
     ${header}
     <div class="fav-events-body">${bodyHtml}</div>
   </div>`;
@@ -211,8 +211,8 @@ export function buildFavConcertsBody(a, cs) {
       </div>
       ${cs.suggestions.map(s => `
         <div class="fav-suggestion">
-          <span>${esc(s.name)} <span style="color:var(--muted);font-size:11px">(${s.event_count} Events)</span></span>
-          <button class="btn-sm" onclick="confirmEventimArtist('${a.id}','${s.name.replace(/'/g,"\'")}')">Als Eventim-Artist setzen</button>
+          <span>${esc(s.name)} <span style="color:var(--muted);font-size:11px">(${esc(s.event_count)} Events)</span></span>
+          <button class="btn-sm" onclick="confirmEventimArtist(${jsArg(a.id)},${jsArg(s.name)})">Als Eventim-Artist setzen</button>
         </div>`).join('')}
     </div>`;
   }
@@ -257,7 +257,7 @@ function _favConcertRow(c, a) {
       ${c.time ? `<div class="concert-time">${icon('clock')} ${esc(c.time)} Uhr</div>` : ''}
     </div>
     <div class="fav-event-actions">
-      ${c.link ? `<a href="${esc(c.link)}" target="_blank" rel="noopener" class="ticket-link-btn" onclick="event.stopPropagation()" style="font-size:11px">${icon('check')}</a>` : ''}
+      ${safeUrl(c.link) ? `<a href="${esc(safeUrl(c.link))}" target="_blank" rel="noopener" class="ticket-link-btn" onclick="event.stopPropagation()" style="font-size:11px">${icon('check')}</a>` : ''}
       ${c.inStock ? `<span style="font-size:10px;color:var(--tickets-color)">${icon('check')}</span>` : ''}
     </div>
   </div>`;
@@ -282,7 +282,7 @@ export function renderFavDetail() {
   const cs = state.favCardState[a.id] || {};
   const logoSrc = artistLogoSrc(a);
   const logoHtml = logoSrc
-    ? `<div class="fav-artist-logo"><img class="${artistLogoClass(a)}" src="/api/img/${logoSrc}" alt=""></div>`
+    ? `<div class="fav-artist-logo"><img class="${artistLogoClass(a)}" src="${imgUrl(logoSrc)}" alt=""></div>`
     : `<div class="fav-artist-logo">${icon('mic')}</div>`;
   const evimLabel = a.eventim_name
     ? `<div class="fav-artist-meta">Eventim: ${esc(a.eventim_name)}</div>` : '';
@@ -390,8 +390,10 @@ export async function loadFavArtistEvents(artistId, searchName) {
  * @param {string} eventimName
  */
 export async function confirmEventimArtist(artistId, eventimName) {
-  await fetch('/api/artists/'+artistId, {method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({eventim_name:eventimName})});
-  await reloadCatalogue();
+  try {
+    await apiCall('/api/artists/' + encodeURIComponent(artistId), 'PUT', { eventim_name: eventimName });
+    await reloadCatalogue();
+  } catch (err) { showAlert(err.message, 'Fehler'); return; }
   state.favCardState[artistId] = {open:true, loading:true};
   renderFavourites();
   await loadFavArtistEvents(artistId, eventimName);
@@ -437,9 +439,9 @@ export async function doFavSearch(q) {
       <div class="fav-suggestion" style="padding:10px 0">
         <div>
           <div style="font-size:14px">${esc(a.name)}</div>
-          <div style="font-size:11px;color:var(--muted)">${a.event_count} anstehende Events</div>
+          <div style="font-size:11px;color:var(--muted)">${esc(a.event_count)} anstehende Events</div>
         </div>
-        <button class="btn-sm" onclick="addFavouriteArtist('${a.name.replace(/'/g,"\'")}')">${icon('star-filled')} Folgen</button>
+        <button class="btn-sm" onclick="addFavouriteArtist(${jsArg(a.name)})">${icon('star-filled')} Folgen</button>
       </div>`).join('');
   } catch(err) {
     el.innerHTML = `<div class="fav-empty">Fehler: ${esc(err.message)}</div>`;
@@ -454,12 +456,11 @@ export async function doFavSearch(q) {
  */
 export async function addFavouriteArtist(eventimName) {
   const existing = state.artists.find(a=>a.name.toLowerCase()===eventimName.toLowerCase()&&a.id);
-  if (existing) {
-    await fetch('/api/artists/'+existing.id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({followed:true,eventim_name:eventimName})});
-  } else {
-    await fetch('/api/artists',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:eventimName,followed:true,eventim_name:eventimName})});
-  }
-  await reloadCatalogue();
+  try {
+    if (existing) await apiCall('/api/artists/' + encodeURIComponent(existing.id), 'PUT', { followed: true, eventim_name: eventimName });
+    else await apiCall('/api/artists', 'POST', { name: eventimName, followed: true, eventim_name: eventimName });
+    await reloadCatalogue();
+  } catch (err) { showAlert(err.message, 'Fehler'); return; }
   closeModal('add-fav-modal');
   const favTab = document.querySelector('.tab:nth-child(3)');
   if (favTab) switchTab('favourites', favTab);

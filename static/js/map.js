@@ -21,7 +21,7 @@
 // ══════════════════════════════════════════════════════════════════════
 
 import { state } from './state.js';
-import { esc } from './utils.js';
+import { esc, jsArg } from './utils.js';
 import { eventVisible } from './filters.js';
 import { icon } from './icons.js';
 import { saveKv } from './api.js';
@@ -149,7 +149,7 @@ export async function initMap() {
   try {
     mapInstance = L.map('map').setView([51.1657, 10.4515], 6);
   } catch (e) {
-    document.getElementById('map').innerHTML = '<div style="padding:20px;color:red">Fehler beim Erstellen der Karte: ' + e.message + '</div>';
+    document.getElementById('map').innerHTML = '<div style="padding:20px;color:red">Fehler beim Erstellen der Karte: ' + esc(e.message) + '</div>';
     return;
   }
   try {
@@ -209,7 +209,7 @@ export async function initMap() {
     unrecognizedList.innerHTML = unrecognizedVenues.map(v =>
       `<div class="unrecognized-item">
         <div class="unrecognized-info"><span>${esc(v.venue)}</span> <span>${esc(v.city)}</span></div>
-        <button class="btn-sm" onclick="addUnrecognizedVenueMarker('${esc(v.venue)}', '${esc(v.city)}')">${icon('map-pin')} Markieren</button>
+        <button class="btn-sm" onclick="addUnrecognizedVenueMarker(${jsArg(v.venue)}, ${jsArg(v.city)})">${icon('map-pin')} Markieren</button>
       </div>`
     ).join('');
   } else {
@@ -249,7 +249,7 @@ export async function initMap() {
       `<div class="venue-popup-concert">
         <span class="venue-popup-type ${c.type}">${c.type === 'festival' ? icon('disc') : icon('music')}</span>
         <span class="venue-popup-title">${esc(c.title)}</span>
-        <span class="venue-popup-date">${c.date}</span>
+        <span class="venue-popup-date">${esc(c.date)}</span>
       </div>`
     ).join('');
     const popupContent = `
@@ -258,8 +258,8 @@ export async function initMap() {
         <div class="venue-popup-city">${icon('map-pin')} ${esc(vg.city)}</div>
         <div class="venue-popup-list">${concertsList}</div>
         <div style="display: flex; gap: 8px; margin-top: 10px;">
-          <button class="venue-popup-edit" onclick="editVenueMarker(this, '${esc(vg.venue)}', '${esc(vg.city)}')">${icon('map-pin')} Bearbeiten</button>
-          <button class="venue-popup-delete" onclick="deleteVenueMarker('${esc(vg.venue)}', '${esc(vg.city)}')">${icon('trash-2')} Löschen</button>
+          <button class="venue-popup-edit" onclick="editVenueMarker(this, ${jsArg(vg.venue)}, ${jsArg(vg.city)})">${icon('map-pin')} Bearbeiten</button>
+          <button class="venue-popup-delete" onclick="deleteVenueMarker(${jsArg(vg.venue)}, ${jsArg(vg.city)})">${icon('trash-2')} Löschen</button>
         </div>
       </div>
     `;
@@ -344,8 +344,8 @@ export function editVenueMarker(btn, venue, city) {
 
   const popupContent = `
     <div style="min-width: 150px; text-align: center;">
-      <b>${venue}</b><br>
-      <span style="color: #666; font-size: 12px;">${city}</span><br><br>
+      <b>${esc(venue)}</b><br>
+      <span style="color: #666; font-size: 12px;">${esc(city)}</span><br><br>
       <span style="font-size: 11px; color: var(--muted);">Ziehe den Marker oder klicke auf die Karte</span><br><br>
       <button class="btn-save-marker" onclick="saveEditedVenueMarker()">${icon('save')} Speichern</button>
     </div>
@@ -434,8 +434,8 @@ export async function addUnrecognizedVenueMarker(venue, city) {
 
   const popupContent = `
     <div style="min-width: 150px; text-align: center;">
-      <b>${venue}</b><br>
-      <span style="color: #666; font-size: 12px;">${city}</span><br><br>
+      <b>${esc(venue)}</b><br>
+      <span style="color: #666; font-size: 12px;">${esc(city)}</span><br><br>
       <button class="btn-save-marker" onclick="saveUnrecognizedVenueMarker()">${icon('save')} Speichern</button>
     </div>
   `;

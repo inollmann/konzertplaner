@@ -10,7 +10,7 @@
 // ══════════════════════════════════════════════════════════════════════
 
 import { state } from './state.js';
-import { esc } from './utils.js';
+import { esc, safeUrl } from './utils.js';
 import { icon } from './icons.js';
 import { saveUpdateNotifs, updateNotifBadge } from './notifications.js';
 
@@ -81,7 +81,7 @@ function showUpdateToast(info) {
       <div class="update-toast-title">Update verfügbar</div>
       <div class="update-toast-sub">${esc(info.short_sha)} · ${esc(info.message)}</div>
     </div>
-    <a class="update-toast-link" href="${esc(info.url)}" target="_blank" rel="noopener" title="Commit ansehen">${icon('arrow-up-right')}</a>`;
+    <a class="update-toast-link" href="${esc(safeUrl(info.url))}" target="_blank" rel="noopener" title="Commit ansehen">${icon('arrow-up-right')}</a>`;
   el.classList.add('visible');
   if (_toastTimer) clearTimeout(_toastTimer);
   _toastTimer = setTimeout(() => {

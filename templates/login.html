@@ -23,12 +23,15 @@
   <h1 class="logo">KONZERT<span>PLANER</span></h1>
   <form class="login-form" method="post" action="/login">
     <input type="hidden" name="next" value="{{ next_url }}">
-    <!-- Fester Benutzername, damit Passwortmanager den Eintrag zuordnen. -->
-    <input type="text" name="username" value="konzertplaner" autocomplete="username" hidden>
+    <div class="form-group">
+      <label for="username">Benutzername</label>
+      <input type="text" id="username" name="username" value="{{ username or '' }}" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="32" required
+        {%- if not username %} autofocus{% endif %}>
+    </div>
     <div class="form-group">
       <label for="password">Passwort</label>
-      <input type="password" id="password" name="password" autocomplete="current-password" required autofocus
-        {%- if error %} aria-invalid="true" aria-describedby="login-error"{% endif %}>
+      <input type="password" id="password" name="password" autocomplete="current-password" maxlength="200" required
+        {%- if username %} autofocus{% endif %}{% if error %} aria-invalid="true" aria-describedby="login-error"{% endif %}>
     </div>
     {% if error %}<p class="login-error" id="login-error" role="alert">{{ error }}</p>{% endif %}
     <button type="submit" class="btn-save">Anmelden</button>

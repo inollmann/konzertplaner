@@ -27,6 +27,8 @@ import { state, getEvent } from './state.js';
 import { esc, pipColor } from './utils.js';
 import { getShowsType, getShowsCategory, getShowsSort } from './filters.js';
 import { icon } from './icons.js';
+import { canEdit } from './access.js';
+import { getRating } from './ratings.js';
 
 let _showsClickWired = false;
 const _histClickWired = new Set();
@@ -45,8 +47,8 @@ function getRatedEvents() {
   const result = [];
   state.allEvents.forEach(event => {
     const eventId = String(event.id);
+    if (!Object.hasOwn(state.ratings, eventId)) return;
     const eventRatings = state.ratings[eventId];
-    if (!eventRatings) return;
 
     const eventType = event.event_type || 'tour';
     const typeFilter = getShowsType();
@@ -100,7 +102,7 @@ function processEventActs(event, concert, eventRatings, result, eventType) {
 
   allActs.forEach(actName => {
     if (!actName) return;
-    const rating = eventRatings[actName];
+    const rating = getRating(String(event.id), actName);
     if (rating && rating > 0) {
       result.push({
         ...event,
@@ -130,7 +132,8 @@ export function renderShows() {
       const card = e.target.closest('[data-event-id]');
       if (card) {
         const ev = getEvent(card.dataset.eventId);
-        if (ev) window.openEventModal?.(ev);
+        if (ev && canEdit(ev)) window.openEventModal?.(ev);
+        else if (ev) window.openDetail?.(ev.id);
       }
     });
   }
@@ -160,7 +163,7 @@ export function renderShows() {
   if (category === 'none') {
     container.innerHTML = sorted.map(e => renderShowCard(e)).join('');
   } else {
-    const groups = {};
+    const groups = Object.create(null); // Schlüssel sind fremde Namen, auch „__proto__“
     sorted.forEach(e => {
       let key;
       switch (category) {
@@ -182,7 +185,7 @@ export function renderShows() {
 
     let html = '';
     sortedKeys.forEach(key => {
-      html += `<div class="shows-category-header">${key}</div>`;
+      html += `<div class="shows-category-header">${esc(key)}</div>`;
       html += groups[key].map(e => renderShowCard(e)).join('');
     });
     container.innerHTML = html;
@@ -222,7 +225,7 @@ function renderShowCard(e) {
     return `<div class="rating-pip" style="${style}"></div>`;
   }).join('');
 
-  return `<button class="unstyled event-card" type="button" data-event-id="${e.id}" style="padding:12px 16px">
+  return `<button class="unstyled event-card" type="button" data-event-id="${esc(e.id)}" style="padding:12px 16px">
     <div class="show-card-row">
       <div class="rating-bar">${pips}</div>
       <strong class="show-card-rating" style="color:${pipColor(rating, rating)}">${rating}</strong>
@@ -234,7 +237,7 @@ function renderShowCard(e) {
       <span class="show-meta">•</span>
       <span class="show-val">${esc(venue)}</span>
       ${city ? `<span class="show-meta">•</span><span class="show-val">${esc(city)}</span>` : ''}
-      ${price ? `<span class="show-meta">•</span><span class="show-val">${price}</span>` : ''}
+      ${price ? `<span class="show-meta">•</span><span class="show-val">${esc(price)}</span>` : ''}
     </div>
   </button>`;
 }
@@ -288,10 +291,10 @@ function renderHistograms(events) {
     }
   });
 
-  const cityCounts = {};
-  const cityTourCounts = {};
-  const cityFestCounts = {};
-  const cityEvents = {};
+  const cityCounts = Object.create(null);
+  const cityTourCounts = Object.create(null);
+  const cityFestCounts = Object.create(null);
+  const cityEvents = Object.create(null);
   events.forEach(e => {
     const c = e.city || 'Unbekannt';
     cityCounts[c] = (cityCounts[c] || 0) + 1;
@@ -337,7 +340,7 @@ function renderHistogramBars(containerId, counts, events, type, tourCounts, fest
   }).forEach(([key, count]) => {
     if (count === 0) return;
     const pct = (count / maxCount) * 100;
-    const label = type === 'Bewertung' ? key + ' ' + icon('star-filled') : key;
+    const label = type === 'Bewertung' ? key + ' ' + icon('star-filled') : esc(key);
 
     const tourCount = tourCounts?.[key] || 0;
     const festCount = festCounts?.[key] || 0;

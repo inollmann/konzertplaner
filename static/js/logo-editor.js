@@ -17,7 +17,8 @@
 
 import { state } from './state.js';
 import { openModal, closeModal, showAlert } from './ui.js';
-import { reloadCatalogue, uploadArtistImg } from './api.js';
+import { reloadCatalogue, uploadArtistImg, apiCall } from './api.js';
+import { imgUrl } from './utils.js';
 
 let _ieArtist = null;       // current Artist object
 let _ieImage = null;        // HTMLImageElement of the source logo
@@ -55,7 +56,7 @@ export function openLogoEditorById(id) {
  */
 export function openLogoEditor(a) {
   if (!a.logo) { showAlert('Bitte zuerst ein Logo hochladen.'); return; }
-  _openEditor(a, '/api/img/' + a.logo);
+  _openEditor(a, imgUrl(a.logo));
 }
 
 /**
@@ -392,21 +393,18 @@ export async function saveLogoEdit() {
   // Canvas Blobs have no filename; pass one explicitly so the backend's
   // allowed_file() extension check passes (api.js uploadArtistImg default
   // would yield "blob", which has no extension and is rejected).
-  const logoMonoId = await uploadArtistImg(monoBlob, _ieArtist.name, 'logo-mono', 'logo-mono.png');
-  // When the source was a new upload, also persist the raw blob as `logo`
-  // (original colors). Both fields go in one PUT.
-  /** @type {Record<string, string>} */
-  const payload = { logo_mono: logoMonoId };
-  if (_ieSourceBlob) {
-    const logoId = await uploadArtistImg(_ieSourceBlob, _ieArtist.name, 'logo', 'logo.png');
-    payload.logo = logoId;
+  try {
+    /** @type {Record<string, string>} */
+    const payload = { logo_mono: await uploadArtistImg(monoBlob, _ieArtist.name, 'logo-mono', 'logo-mono.png') };
+    // When the source was a new upload, also persist the raw blob as `logo`
+    // (original colors). Both fields go in one PUT.
+    if (_ieSourceBlob) payload.logo = await uploadArtistImg(_ieSourceBlob, _ieArtist.name, 'logo', 'logo.png');
+    await apiCall('/api/artists/' + encodeURIComponent(_ieArtist.id), 'PUT', payload);
+    await reloadCatalogue();
+  } catch (err) {
+    showAlert(err.message, 'Fehler');
+    return;
   }
-  await fetch('/api/artists/' + _ieArtist.id, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  await reloadCatalogue();
   // Re-seed the artist detail modal so the new logo + mono are visible.
   // Both fields are now persisted (when source was a blob, `logo` was just
   // uploaded too), so openArtistDetail(refreshed) won't lose any pending

@@ -1,0 +1,216 @@
+"""Validation of client input.
+
+Events can be shared between accounts, so everything a client sends is treated
+as hostile: unknown types are dropped or rejected here before anything reaches
+the database. All event writes go through `event_from_payload`.
+"""
+
+import math
+import re
+import uuid
+from datetime import date
+from urllib.parse import urlsplit
+
+from concert import Event, Festival, Tour
+
+ALLOWED_TAGS = ("tickets", "watchlist")
+MAX_ITEMS = 500  # concerts per tour, names per list
+
+_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_PRICE_RE = re.compile(r"[0-9]{1,9}([.,][0-9]{1,2})?")
+_USERNAME_RE = re.compile(r"[a-z0-9._-]{2,32}")
+# Control characters and lone surrogates (which no database can store).
+_BAD_CHARS_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\ud800-\udfff]")
+
+
+class ApiError(Exception):
+    """An error with a German message that is safe to show to the client."""
+
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
+# ── Scalars ───────────────────────────────────────────────────────────────────
+
+
+def clean_text(value, limit: int = 300) -> str:
+    """Return `value` without control characters; "" for anything but strings."""
+    if not isinstance(value, str):
+        return ""
+    return _BAD_CHARS_RE.sub("", value)[:limit].strip()
+
+
+def clean_names(value) -> list[str]:
+    """Normalise a list of names. A single string counts as a one-item list."""
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, list):
+        return []
+    return [name for name in map(clean_text, value[:MAX_ITEMS]) if name]
+
+
+def clean_tags(value) -> list[str]:
+    return [t for t in ALLOWED_TAGS if t in value] if isinstance(value, list) else []
+
+
+def clean_date(value) -> str:
+    """Return an ISO date or "" when empty; anything else is rejected."""
+    if value is None or value == "":
+        return ""
+    if isinstance(value, str) and _DATE_RE.fullmatch(value):
+        try:
+            return date.fromisoformat(value).isoformat()
+        except ValueError:
+            pass
+    raise ApiError(400, "Ungültiges Datum")
+
+
+def clean_price(value):
+    """Return a finite number, or the number contained in a string, else None."""
+    if isinstance(value, str):
+        match = _PRICE_RE.search(value)
+        return match.group() if match else None
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return value if math.isfinite(value) else None
+
+
+def clean_link(value) -> str | None:
+    """Return an http(s) URL, else None (e.g. for `javascript:` links)."""
+    link = clean_text(value, 2000)
+    if not link.lower().startswith(("http://", "https://")) or re.search(r"[\s\"'<>\\]", link):
+        return None
+    try:
+        return link if urlsplit(link).hostname else None
+    except ValueError:
+        return None
+
+
+def clean_image_id(value) -> str | None:
+    try:
+        return str(uuid.UUID(value)) if isinstance(value, str) else None
+    except ValueError:
+        return None
+
+
+# ── Accounts ──────────────────────────────────────────────────────────────────
+
+
+def check_username(value) -> str:
+    username = value.strip().lower() if isinstance(value, str) else ""
+    if not _USERNAME_RE.fullmatch(username):
+        raise ApiError(
+            400,
+            "Der Benutzername muss 2 bis 32 Zeichen haben (a–z, 0–9, Punkt, Binde- und "
+            "Unterstrich).",
+        )
+    return username
+
+
+def check_name(value) -> str:
+    name = clean_text(value)
+    if not 1 <= len(name) <= 60:
+        raise ApiError(400, "Der Name muss 1 bis 60 Zeichen haben.")
+    return name
+
+
+def check_new_password(value) -> str:
+    if not isinstance(value, str) or not 10 <= len(value) <= 200:
+        raise ApiError(400, "Das Passwort muss 10 bis 200 Zeichen haben.")
+    return value
+
+
+# ── Events ────────────────────────────────────────────────────────────────────
+
+
+def event_from_payload(data: dict, current: Event | None = None) -> Event:
+    """Build a new event, or apply a (partial) update to `current`.
+
+    Fields missing in `data` keep their value, including the tags. A changed
+    `event_type` yields a new object with the same id.
+    """
+    event_type = data.get("event_type")
+    if event_type not in ("tour", "festival"):
+        event_type = current.event_type if current else "tour"
+
+    ev = current
+    if ev is None or ev.event_type != event_type:
+        ev = Festival(name="") if event_type == "festival" else Tour()
+        if current:
+            ev.id, ev.poster, ev.comment = current.id, current.poster, current.comment
+            # Fallback when the client does not send a new name.
+            if isinstance(ev, Tour):
+                ev.artist = [current.name]
+            ev.name = current.name
+
+    if "comment" in data:
+        ev.comment = clean_text(data["comment"], 10_000)
+    if "poster" in data:
+        ev.poster = clean_image_id(data["poster"])
+    if isinstance(ev, Festival):
+        _apply_festival(ev, data)
+    elif isinstance(ev, Tour):
+        _apply_tour(ev, data)
+    return ev
+
+
+def _apply_festival(ev: Festival, data: dict) -> None:
+    if "name" in data or not ev.name:
+        ev.name = clean_text(data.get("name"))
+        if not ev.name:
+            raise ApiError(400, "Der Name fehlt")
+    for key, clean in (
+        ("city", clean_text),
+        ("venue", clean_text),
+        ("date", clean_date),
+        ("end_date", lambda v: clean_date(v) or None),
+        ("time", lambda v: clean_text(v, 40) or None),
+        ("price", clean_price),
+        ("ticket_link", clean_link),
+        ("bands_to_watch", clean_names),
+        ("tags", clean_tags),
+        ("logo", clean_image_id),
+    ):
+        if key in data:
+            setattr(ev, key, clean(data[key]))
+
+
+def _apply_tour(ev: Tour, data: dict) -> None:
+    if data.get("artist") is not None:
+        ev.artist = clean_names(data["artist"])
+    ev.name = ev.artist[0] if ev.artist else ""
+    if "support" in data:
+        ev.support = clean_names(data["support"])
+    if "tour_name" in data:
+        ev.tour_name = clean_text(data["tour_name"])
+    if "concerts" not in data:
+        return
+
+    concerts = data["concerts"]
+    if not isinstance(concerts, list) or len(concerts) > MAX_ITEMS:
+        raise ApiError(400, "Ungültige Konzertliste")
+    old_tags = {c.id: c.tags for c in ev.concerts}
+    seen: set[str] = set()
+    ev.concerts = []
+    for c in concerts:
+        if not isinstance(c, dict):
+            raise ApiError(400, "Ungültige Konzertliste")
+        present = c.get("support_present")
+        concert = ev.add_concert(
+            date=clean_date(c.get("date")),
+            city=clean_text(c.get("city")),
+            venue=clean_text(c.get("venue")),
+            price=clean_price(c.get("price")),
+            time=clean_text(c.get("time"), 40) or None,
+            end_date=clean_date(c.get("end_date")) or None,
+            support_present=None if present is None else clean_names(present),
+            ticket_link=clean_link(c.get("ticket_link")),
+        )
+        cid = c.get("id")
+        if isinstance(cid, str) and _ID_RE.fullmatch(cid) and cid not in seen:
+            concert.id = cid
+        seen.add(concert.id)
+        concert.tags = clean_tags(c["tags"]) if "tags" in c else old_tags.get(concert.id, [])

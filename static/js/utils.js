@@ -25,10 +25,44 @@ export function haversineKm(a, b) {
   return 2 * R * Math.asin(Math.min(1, Math.sqrt(s)));
 }
 
-/** HTML-escape a value for safe interpolation into template strings. */
+/**
+ * HTML-escape a value for safe interpolation into template strings. Not enough
+ * inside inline `on*` handlers: use `jsArg` there.
+ */
 export function esc(s) {
   return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+/**
+ * Wert als JS-String-Literal (inkl. Anführungszeichen) für Inline-Handler:
+ * `onclick="fn(${jsArg(name)})"`. Der Browser dekodiert HTML-Entities, bevor
+ * er das JS ausführt, daher erst als JS-, dann als HTML-Attribut escapen.
+ * @param {any} v
+ * @returns {string}
+ */
+export function jsArg(v) {
+  return esc(JSON.stringify(String(v ?? '')));
+}
+
+/**
+ * Nur absolute http(s)-Links durchlassen, sonst leer (z. B. `javascript:`).
+ * Das Ergebnis muss für HTML noch durch `esc`.
+ * @param {any} url
+ * @returns {string}
+ */
+export function safeUrl(url) {
+  const s = String(url ?? '').trim();
+  return /^https?:\/\//i.test(s) ? s : '';
+}
+
+/**
+ * Bild-URL zu einer Bild-ID, sicher in HTML-Attributen mit doppelten Anführungszeichen.
+ * @param {any} id
+ * @returns {string}
+ */
+export function imgUrl(id) {
+  return '/api/img/' + encodeURIComponent(String(id ?? ''));
 }
 
 /**
@@ -122,14 +156,15 @@ export function fmtDateLong(iso) {
 /**
  * Format a price in German style: comma decimal, ` €` suffix.
  * Unified across the app (was previously split between no-comma and
- * German-comma variants — see DESIGN.md §9).
+ * German-comma variants — see DESIGN.md §9). Nicht-numerische Werte kommen
+ * HTML-escaped zurück, weil alle Aufrufer das Ergebnis in Templates einsetzen.
  * @param {number|string|null|undefined} p
  * @returns {string}
  */
 export function fmtPrice(p) {
   if (p == null || p === '') return '';
   const n = Number(p);
-  if (Number.isNaN(n)) return String(p);
+  if (Number.isNaN(n)) return esc(p);
   return n.toFixed(2).replace('.', ',') + ' €';
 }
 

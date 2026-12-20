@@ -1,3 +1,5 @@
+from datetime import date, timedelta
+
 import pytest
 
 import main
@@ -42,7 +44,7 @@ def _product(
 def test_artist_search_missing_q(client):
     resp = client.get("/api/eventim/artist-search")
     assert resp.status_code == 400
-    assert resp.get_json() == {"error": "Missing q"}
+    assert resp.get_json() == {"error": "Suchbegriff fehlt"}
 
 
 def test_artist_search_extracts_and_sorts(client, monkeypatch):
@@ -130,7 +132,7 @@ def test_artist_search_error_passthrough(client, monkeypatch):
 def test_artist_events_missing_name(client):
     resp = client.get("/api/eventim/artist-events")
     assert resp.status_code == 400
-    assert resp.get_json() == {"error": "Missing name"}
+    assert resp.get_json() == {"error": "Name fehlt"}
 
 
 def test_artist_events_filters_by_name(client, monkeypatch):
@@ -238,7 +240,7 @@ def test_artist_events_no_date_from_and_filters_past(client, monkeypatch):
 def test_search_missing_q(client):
     resp = client.get("/api/eventim/search")
     assert resp.status_code == 400
-    assert resp.get_json() == {"error": "Missing search term"}
+    assert resp.get_json() == {"error": "Suchbegriff fehlt"}
 
 
 def test_search_groups_by_artist_and_group(client, monkeypatch):
@@ -363,13 +365,13 @@ def test_search_error_passthrough(client, monkeypatch):
 def test_prices_missing_product_id(client):
     resp = client.get("/api/eventim/prices?date=2026-09-01")
     assert resp.status_code == 400
-    assert resp.get_json() == {"error": "Missing params"}
+    assert resp.get_json() == {"error": "Parameter fehlen"}
 
 
 def test_prices_missing_date(client):
     resp = client.get("/api/eventim/prices?product_id=p1")
     assert resp.status_code == 400
-    assert resp.get_json() == {"error": "Missing params"}
+    assert resp.get_json() == {"error": "Parameter fehlen"}
 
 
 def test_prices_passthrough(client, monkeypatch):
@@ -430,16 +432,17 @@ def test_no_sort_param_sent(client, monkeypatch):
     assert all("sort" not in p for p in seen)
 
 
+def _in_days(days):
+    """Start time relative to today: past concerts are filtered out."""
+    return f"{date.today() + timedelta(days=days)}T20:00:00"
+
+
 def test_artist_events_sorted_and_substring_fallback(client, monkeypatch):
     def fake_get(path, params):
         return {
             "products": [
-                _product(
-                    pid="b", attractions=[{"name": "Polaris Tribute"}], start="2026-12-01T20:00:00"
-                ),
-                _product(
-                    pid="a", attractions=[{"name": "Polaris Tribute"}], start="2026-11-01T20:00:00"
-                ),
+                _product(pid="b", attractions=[{"name": "Polaris Tribute"}], start=_in_days(60)),
+                _product(pid="a", attractions=[{"name": "Polaris Tribute"}], start=_in_days(30)),
             ]
         }, 200
 
@@ -452,11 +455,9 @@ def test_artist_events_exact_casefold_and_sorted(client, monkeypatch):
     def fake_get(path, params):
         return {
             "products": [
-                _product(pid="late", attractions=[{"name": "ALLT"}], start="2026-12-01T20:00:00"),
-                _product(
-                    pid="sub", attractions=[{"name": "Allthing"}], start="2026-10-01T20:00:00"
-                ),
-                _product(pid="early", attractions=[{"name": "Allt"}], start="2026-11-01T20:00:00"),
+                _product(pid="late", attractions=[{"name": "ALLT"}], start=_in_days(60)),
+                _product(pid="sub", attractions=[{"name": "Allthing"}], start=_in_days(10)),
+                _product(pid="early", attractions=[{"name": "Allt"}], start=_in_days(30)),
             ]
         }, 200
 
@@ -473,9 +474,7 @@ def test_artist_events_fetches_up_to_three_pages(client, monkeypatch):
         n = params["page"]
         return {
             "products": [
-                _product(
-                    pid=f"p{n}", attractions=[{"name": "Allt"}], start=f"2026-1{n}-01T20:00:00"
-                )
+                _product(pid=f"p{n}", attractions=[{"name": "Allt"}], start=_in_days(10 * int(n)))
             ],
             "page": int(n),
             "totalPages": 9,

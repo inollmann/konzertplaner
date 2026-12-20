@@ -1,4 +1,4 @@
-/* ─── Login-Seite (ergänzt style.css) ──────────────────────────────── */
+/* ─── Login-Seite (und Einladungsseite, ergänzt style.css) ──────────────────────────────── */
 .login-page {
   height: auto; min-height: 100vh; min-height: 100dvh;
   display: flex; align-items: center; justify-content: center;
@@ -15,14 +15,17 @@
 .login-form { display: flex; flex-direction: column; gap: var(--space-8); }
 .login-form label { color: var(--text); }
 /* 16px verhindert den Auto-Zoom von iOS beim Fokussieren. */
-.login-form input[type=password] {
+.login-form input:not([type=hidden]) {
   width: 100%; min-height: 44px; padding: var(--space-4) var(--space-6);
   background: var(--surface2); color: var(--text);
   border: 1px solid var(--border); border-radius: var(--radius-md);
   font-family: inherit; font-size: 16px; outline: none; transition: border-color var(--dur-med);
 }
-.login-form input[type=password]:focus { border-color: var(--accent); }
+.login-form input:focus { border-color: var(--accent); }
 .login-form input[aria-invalid=true]:not(:focus) { border-color: var(--danger); }
 .login-form .btn-save { min-height: 44px; font-size: var(--text-md); }
 .login-form .btn-save:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.login-hint { font-size: var(--text-sm); color: var(--muted); line-height: 1.5; }
+.login-hint strong { color: var(--text); }
+.login-hint a { color: var(--accent); }
 .login-error { color: var(--danger); font-size: var(--text-sm); }

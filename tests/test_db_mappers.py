@@ -175,6 +175,7 @@ def test_event_to_row_tour_concerts_serialized():
     assert len(row.attrs["concerts"]) == 1
     assert row.attrs["concerts"][0]["city"] == "Berlin"
     assert row.attrs["concerts"][0]["id"] == c.id
+    assert "tags" not in row.attrs["concerts"][0]
 
 
 def test_event_to_row_tour_dates_from_concerts():
@@ -240,7 +241,7 @@ def test_tour_round_trip_event_to_row_row_to_event():
     )
 
     row = event_to_row(t)
-    t2 = row_to_event(row)
+    t2 = row_to_event(row, {t.concerts[0].id: ["tickets"]})
 
     assert isinstance(t2, Tour)
     assert t2.id == t.id
@@ -252,7 +253,8 @@ def test_tour_round_trip_event_to_row_row_to_event():
     assert t2.concerts[0].id == t.concerts[0].id
     assert t2.concerts[0].city == "Berlin"
     assert t2.concerts[0].price == 30
-    assert t2.concerts[0].tags == ["rock"]
+    assert t2.concerts[0].tags == ["tickets"]
+    assert t2.concerts[1].tags == []
     assert t2.concerts[1].city == "Munich"
     assert t2.concerts[1].end_date == "2026-10-16"
     assert t2.concerts[1].ticket_link == "http://x"
@@ -329,7 +331,7 @@ def test_event_to_row_festival_basic_fields():
     assert row.attrs["price"] == 120.0
     assert row.attrs["ticket_link"] == "http://t"
     assert row.attrs["bands_to_watch"] == ["A", "B"]
-    assert row.attrs["tags"] == ["outdoor"]
+    assert "tags" not in row.attrs
 
 
 def test_event_to_row_festival_with_logo_uuid():
@@ -369,7 +371,7 @@ def test_festival_round_trip_event_to_row_row_to_event():
         comment="note",
     )
     row = event_to_row(f)
-    f2 = row_to_event(row)
+    f2 = row_to_event(row, {"": ["tickets"]})
     assert isinstance(f2, Festival)
     assert f2.id == f.id
     assert f2.name == "F"
@@ -381,7 +383,7 @@ def test_festival_round_trip_event_to_row_row_to_event():
     assert f2.price == 120.0
     assert f2.ticket_link == "http://t"
     assert f2.bands_to_watch == ["A", "B"]
-    assert f2.tags == ["outdoor"]
+    assert f2.tags == ["tickets"]
     assert f2.comment == "note"
 
 
@@ -419,7 +421,6 @@ def test_artist_to_row_basic():
     assert row.name == "Band"
     assert row.logo_id is None
     assert row.photo_id is None
-    assert row.followed is True
     assert row.eventim_name == "The Band"
     assert row.eventim_id == "123"
 
@@ -451,7 +452,7 @@ def test_artist_round_trip():
         eventim_id="12345",
     )
     row = artist_to_row(a)
-    a2 = row_to_artist(row)
+    a2 = row_to_artist(row, followed=True)
     assert a2.id == a.id
     assert a2.name == "Band"
     assert a2.logo == logo_uuid

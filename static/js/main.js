@@ -13,10 +13,13 @@
 // ══════════════════════════════════════════════════════════════════════
 
 // Muss zuerst stehen: umhüllt window.fetch, bevor andere Module laden.
-import { initAuth } from './auth.js';
+import { fetchAuthStatus, redirectToLogin } from './auth.js';
 import { state } from './state.js';
 import { loadTheme, applyCustomCss } from './theme.js';
 import { fetchAll } from './api.js';
+import { adoptAccount } from './session.js';
+import { updateAccountMenu } from './accounts.js';
+import { showAlert } from './ui.js';
 import { renderList } from './list.js';
 import { renderCalendar } from './calendar.js';
 import { initRoad, renderRoad, roadToday } from './road.js';
@@ -33,7 +36,20 @@ loadTheme();
 applyCustomCss();
 
 async function boot() {
-  await fetchAll();
+  try {
+    const status = await fetchAuthStatus();
+    if (status.enabled && !status.user) { redirectToLogin(); return; }
+    // Vor fetchAll: erst danach dürfen Browserwerte synchronisiert werden.
+    adoptAccount(status.user);
+    state.authEnabled = status.enabled;
+    updateAccountMenu();
+    await fetchAll();
+  } catch (err) {
+    console.error('Start fehlgeschlagen:', err);
+    showAlert('Deine Daten konnten nicht geladen werden. Prüfe die Verbindung und lade die Seite neu.', 'Fehler');
+    return;
+  }
+  updateNotifBadge();
   renderList();
   renderCalendar();
   initRoad();
@@ -41,7 +57,6 @@ async function boot() {
 }
 
 boot();
-initAuth();
 
 // ── Background polling for favourite-artist events ─────────────────────
 setTimeout(() => { checkFavArtistEvents(); startFavPolling(); checkForUpdate(); }, 5000);
@@ -125,7 +140,7 @@ document.addEventListener('keydown', e => {
   ['event-modal', 'artist-modal', 'artist-detail-modal', 'venue-modal',
    'design-modal', 'export-modal', 'eventim-concerts-modal', 'add-fav-modal',
    'notif-event-modal', 'stats-modal', 'backup-modal', 'location-modal',
-   'alert-dialog', 'confirm-dialog',
+   'account-modal', 'users-modal', 'share-modal', 'alert-dialog', 'confirm-dialog',
   ].forEach(id => window.closeModal?.(id));
   window.closeSearchPanel?.();
   const np = document.getElementById('notif-panel');

@@ -22,9 +22,10 @@
 // ══════════════════════════════════════════════════════════════════════
 
 import { state, getEvent } from './state.js';
-import { esc } from './utils.js';
-import { openModal, closeModal, closeDrawer, showAlert, showConfirm } from './ui.js';
-import { fetchAll } from './api.js';
+import { esc, jsArg, imgUrl } from './utils.js';
+import { openModal, closeModal, closeDrawer, showAlert, showConfirm, copyText } from './ui.js';
+import { fetchAll, apiCall, handleEventError } from './api.js';
+import { canEdit } from './access.js';
 import { openDetail, closeDetail } from './list.js';
 import { icon } from './icons.js';
 import { tourToFestival, festivalToTour } from './event-convert.js';
@@ -34,6 +35,8 @@ let savedPoster = { tour: null, festival: null };
 let pendingFestLogo = null;
 let savedFestLogo = null;
 let blockCount = 0;
+/** Stand des Events beim Öffnen; der Server lehnt veraltete Änderungen ab (409). */
+let editingRev = null;
 const pillState = {
   artist:  { tags: [], hi: -1 },
   support: { tags: [], hi: -1 },
@@ -59,7 +62,9 @@ document.addEventListener('paste', e => {
  */
 export function openEventModal(ev) {
   closeDrawer();
+  if (ev && !canEdit(ev)) { openDetail(ev.id); return; }
   state.editingId = ev ? ev.id : null;
+  editingRev = ev?.rev ?? null;
   pendingBlob = { tour: null, festival: null };
   savedPoster = { tour: ev?.poster||null, festival: ev?.poster||null };
   pendingFestLogo = null;
@@ -143,7 +148,7 @@ function setPosterPreview(which, filename) {
   el.innerHTML = '';
   if (filename) {
     savedPoster[which] = filename;
-    const img = document.createElement('img'); img.src = `/api/img/${filename}`; el.appendChild(img);
+    const img = document.createElement('img'); img.src = imgUrl(filename); el.appendChild(img);
   } else {
     savedPoster[which] = null;
     el.innerHTML = `<div class="pu-icon">${icon('paintbrush')}</div><div class="pu-label">Poster hochladen</div>`;
@@ -170,7 +175,7 @@ function setFestivalLogoPreview(filename) {
   el.innerHTML = '';
   if (filename) {
     savedFestLogo = filename;
-    const img = document.createElement('img'); img.src = `/api/img/${filename}`; el.appendChild(img);
+    const img = document.createElement('img'); img.src = imgUrl(filename); el.appendChild(img);
   } else {
     savedFestLogo = null;
     el.innerHTML = `<div class="pu-icon">${icon('tag')}</div><div class="pu-label">Festival-Logo hochladen</div>`;
@@ -258,7 +263,7 @@ export function addConcertBlock(prefill) {
     <div class="form-grid">
       <div class="form-group">
         <label>Datum *</label>
-        <input type="date" class="cb-date" value="${prefill?.date||''}"
+        <input type="date" class="cb-date" value="${esc(prefill?.date)}"
           oninput="syncEndDateMin(this, this.closest('.concert-block').querySelector('.cb-enddate'))">
       </div>
       <div class="form-group" style="justify-content:flex-end;padding-bottom:4px">
@@ -270,11 +275,11 @@ export function addConcertBlock(prefill) {
       </div>
       <div class="form-group collapsible ${prefill?.end_date?'visible':''}" id="${id}-end">
         <label>Enddatum</label>
-        <input type="date" class="cb-enddate" value="${prefill?.end_date||''}">
+        <input type="date" class="cb-enddate" value="${esc(prefill?.end_date)}">
       </div>
       <div class="form-group">
         <label>Uhrzeit</label>
-        <input type="time" class="cb-time" value="${prefill?.time||''}">
+        <input type="time" class="cb-time" value="${esc(prefill?.time)}">
       </div>
       <div class="form-group">
         <label>Stadt *</label>
@@ -297,12 +302,12 @@ export function addConcertBlock(prefill) {
       <div class="form-group">
         <label>Preis (€)</label>
         <input type="number" class="cb-price" placeholder="Optional" min="0" step="0.01"
-          value="${prefill?.price!=null?prefill.price:''}">
+          value="${esc(prefill?.price)}">
       </div>
       <div class="form-group">
         <label>Ticketlink</label>
         <input type="text" class="cb-ticketlink" placeholder="https://…"
-          value="${prefill?.ticket_link||''}">
+          value="${esc(prefill?.ticket_link)}">
       </div>
       <div class="form-group">
         <label>Tags</label>
@@ -379,7 +384,7 @@ export function onVenueInput(inputEl, cityInputIdOrEl, dropId) {
   if (!suggestions.length) { drop.classList.remove('open'); return; }
   drop.innerHTML = suggestions.map(v =>
     `<div class="ac-item" onmousedown="event.preventDefault()"
-      onclick="pickVenue(this,'${dropId}','${esc(v.name)}','${esc(v.city)}')">
+      onclick="pickVenue(this,'${dropId}',${jsArg(v.name)},${jsArg(v.city)})">
       ${esc(v.name)}<span style="color:var(--muted);font-size:12px"> · ${esc(v.city)}</span>
     </div>`
   ).join('');
@@ -442,14 +447,16 @@ export function convertEventType() {
   showConfirm(msg, async () => {
     try {
       const payload = toFestival ? tourToFestival(ev) : festivalToTour(ev);
-      const r = await fetch(`/api/events/${ev.id}`, { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
-      if (!r.ok) throw new Error('Server error ' + r.status);
+      await apiCall(`/api/events/${encodeURIComponent(ev.id)}`, 'PUT', { ...payload, rev: editingRev });
       await fetchAll();
       window.dispatchEvent(new CustomEvent('datachange'));
       const updated = getEvent(ev.id);
       if (updated) openEventModal(updated);
     } catch(err) {
-      showAlert('Fehler: ' + err.message);
+      await handleEventError(err, 'Das Event wurde nicht umgewandelt.');
+      const fresh = getEvent(ev.id);
+      if (fresh && canEdit(fresh)) openEventModal(fresh);
+      else closeModal('event-modal');
     }
   }, 'Typ umwandeln');
 }
@@ -522,10 +529,8 @@ export async function saveEvent() {
         comment: document.getElementById('f-tour-comment').value.trim(),
       };
     }
-    const url    = state.editingId ? `/api/events/${state.editingId}` : '/api/events';
-    const method = state.editingId ? 'PUT' : 'POST';
-    const r = await fetch(url, { method, headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
-    if (!r.ok) throw new Error('Server error');
+    if (state.editingId) await apiCall(`/api/events/${encodeURIComponent(state.editingId)}`, 'PUT', { ...payload, rev: editingRev });
+    else await apiCall('/api/events', 'POST', payload);
     closeModal('event-modal');
     await fetchAll();
     window.dispatchEvent(new CustomEvent('datachange'));
@@ -535,7 +540,13 @@ export async function saveEvent() {
       openDetail(state.editingId);
     }
   } catch(err) {
-    showAlert('Fehler: '+err.message);
+    // Das Formular bleibt offen, damit keine Eingaben verloren gehen.
+    if (err.status === 409) {
+      await handleEventError(err, 'Deine Eingaben stehen noch im Formular. Wenn du erneut speicherst, überschreibst du die andere Änderung.');
+      editingRev = getEvent(state.editingId)?.rev ?? editingRev;
+    } else if (state.editingId && (err.status === 403 || err.status === 404)) {
+      await handleEventError(err, 'Deine Eingaben stehen noch im Formular.');
+    } else showAlert(err.message, 'Fehler');
   } finally {
     btn.disabled = false; btn.textContent = 'Speichern';
   }
@@ -666,7 +677,7 @@ export function onPillInput(which) {
   drop.innerHTML = suggestions.map(s => {
     const idx = s.toLowerCase().indexOf(q);
     const h = idx >= 0 ? esc(s.slice(0,idx))+'<span class="hi-text">'+esc(s.slice(idx,idx+q.length))+'</span>'+esc(s.slice(idx+q.length)) : esc(s);
-    return `<div class="ac-item" onmousedown="event.preventDefault()" onclick="addPillTag('${which}','${s.replace(/'/g,"\\'")}')">
+    return `<div class="ac-item" onmousedown="event.preventDefault()" onclick="addPillTag('${which}',${jsArg(s)})">
       ${h}</div>`;
   }).join('');
   drop.classList.add('open');
@@ -720,25 +731,17 @@ export function updatePillDisplay(fieldId, inputId, tags) {
 }
 
 /**
- * Fetch the invite link for `eventId` from `/api/events/:id/invite`, copy the
- * full URL to the clipboard, and alert it.
+ * Link erzeugen, über den andere eine eigene Kopie des Events bekommen (kein
+ * Live-Teilen, siehe accounts.js), und in die Zwischenablage kopieren.
  * @param {string} eventId
  */
 export async function generateInvite(eventId) {
   try {
-    const resp = await fetch('/api/events/' + eventId + '/invite');
-    const data = await resp.json();
-
-    if (!resp.ok) {
-      showAlert(data.error || 'Einladung konnte nicht erstellt werden');
-      return;
-    }
-
+    const data = await apiCall(`/api/events/${encodeURIComponent(eventId)}/invite`);
     const fullUrl = window.location.origin + data.invite_url;
-    await navigator.clipboard.writeText(fullUrl);
-    showAlert('Einladungslink wurde in die Zwischenablage kopiert!\n\n' + fullUrl);
-
+    const copied = await copyText(fullUrl);
+    showAlert(`${copied ? 'Der Link ist in der Zwischenablage.' : 'Bitte kopiere diesen Link:'} Wer ihn öffnet, bekommt eine eigene Kopie des Events ohne spätere Änderungen.\n\n${fullUrl}`, 'Kopie per Link');
   } catch (err) {
-    showAlert('Fehler: ' + err.message);
+    showAlert(err.message, 'Fehler');
   }
 }

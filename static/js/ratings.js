@@ -11,7 +11,7 @@
 // ══════════════════════════════════════════════════════════════════════
 
 import { state, getEvent } from './state.js';
-import { esc, localIso, eventLatestDate, fmtDateShort, pipColor } from './utils.js';
+import { esc, localIso, eventLatestDate, fmtDateShort, pipColor, jsArg } from './utils.js';
 import { icon } from './icons.js';
 import { saveKv } from './api.js';
 
@@ -29,7 +29,9 @@ export function saveRatings() {
  * @returns {number|null}
  */
 export function getRating(eventId, act) {
-  return state.ratings[eventId]?.[act] ?? null;
+  // hasOwn: IDs und Namen fremder Events könnten „constructor“ o. ä. heißen.
+  const own = Object.hasOwn(state.ratings, eventId) ? state.ratings[eventId] : null;
+  return own && Object.hasOwn(own, act) ? own[act] ?? null : null;
 }
 
 /**
@@ -40,7 +42,7 @@ export function getRating(eventId, act) {
  * @param {number} val
  */
 export function setRating(eventId, act, val) {
-  if (!state.ratings[eventId]) state.ratings[eventId] = {};
+  if (!Object.hasOwn(state.ratings, eventId)) state.ratings[eventId] = {};
   state.ratings[eventId][act] = val;
   saveRatings();
   refreshAfterRating(eventId);
@@ -53,7 +55,7 @@ export function setRating(eventId, act, val) {
  * @param {string} act
  */
 export function resetRating(eventId, act) {
-  if (state.ratings[eventId]) delete state.ratings[eventId][act];
+  if (Object.hasOwn(state.ratings, eventId)) delete state.ratings[eventId][act];
   saveRatings();
   refreshAfterRating(eventId);
 }
@@ -85,11 +87,11 @@ export function ratingBarHtml(eventId, actName, isPast) {
     const col = pipColor(val, pos);
     const style = col ? `background:${col};border-color:${col}` : '';
     return `<div class="rating-pip" style="${style}"
-      onclick="event.stopPropagation();setRating('${eventId}','${actName.replace(/'/g,"\\'")}',${pos})"
+      onclick="event.stopPropagation();setRating(${jsArg(eventId)},${jsArg(actName)},${pos})"
       title="${pos}/10"></div>`;
   }).join('');
   const reset = val !== null
-    ? `<button class="rating-reset" onclick="event.stopPropagation();resetRating('${eventId}','${actName.replace(/'/g,"\\'")}')" title="Zurücksetzen">${icon('x')}</button>`
+    ? `<button class="rating-reset" onclick="event.stopPropagation();resetRating(${jsArg(eventId)},${jsArg(actName)})" title="Zurücksetzen">${icon('x')}</button>`
     : '';
   return `<div class="rating-row">
     <span class="rating-label">${esc(actName)}</span>

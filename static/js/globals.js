@@ -12,6 +12,8 @@
 // from main.js (or directly from index.html) and the handlers work.
 // ══════════════════════════════════════════════════════════════════════
 
+import * as access    from './access.js';
+import * as accounts  from './accounts.js';
 import * as api       from './api.js';
 import * as auth      from './auth.js';
 import * as calendar  from './calendar.js';
@@ -28,6 +30,7 @@ import * as notifs    from './notifications.js';
 import * as updates   from './updates.js';
 import * as ratings   from './ratings.js';
 import * as road      from './road.js';
+import * as session   from './session.js';
 import * as shows     from './shows.js';
 import * as state     from './state.js';
 import * as theme     from './theme.js';
@@ -37,8 +40,8 @@ import * as ui        from './ui.js';
 const w = /** @type {any} */ (window);
 
 for (const [name, mod] of Object.entries({
-  api, auth, calendar, catalogues, editor, eventim, favourites, filters,
-  icons, list, logoEditor, map, notifs, ratings, road, shows, state, theme, tools, ui, updates,
+  access, accounts, api, auth, calendar, catalogues, editor, eventim, favourites, filters,
+  icons, list, logoEditor, map, notifs, ratings, road, session, shows, state, theme, tools, ui, updates,
 })) {
   for (const [exportName, value] of Object.entries(mod)) {
     w[exportName] = value;

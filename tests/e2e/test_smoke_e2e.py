@@ -6,10 +6,15 @@ These exercise the full stack: HTTP server → DB → Flask routes → static SP
 with `uv run pytest -m e2e`.
 """
 
+from datetime import date, timedelta
+
 import pytest
 from playwright.sync_api import expect
 
 pytestmark = pytest.mark.e2e
+
+# The list only shows upcoming events.
+FUTURE_DATE = (date.today() + timedelta(days=30)).isoformat()
 
 
 def _goto(page, live_server):
@@ -51,14 +56,14 @@ def test_create_tour_via_api_appears_in_list(page, live_server):
             "event_type": "tour",
             "artist": ["E2E Band"],
             "tour_name": "E2E Tour",
-            "concerts": [{"date": "2026-09-01", "city": "Berlin", "venue": "Arena"}],
+            "concerts": [{"date": FUTURE_DATE, "city": "Berlin", "venue": "Arena"}],
         },
     )
     assert resp.ok, f"API create failed: {resp.status}"
     _goto(page, live_server)
-    expect(page.locator("#event-list").get_by_text("E2E Band")).to_be_visible()
-    expect(page.locator("#event-list").get_by_text("Berlin")).to_be_visible()
-    expect(page.locator("#event-list").get_by_text("E2E Tour")).to_be_visible()
+    expect(page.locator("#event-list").get_by_text("E2E Band").first).to_be_visible()
+    expect(page.locator("#event-list").get_by_text("Berlin").first).to_be_visible()
+    expect(page.locator("#event-list").get_by_text("E2E Tour").first).to_be_visible()
 
 
 def test_create_festival_via_api_appears_in_list(page, live_server):
@@ -69,12 +74,12 @@ def test_create_festival_via_api_appears_in_list(page, live_server):
             "name": "Test Festival",
             "city": "Köln",
             "venue": "Rheinpark",
-            "date": "2026-12-01",
+            "date": FUTURE_DATE,
         },
     )
     _goto(page, live_server)
-    expect(page.locator("#event-list").get_by_text("Test Festival")).to_be_visible()
-    expect(page.locator("#event-list").get_by_text("Köln")).to_be_visible()
+    expect(page.locator("#event-list").get_by_text("Test Festival").first).to_be_visible()
+    expect(page.locator("#event-list").get_by_text("Köln").first).to_be_visible()
 
 
 def test_open_new_event_modal(page, live_server):
@@ -98,7 +103,7 @@ def test_create_tour_via_ui(page, live_server):
 
     # Add a concert block and fill required fields
     page.get_by_role("button", name="Konzert hinzufügen").click()
-    page.locator(".cb-date").fill("2026-09-01")
+    page.locator(".cb-date").fill(FUTURE_DATE)
     page.locator(".cb-city").fill("Hamburg")
     page.locator(".cb-venue").fill("Bar")
 
@@ -107,5 +112,5 @@ def test_create_tour_via_ui(page, live_server):
     expect(page.locator("#event-modal.open")).to_be_hidden()
 
     # The event should now appear in the list (datachange event triggers renderList)
-    expect(page.locator("#event-list").get_by_text("UI Band")).to_be_visible()
-    expect(page.locator("#event-list").get_by_text("Hamburg")).to_be_visible()
+    expect(page.locator("#event-list").get_by_text("UI Band").first).to_be_visible()
+    expect(page.locator("#event-list").get_by_text("Hamburg").first).to_be_visible()
