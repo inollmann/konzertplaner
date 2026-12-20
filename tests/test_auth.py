@@ -307,8 +307,7 @@ def test_own_login_does_not_reset_guesses_at_other_accounts(anon, clock):
     db.redeem_user_invite(
         db.create_user_invite("hash").token_hash,
         auth.generate_password_hash(PASSWORD),
-        "eve",
-        "Eve",
+        username="eve",
     )
     for _ in range(auth.MAX_FAILURES_PER_IP - 1):
         assert do_login(anon, "falsch").status_code == 401
@@ -367,8 +366,12 @@ def test_status_and_logout(anon):
     assert body["user"] == {
         "id": db.find_user("admin").id,
         "username": "admin",
+        "first_name": "",
+        "last_name": "",
         "name": "Admin",
+        "avatar": None,
         "is_admin": True,
+        "profile_complete": False,
     }
     assert anon.post("/api/auth/logout").get_json() == {"ok": True}
     assert anon.get(url).get_json() == logged_out
@@ -402,7 +405,7 @@ def test_secret_is_stable_and_not_in_kv(user):
     assert db.get_or_create_secret("session") == secret
     assert db.get_or_create_secret("other") != secret
     for key in ("session", "app_secrets", "secret"):
-        assert db.get_kv(key) is None
+        assert db.get_user_kv(db.find_user("admin").id, key) is None
         assert secret.hex() not in user.get(f"/api/kv/{key}").text
 
 

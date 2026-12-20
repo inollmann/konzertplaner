@@ -18,7 +18,7 @@ import { state } from './state.js';
 import { loadTheme, applyCustomCss } from './theme.js';
 import { fetchAll } from './api.js';
 import { adoptAccount } from './session.js';
-import { updateAccountMenu } from './accounts.js';
+import { updateAccountMenu, askForProfile } from './accounts.js';
 import { showAlert } from './ui.js';
 import { renderList } from './list.js';
 import { renderCalendar } from './calendar.js';
@@ -26,8 +26,8 @@ import { initRoad, renderRoad, roadToday } from './road.js';
 import { initMap, resetMap } from './map.js';
 import { renderShows } from './shows.js';
 import { renderFavourites } from './favourites.js';
-import { updateNotifBadge, checkFavArtistEvents, startFavPolling } from './notifications.js';
-import { checkForUpdate } from './updates.js';
+import { updateNotifBadge, refreshNotifs, checkFavArtistEvents, startFavPolling } from './notifications.js';
+import { loadNotifications, startNotifPolling } from './notif-sync.js';
 import { updateAllFilterVisuals } from './filters.js';
 import './globals.js';
 
@@ -43,6 +43,7 @@ async function boot() {
     adoptAccount(status.user);
     state.authEnabled = status.enabled;
     updateAccountMenu();
+    askForProfile();
     await fetchAll();
   } catch (err) {
     console.error('Start fehlgeschlagen:', err);
@@ -54,12 +55,14 @@ async function boot() {
   renderCalendar();
   initRoad();
   renderRoad();
+  loadNotifications();
+  startNotifPolling();
 }
 
 boot();
 
 // ── Background polling for favourite-artist events ─────────────────────
-setTimeout(() => { checkFavArtistEvents(); startFavPolling(); checkForUpdate(); }, 5000);
+setTimeout(() => { checkFavArtistEvents(); startFavPolling(); }, 5000);
 updateNotifBadge();
 
 // ── Cross-module re-render orchestration ───────────────────────────────
@@ -108,10 +111,12 @@ window.addEventListener('datachange', () => {
   const bd = document.getElementById('detail-bd');
   if (bd && bd.classList.contains('open') && state.openDetailId) {
     const ev = state.allEvents.find(x => x.id === state.openDetailId);
-    if (ev) document.getElementById('detail-panel').innerHTML = window.buildDetailHTML(ev);
+    if (ev) window.refreshDetail(ev);
     else window.closeDetail?.();
   }
 });
+
+window.addEventListener('notifchange', refreshNotifs);
 
 window.addEventListener('showsfilterchange', () => {
   renderShows();
@@ -120,11 +125,11 @@ window.addEventListener('showsfilterchange', () => {
 window.addEventListener('ratingchange', (/** @type {CustomEvent} */ e) => {
   const { eventId } = e.detail || {};
   const bd = document.getElementById('detail-bd');
-  if (bd && bd.classList.contains('open') && eventId) {
-    const ev = state.allEvents.find(x => x.id === eventId);
-    if (ev && typeof window.buildDetailHTML === 'function') {
-      document.getElementById('detail-panel').innerHTML = window.buildDetailHTML(ev);
-    }
+  // Ohne eventId wurden alle Bewertungen neu geladen.
+  const id = eventId || state.openDetailId;
+  if (bd && bd.classList.contains('open') && id) {
+    const ev = state.allEvents.find(x => x.id === id);
+    if (ev) window.refreshDetail(ev);
   }
   renderList();
   if (state.currentTab === 'shows') renderShows();
@@ -140,11 +145,14 @@ document.addEventListener('keydown', e => {
   ['event-modal', 'artist-modal', 'artist-detail-modal', 'venue-modal',
    'design-modal', 'export-modal', 'eventim-concerts-modal', 'add-fav-modal',
    'notif-event-modal', 'stats-modal', 'backup-modal', 'location-modal',
-   'account-modal', 'users-modal', 'share-modal', 'alert-dialog', 'confirm-dialog',
+   // 'profile-modal' fehlt absichtlich: der Name ist Pflicht.
+   'account-modal', 'users-modal', 'storage-modal', 'share-modal', 'ticket-modal', 'note-modal',
+   'merge-modal', 'alert-dialog', 'confirm-dialog',
   ].forEach(id => window.closeModal?.(id));
   window.closeSearchPanel?.();
   const np = document.getElementById('notif-panel');
   if (np) np.classList.remove('open');
+  window.closeAvatarModal?.();
   window.closeDrawer?.();
 });
 
@@ -159,7 +167,8 @@ document.addEventListener('click', e => {
   const notifPanel = document.getElementById('notif-panel');
   const notifBtn = document.getElementById('notif-btn');
   if (notifPanel && notifPanel.classList.contains('open') &&
-      !notifPanel.contains(e.target) && notifBtn && !notifBtn.contains(e.target)) {
+      // Nach einer Aktion ist die Liste neu gezeichnet und das Ziel nicht mehr im Dokument.
+      /** @type {any} */ (e.target).isConnected && !notifPanel.contains(e.target) && !e.target.closest('.modal-backdrop') && notifBtn && !notifBtn.contains(e.target)) {
     notifPanel.classList.remove('open');
   }
   // Dismiss popover on outside click (focus-driven popovers hide on blur,

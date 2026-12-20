@@ -1,4 +1,3 @@
-import base64
 import json
 import os
 import re
@@ -9,34 +8,49 @@ from werkzeug.exceptions import HTTPException
 
 from accounts import account_bp, admin_bp, json_body
 from auth import auth_enabled, current_user, init_auth, require_admin
-from concert import Artist, Event, Festival, Tour, Venue
-from db import (
-    create_event,
-    create_image,
-    delete_artist_db,
-    delete_event,
-    delete_venue_db,
-    get_artist,
-    get_event,
-    get_image,
-    get_kv,
-    get_user_kv,
-    get_venue,
-    init_db,
-    leave_event,
+from catalogue import (
+    create_artist,
+    create_venue,
+    delete_artist,
+    delete_venue,
+    known_names,
     list_artists,
-    list_directory,
-    list_events,
+    list_duplicates,
     list_venues,
-    set_event_shares,
-    set_event_tags,
-    set_kv,
-    set_user_kv,
-    update_event,
-    upsert_artist,
-    upsert_venue,
+    merge_entries,
+    name_key,
+    update_artist,
+    update_venue,
 )
-from validation import ApiError, clean_image_id, clean_tags, clean_text
+from db import (
+    create_image,
+    get_image,
+    get_user_kv,
+    list_directory,
+    set_user_kv,
+    storage_info,
+)
+from events import (
+    accept_ticket_request,
+    add_members,
+    clean_message,
+    create_event,
+    create_ticket_request,
+    decline_ticket_request,
+    event_json,
+    leave_event,
+    list_events,
+    list_notifications,
+    mark_notifications_read,
+    merge_event,
+    set_event_note,
+    set_event_tags,
+    set_ratings,
+    update_event,
+    withdraw_ticket_request,
+)
+from upgrade import init_db
+from validation import ApiError, clean_note, clean_tags
 
 BASE_DIR = Path(__file__).parent
 
@@ -96,114 +110,45 @@ def set_security_headers(response: Response):
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 
-def _event_json(ev: Event) -> dict:
-    return {**ev.to_dict(), **ev.meta}
-
-
 def all_known_bands(user_id: str) -> list[str]:
-    """Artist/band names from catalogue + visible events, deduplicated & sorted."""
-    names: set[str] = {a.name for a in list_artists(user_id)}
-    for ev in list_events(user_id):
-        if isinstance(ev, Tour):
-            if isinstance(ev.artist, list):
-                names.update(ev.artist)
-            else:
-                names.add(ev.artist)
-            names.update(ev.support)
-        elif isinstance(ev, Festival):
-            names.update(ev.bands_to_watch)
-    return sorted(names, key=str.casefold)
+    """Artist/band names from catalogue + own events, deduplicated & sorted."""
+    names = {name_key(a.name): a.name for a in list_artists(user_id)}
+    for name in sorted(known_names(list_events(user_id))[0]):
+        names.setdefault(name_key(name), name)
+    return sorted(names.values(), key=str.casefold)
 
 
 def all_known_venues(user_id: str) -> list[dict]:
-    """All venues from catalogue + visible events, deduplicated."""
-    seen: dict[str, dict] = {}
-    for v in list_venues():
-        key = f"{v.name.lower()}|{v.city.lower()}"
-        seen[key] = {"id": v.id, "name": v.name, "city": v.city}
-    for ev in list_events(user_id):
-        if isinstance(ev, Tour):
-            for c in ev.concerts:
-                key = f"{c.venue.lower()}|{c.city.lower()}"
-                if key not in seen:
-                    seen[key] = {"id": None, "name": c.venue, "city": c.city}
-        elif isinstance(ev, Festival):
-            key = f"{ev.venue.lower()}|{ev.city.lower()}"
-            if key not in seen:
-                seen[key] = {"id": None, "name": ev.venue, "city": ev.city}
-    return sorted(seen.values(), key=lambda x: x["name"].casefold())
+    """All venues from catalogue + own events, deduplicated."""
+    seen = {(name_key(v.name), name_key(v.city)): v.to_dict() for v in list_venues()}
+    for name, city in sorted(known_names(list_events(user_id))[1]):
+        seen.setdefault((name_key(name), name_key(city)), {"id": None, "name": name, "city": city})
+    return sorted(seen.values(), key=lambda v: (v["name"].casefold(), v["city"].casefold()))
+
+
+def _text_field(data: dict, key: str) -> str:
+    """A required string in a request body, e.g. an id."""
+    value = data.get(key)
+    if not isinstance(value, str) or not value:
+        raise ApiError(400, "Ungültige Anfrage")
+    return value
+
+
+def _id_list(value) -> list[str]:
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise ApiError(400, "Ungültige Anfrage")
+    return value
+
+
+def _concert_id(data: dict) -> str | None:
+    """The concert meant by a request; None or "" for a festival itself."""
+    value = data.get("concert_id")
+    if not (value is None or isinstance(value, str)):
+        raise ApiError(400, "Ungültige Anfrage")
+    return value or None
 
 
 # ── SPA ───────────────────────────────────────────────────────────────────────
-
-
-def _import_invite(code: str) -> Event:
-    """Decode an event invite link and save it as an event of the own account."""
-    try:
-        invite = json.loads(base64.urlsafe_b64decode(code.encode("utf-8")).decode("utf-8"))
-        if not isinstance(invite, dict):
-            raise ValueError
-    except ValueError as e:
-        raise ApiError(400, "Import fehlgeschlagen: ungültiger Einladungscode") from e
-    if invite.get("v") != 2:
-        raise ApiError(400, "Unbekannte Einladungsversion")
-
-    entries = invite.get("c")
-    entries = [c for c in entries if isinstance(c, dict)] if isinstance(entries, list) else []
-    if invite.get("t", "tour") == "tour":
-        payload = {
-            "event_type": "tour",
-            "artist": invite.get("a") or [],
-            "tour_name": invite.get("n", "Tour"),
-            "support": invite.get("s"),
-            "concerts": [
-                {
-                    "date": c.get("d"),
-                    "city": c.get("y"),
-                    "venue": c.get("v"),
-                    "price": c.get("p"),
-                    "end_date": c.get("e"),
-                }
-                for c in entries
-            ],
-        }
-    else:
-        first = entries[0] if entries else {}
-        payload = {
-            "event_type": "festival",
-            "name": invite.get("n"),
-            "city": first.get("y"),
-            "venue": first.get("v"),
-            "date": first.get("d"),
-            "end_date": entries[-1].get("d") if len(entries) > 1 else first.get("e"),
-            "time": invite.get("tm"),
-            "ticket_link": invite.get("tk"),
-            "bands_to_watch": invite.get("bw"),
-            "tags": invite.get("tg"),
-            "comment": invite.get("cm"),
-        }
-    return create_event(payload, current_user().id)
-
-
-@app.route("/invite/<eid>/<code>")
-def handle_invite(eid, code):
-    """Handle invite URL - import and redirect to events."""
-    try:
-        _import_invite(code)
-    except ApiError as e:
-        return e.message, e.status
-    return """
-        <!DOCTYPE html>
-        <html>
-        <head>
-            <meta http-equiv="refresh" content="0;url=/">
-            <script>localStorage.setItem('invite_success', 'Event wurde importiert!');</script>
-        </head>
-        <body>
-            <p>Event wird importiert... <a href="/">Weiter</a></p>
-        </body>
-        </html>
-    """
 
 
 @app.route("/")
@@ -218,6 +163,7 @@ def service_worker():
 
 @app.route("/design-tool")
 def design_tool():
+    require_admin()
     return send_from_directory(str(BASE_DIR / "static"), "design_tool.html")
 
 
@@ -478,56 +424,102 @@ def extract_poster():
 
 @app.route("/api/events", methods=["GET"])
 def get_events():
-    return jsonify([_event_json(e) for e in list_events(current_user().id)])
+    return jsonify([event_json(e) for e in list_events(current_user().id)])
 
 
 @app.route("/api/events", methods=["POST"])
 def create_event_route():
-    return jsonify(_event_json(create_event(json_body(), current_user().id))), 201
+    return jsonify(event_json(create_event(json_body(), current_user().id))), 201
 
 
 @app.route("/api/events/<eid>", methods=["PUT"])
 def update_event_route(eid):
-    return jsonify(_event_json(update_event(eid, current_user().id, json_body())))
+    return jsonify(event_json(update_event(eid, current_user().id, json_body())))
 
 
 @app.route("/api/events/<eid>", methods=["DELETE"])
 def delete_event_route(eid):
-    delete_event(eid, current_user().id)
+    """Removes the event from the own list only; the last member deletes it."""
+    leave_event(eid, current_user().id)
     return jsonify({"ok": True})
 
 
 @app.route("/api/events/<eid>/tags", methods=["PUT"])
 def set_tags_route(eid):
     data = json_body()
-    concert_id, tags = data.get("concert_id"), data.get("tags")
-    if not isinstance(tags, list) or not (concert_id is None or isinstance(concert_id, str)):
+    concert_id, tags = _concert_id(data), data.get("tags")
+    if not isinstance(tags, list):
         raise ApiError(400, "Ungültige Tags")
-    return jsonify(
-        _event_json(set_event_tags(eid, current_user().id, concert_id, clean_tags(tags)))
+    return jsonify(event_json(set_event_tags(eid, current_user().id, concert_id, clean_tags(tags))))
+
+
+@app.route("/api/events/<eid>/note", methods=["PUT"])
+def set_note_route(eid):
+    note = json_body().get("note")
+    if not isinstance(note, str):
+        raise ApiError(400, "Ungültige Notiz")
+    return jsonify(event_json(set_event_note(eid, current_user().id, clean_note(note))))
+
+
+@app.route("/api/events/<eid>/members", methods=["POST"])
+def add_members_route(eid):
+    user_ids = _id_list(json_body().get("user_ids"))
+    return jsonify(event_json(add_members(eid, current_user().id, user_ids)))
+
+
+@app.route("/api/events/<eid>/merge", methods=["POST"])
+def merge_event_route(eid):
+    source = _text_field(json_body(), "from")
+    return jsonify(event_json(merge_event(eid, source, current_user().id)))
+
+
+# ── Ticket requests & notifications ───────────────────────────────────────────
+
+
+@app.route("/api/events/<eid>/ticket-requests", methods=["POST"])
+def create_ticket_request_route(eid):
+    data = json_body()
+    ev = create_ticket_request(
+        eid,
+        current_user().id,
+        _text_field(data, "user_id"),
+        _concert_id(data),
+        clean_message(data.get("message")),
     )
+    return jsonify(event_json(ev)), 201
 
 
-@app.route("/api/events/<eid>/shares", methods=["PUT"])
-def set_shares_route(eid):
-    entries = json_body().get("shares")
-    if not isinstance(entries, list):
-        raise ApiError(400, "Ungültige Freigaben")
-    shares: dict[str, bool] = {}
-    for entry in entries:
-        if not (
-            isinstance(entry, dict)
-            and isinstance(entry.get("user_id"), str)
-            and isinstance(entry.get("can_edit", False), bool)
-        ):
-            raise ApiError(400, "Ungültige Freigaben")
-        shares[entry["user_id"]] = entry.get("can_edit", False)
-    return jsonify(_event_json(set_event_shares(eid, current_user().id, shares)))
+@app.route("/api/ticket-requests/<rid>/accept", methods=["POST"])
+def accept_ticket_request_route(rid):
+    data = json_body() if request.content_length else {}
+    merge_from = None if data.get("merge_from") is None else _text_field(data, "merge_from")
+    return jsonify(event_json(accept_ticket_request(rid, current_user().id, merge_from)))
 
 
-@app.route("/api/events/<eid>/share", methods=["DELETE"])
-def leave_event_route(eid):
-    leave_event(eid, current_user().id)
+@app.route("/api/ticket-requests/<rid>/decline", methods=["POST"])
+def decline_ticket_request_route(rid):
+    decline_ticket_request(rid, current_user().id)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/ticket-requests/<rid>", methods=["DELETE"])
+def withdraw_ticket_request_route(rid):
+    withdraw_ticket_request(rid, current_user().id)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/notifications", methods=["GET"])
+def get_notifications():
+    return jsonify(list_notifications(current_user().id))
+
+
+@app.route("/api/notifications/read", methods=["POST"])
+def read_notifications():
+    data = json_body()
+    if "ids" not in data:
+        raise ApiError(400, "Ungültige Anfrage")
+    ids = None if data["ids"] is None else _id_list(data["ids"])
+    mark_notifications_read(current_user().id, ids)
     return jsonify({"ok": True})
 
 
@@ -536,93 +528,7 @@ def get_directory():
     """Other active accounts, as targets for sharing."""
     if not auth_enabled(app):
         return jsonify([])
-    return jsonify([{"id": u.id, "name": u.name} for u in list_directory(current_user().id)])
-
-
-@app.route("/api/events/<eid>/invite", methods=["GET"])
-def get_event_invite(eid):
-    """Generate an invitation link for an event."""
-    ev = get_event(eid, current_user().id)
-    if not ev:
-        return jsonify({"error": "Event nicht gefunden"}), 404
-
-    # Handle artist as list (for co-headlining) or string (backward compatibility)
-    artist_for_invite = ev.artist if ev.event_type == "tour" else ""  # type: ignore[attr-defined]
-    if isinstance(artist_for_invite, list):
-        artist_for_invite = artist_for_invite[0] if artist_for_invite else ""
-
-    # Build concerts list based on event type
-    if ev.event_type == "tour":
-        concerts_list = [
-            {
-                "d": c.date,
-                "y": c.city,
-                "v": c.venue,
-                "p": c.price,
-                "e": c.end_date,
-                "tm": c.time,
-                "tg": c.tags,
-                "tk": c.ticket_link,
-            }
-            for c in ev.concerts  # type: ignore[attr-defined]
-        ]
-        invite_data = {
-            "v": 2,
-            "t": ev.event_type,
-            "n": "",
-            "a": artist_for_invite,
-            "s": ev.support,  # type: ignore[attr-defined]
-            "c": concerts_list,
-            "cm": ev.comment,
-        }
-    else:  # festival
-        concerts_list = [
-            {
-                "d": ev.date,  # type: ignore[attr-defined]
-                "y": ev.city,  # type: ignore[attr-defined]
-                "v": ev.venue,  # type: ignore[attr-defined]
-                "p": ev.price,  # type: ignore[attr-defined]
-                "e": ev.end_date,  # type: ignore[attr-defined]
-            }
-        ]
-        invite_data = {
-            "v": 2,
-            "t": ev.event_type,
-            "n": ev.name,
-            "a": "",
-            "s": [],
-            "c": concerts_list,
-            "tm": ev.time,  # type: ignore[attr-defined]
-            "tk": ev.ticket_link,  # type: ignore[attr-defined]
-            "bw": ev.bands_to_watch,  # type: ignore[attr-defined]
-            "tg": ev.tags,  # type: ignore[attr-defined]
-            "cm": ev.comment,
-        }
-
-    # Encode as base64 URL- safe string
-    json_str = json.dumps(invite_data, separators=(",", ":"))
-    encoded = base64.urlsafe_b64encode(json_str.encode("utf-8")).decode("utf-8")
-
-    # Generate the invite URL
-    invite_url = f"/invite/{eid}/{encoded}"
-
-    return jsonify(
-        {
-            "invite_url": invite_url,
-            "event_name": ev.name if ev.event_type == "festival" else artist_for_invite,
-        }
-    )
-
-
-@app.route("/api/invite/import", methods=["POST"])
-def import_event_invite():
-    """Import an event from an invitation code or a full invite URL."""
-    code = json_body().get("code")
-    code = code.strip() if isinstance(code, str) else ""
-    if not code:
-        raise ApiError(400, "Kein Einladungscode angegeben")
-    ev = _import_invite(code.split("/")[-1])
-    return jsonify({"ok": True, "event_id": ev.id, "event": _event_json(ev)})
+    return jsonify(list_directory(current_user().id))
 
 
 # ── Catalogue: Artists ────────────────────────────────────────────────────────
@@ -638,10 +544,10 @@ def get_artists():
     """
     user_id = current_user().id
     artists = list_artists(user_id)
-    cat_names = {a.name.casefold() for a in artists}
+    cat_names = {name_key(a.name) for a in artists}
     result = [a.to_dict() for a in artists]
     for name in all_known_bands(user_id):
-        if name.casefold() not in cat_names:
+        if name_key(name) not in cat_names:
             result.append(
                 {
                     "id": None,
@@ -655,43 +561,22 @@ def get_artists():
     return jsonify(result)
 
 
-def _apply_artist(a: Artist, data: dict) -> Artist:
-    if "name" in data or not a.name:
-        a.name = clean_text(data.get("name"))
-        if not a.name:
-            raise ApiError(400, "Der Name fehlt")
-    for key in ("logo", "logo_mono", "photo"):
-        if key in data:
-            setattr(a, key, clean_image_id(data[key]))
-    for key in ("eventim_name", "eventim_id"):
-        if key in data:
-            value = data[key]
-            setattr(a, key, clean_text(str(value) if isinstance(value, int) else value) or None)
-    if "followed" in data:
-        a.followed = bool(data["followed"])
-    return a
-
-
 @app.route("/api/artists", methods=["POST"])
-def create_artist():
-    a = upsert_artist(_apply_artist(Artist(name=""), json_body()), current_user().id)
-    return jsonify(a.to_dict()), 201
+def create_artist_route():
+    """Returns the existing entry if the artist is already in the catalogue."""
+    artist, created = create_artist(json_body(), current_user().id)
+    return jsonify(artist.to_dict()), 201 if created else 200
 
 
 @app.route("/api/artists/<aid>", methods=["PUT"])
-def update_artist(aid):
-    user_id = current_user().id
-    a = get_artist(aid, user_id)
-    if not a:
-        raise ApiError(404, "Künstler nicht gefunden")
-    return jsonify(upsert_artist(_apply_artist(a, json_body()), user_id).to_dict())
+def update_artist_route(aid):
+    return jsonify(update_artist(aid, json_body(), current_user().id).to_dict())
 
 
 @app.route("/api/artists/<aid>", methods=["DELETE"])
-def delete_artist(aid):
+def delete_artist_route(aid):
     require_admin()
-    if not delete_artist_db(aid):
-        raise ApiError(404, "Künstler nicht gefunden")
+    delete_artist(aid)
     return jsonify({"ok": True})
 
 
@@ -705,61 +590,60 @@ def get_venues_catalogue():
     Event-derived entries without a catalogue record are returned as stubs
     (id=None, derived=True) so the frontend can display and optionally save them.
     """
-    venues = list_venues()
-    cat_keys = {f"{v.name.casefold()}|{v.city.casefold()}" for v in venues}
-    result = [v.to_dict() for v in venues]
-    for ev in list_events(current_user().id):
-        pairs = []
-        if isinstance(ev, Tour):
-            pairs = [(c.venue, c.city) for c in ev.concerts if c.venue]
-        elif isinstance(ev, Festival):
-            if ev.venue:
-                pairs = [(ev.venue, ev.city)]
-        for name, city in pairs:
-            key = f"{name.casefold()}|{city.casefold()}"
-            if key not in cat_keys:
-                cat_keys.add(key)
-                result.append({"id": None, "name": name, "city": city, "derived": True})
-    result.sort(key=lambda x: (x["name"].casefold(), x["city"].casefold()))
+    result = [v if v["id"] else {**v, "derived": True} for v in all_known_venues(current_user().id)]
     return jsonify(result)
 
 
-def _apply_venue(v: Venue, data: dict) -> Venue:
-    if "name" in data or not v.name:
-        v.name = clean_text(data.get("name"))
-        if not v.name:
-            raise ApiError(400, "Der Name fehlt")
-    if "city" in data:
-        v.city = clean_text(data["city"])
-    return v
-
-
 @app.route("/api/venues-catalogue", methods=["POST"])
-def create_venue():
-    return jsonify(upsert_venue(_apply_venue(Venue(name=""), json_body())).to_dict()), 201
+def create_venue_route():
+    """Returns the existing entry if the venue is already in the catalogue."""
+    venue, created = create_venue(json_body())
+    return jsonify(venue.to_dict()), 201 if created else 200
 
 
 @app.route("/api/venues-catalogue/<vid>", methods=["PUT"])
-def update_venue(vid):
-    v = get_venue(vid)
-    if not v:
-        raise ApiError(404, "Venue nicht gefunden")
-    return jsonify(upsert_venue(_apply_venue(v, json_body())).to_dict())
+def update_venue_route(vid):
+    return jsonify(update_venue(vid, json_body()).to_dict())
 
 
 @app.route("/api/venues-catalogue/<vid>", methods=["DELETE"])
-def delete_venue(vid):
+def delete_venue_route(vid):
     require_admin()
-    if not delete_venue_db(vid):
-        raise ApiError(404, "Venue nicht gefunden")
+    delete_venue(vid)
     return jsonify({"ok": True})
+
+
+# ── Database (admins) ─────────────────────────────────────────────────────────
+
+
+@app.route("/api/catalogue/duplicates", methods=["GET"])
+def get_duplicates():
+    require_admin()
+    return jsonify(list_duplicates())
+
+
+@app.route("/api/catalogue/merge", methods=["POST"])
+def merge_catalogue():
+    require_admin()
+    data = json_body()
+    kind, remove = data.get("kind"), _id_list(data.get("remove"))
+    if kind not in ("artist", "venue") or not remove:
+        raise ApiError(400, "Ungültige Anfrage")
+    merge_entries(kind, _text_field(data, "keep"), remove)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/admin/storage", methods=["GET"])
+def get_storage():
+    require_admin()
+    return jsonify(storage_info())
 
 
 # ── Key-Value sync store ──────────────────────────────────────────────────────
 # Per-account key-value store for client state that should sync across devices:
 # ratings, notifications, location settings. The frontend uses the keys
-# "ratings", "notifications", "location", "venueCache"; the server is
-# intentionally agnostic about the value shape.
+# "ratings", "notifications", "location", "venueCache"; the server only
+# looks into "ratings", to keep up with renamed artists.
 
 
 def _kv_key(key: str) -> str:
@@ -781,7 +665,10 @@ def set_kv_route(key):
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         raise ApiError(400, "JSON-Objekt erwartet")
-    set_user_kv(current_user().id, _kv_key(key), data)
+    if key == "ratings":
+        set_ratings(current_user().id, data)
+    else:
+        set_user_kv(current_user().id, _kv_key(key), data)
     return jsonify({"ok": True})
 
 
@@ -984,137 +871,6 @@ def eventim_prices():
         },
     )
     return jsonify(data), status
-
-
-# ── GitHub repo-update check ────────────────────────────────────────────
-# Returns the latest commit on the repo's main branch and whether the
-# running app is behind. The upstream result is cached in the KV store
-# for 10 minutes so we stay well within GitHub's unauthenticated rate
-# limit (60 req/h per IP). The running commit is read from the local
-# .git dir — available in dev and via the read-only .git bind-mount in
-# Docker (no `git` binary required).
-
-_GITHUB_API = "https://api.github.com"
-_REPO_OWNER = "inollmann"
-_REPO_NAME = "konzertplaner"
-_REPO_BRANCH = "main"
-_GITHUB_HEADERS = {
-    "User-Agent": "konzertplaner",
-    "Accept": "application/vnd.github+json",
-}
-
-
-def _read_git_sha() -> str | None:
-    """Return the HEAD commit SHA of the local checkout, or None if it
-    cannot be determined. Tries `git rev-parse` first (dev), then falls
-    back to parsing .git directly (Docker, no git binary)."""
-    import subprocess
-
-    try:
-        r = subprocess.run(
-            ["git", "-C", str(BASE_DIR), "rev-parse", "HEAD"],
-            capture_output=True,
-            text=True,
-            timeout=3,
-        )
-        if r.returncode == 0 and r.stdout.strip():
-            return r.stdout.strip()
-    except Exception:
-        pass
-    # Fallback: parse .git directly (works without the git binary, e.g.
-    # inside the Docker image where .git is bind-mounted read-only).
-    git_dir = BASE_DIR / ".git"
-    if not git_dir.exists():
-        return None
-    try:
-        head_file = git_dir / "HEAD"
-        ref = head_file.read_text().strip()
-        if ref.startswith("ref:"):
-            ref_path = ref.split(" ", 1)[1]
-            loose = git_dir / ref_path
-            if loose.exists():
-                return loose.read_text().strip()
-            packed = git_dir / "packed-refs"
-            if packed.exists():
-                for line in packed.read_text().splitlines():
-                    if line.endswith(" " + ref_path):
-                        return line.split()[0]
-        else:
-            return ref
-    except Exception:
-        return None
-    return None
-
-
-CURRENT_SHA: str | None = _read_git_sha()
-
-
-def _github_get(path: str) -> tuple[dict | list, int]:
-    """Fetch from the GitHub REST API, return (data, status_code). Uses
-    `requests` when available (dev), `urllib` otherwise (Docker)."""
-    url = f"{_GITHUB_API}{path}"
-    if _REQUESTS_AVAILABLE:
-        try:
-            r = _requests.get(url, headers=_GITHUB_HEADERS, timeout=12)  # type: ignore[union-attr]
-            if r.status_code != 200:
-                try:
-                    body = r.json()
-                except Exception:
-                    body = {"error": f"HTTP {r.status_code}", "detail": r.text[:300]}
-                return body, r.status_code
-            return r.json(), 200
-        except Exception as e:
-            return {"error": str(e)}, 502
-    import urllib.request
-
-    req = urllib.request.Request(url, headers=_GITHUB_HEADERS)
-    try:
-        with urllib.request.urlopen(req, timeout=12) as r:
-            return json.loads(r.read()), r.status
-    except Exception as e:
-        return {"error": str(e)}, 502
-
-
-@app.route("/api/repo-update")
-def repo_update():
-    """Return the latest commit on the repo's main branch and whether the
-    running app is behind it. The upstream result is cached in the KV
-    store for 10 minutes to respect GitHub's rate limit."""
-    from datetime import UTC, datetime
-
-    cache = get_kv("repo-update") or {}
-    now = datetime.now(UTC)
-    fresh = False
-    if cache.get("checked_at"):
-        try:
-            age = now - datetime.fromisoformat(cache["checked_at"])
-            fresh = age.total_seconds() < 600
-        except Exception:
-            fresh = False
-    if not fresh:
-        data, status = _github_get(f"/repos/{_REPO_OWNER}/{_REPO_NAME}/commits/{_REPO_BRANCH}")
-        if status != 200:
-            return jsonify(data), status
-        commit = data
-        latest = {
-            "sha": commit["sha"],
-            "short_sha": commit["sha"][:7],
-            "message": (commit["commit"]["message"] or "").splitlines()[0][:200],
-            "author": commit["commit"]["author"]["name"],
-            "date": commit["commit"]["author"]["date"],
-            "url": f"https://github.com/{_REPO_OWNER}/{_REPO_NAME}/commit/{commit['sha']}",
-        }
-        cache = {
-            "latest": latest,
-            "repo_url": f"https://github.com/{_REPO_OWNER}/{_REPO_NAME}",
-            "commits_url": f"https://github.com/{_REPO_OWNER}/{_REPO_NAME}/commits/{_REPO_BRANCH}",
-            "checked_at": now.isoformat(),
-        }
-        set_kv("repo-update", cache)
-    payload = dict(cache)
-    payload["current_sha"] = CURRENT_SHA
-    payload["behind"] = bool(CURRENT_SHA) and CURRENT_SHA != cache["latest"]["sha"]
-    return jsonify(payload)
 
 
 if __name__ == "__main__":

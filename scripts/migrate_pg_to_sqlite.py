@@ -9,10 +9,10 @@ All primary keys are UUIDs and there are no foreign-key constraints between
 tables, so the copy order does not matter. Rows are written with
 ``Session.merge`` to make the migration idempotent (safe to re-run).
 
-Sources from before 0.4.0 (without accounts) work too: the app hands their data
-to the first admin on its next start. If the source has accounts, they replace
-those of the target. Login sessions and secrets are not copied, so every device
-has to log in again.
+Sources from any older version work too: the app converts their data on its next
+start (e.g. events without an account go to the first admin). If the source has
+accounts, they replace those of the target. Login sessions and secrets are not
+copied, so every device has to log in again.
 
 Usage examples::
 
@@ -38,7 +38,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from sqlalchemy import create_engine, delete, func, inspect, update  # noqa: E402
+from sqlalchemy import create_engine, delete, func, inspect, or_, update  # noqa: E402
 from sqlalchemy import select as sa_select  # noqa: E402
 from sqlalchemy.exc import SQLAlchemyError  # noqa: E402
 from sqlmodel import Session, SQLModel, select  # noqa: E402
@@ -46,11 +46,15 @@ from sqlmodel import Session, SQLModel, select  # noqa: E402
 from models import (  # noqa: E402
     ArtistFollow,
     ArtistRow,
+    CatalogueAlias,
+    EventMember,
     EventRow,
     EventShare,
     EventTag,
     Image,
     KvRow,
+    Notification,
+    TicketRequest,
     User,
     UserInvite,
     UserKv,
@@ -60,9 +64,19 @@ from models import (  # noqa: E402
 )
 
 # Fixed copy order: images first, then events, artists, venues and the kv store.
-MODELS = [Image, EventRow, ArtistRow, VenueRow, KvRow]
+MODELS = [Image, EventRow, ArtistRow, VenueRow, KvRow, CatalogueAlias]
 # Accounts and what belongs to them.
-ACCOUNT_MODELS = [User, UserInvite, EventShare, EventTag, ArtistFollow, UserKv]
+ACCOUNT_MODELS = [
+    User,
+    UserInvite,
+    EventMember,
+    EventShare,
+    EventTag,
+    ArtistFollow,
+    UserKv,
+    TicketRequest,
+    Notification,
+]
 
 
 def _target_url_and_path(target: str) -> tuple[str, Path | None]:
@@ -90,15 +104,36 @@ def _replace_accounts(target_session: Session, users: list[User]) -> None:
     """Drop target accounts that the source does not know (e.g. the admin created
     when the app was first started), handing their content to the source's admin."""
     admins = sorted((u for u in users if u.is_admin), key=lambda u: u.created_at)
+    admin_id = admins[0].id if admins else None
     known = [u.id for u in users]
     for model in (EventRow, Image):
         target_session.execute(
-            update(model)
-            .where(model.owner_id.not_in(known))
-            .values(owner_id=admins[0].id if admins else None)
+            update(model).where(model.owner_id.not_in(known)).values(owner_id=admin_id)
         )
-    for model in (EventShare, EventTag, ArtistFollow, UserKv, UserSession, UserInvite):
+    unknown_members = target_session.exec(
+        select(EventMember).where(EventMember.user_id.not_in(known))
+    ).all()
+    for member in unknown_members:
+        target_session.delete(member)
+        if admin_id and not target_session.get(EventMember, (member.event_id, admin_id)):
+            target_session.add(
+                EventMember(event_id=member.event_id, user_id=admin_id, note=member.note)
+            )
+    for model in (
+        EventShare,
+        EventTag,
+        ArtistFollow,
+        UserKv,
+        UserSession,
+        UserInvite,
+        Notification,
+    ):
         target_session.execute(delete(model).where(model.user_id.not_in(known)))
+    target_session.execute(
+        delete(TicketRequest).where(
+            or_(TicketRequest.from_user.not_in(known), TicketRequest.to_user.not_in(known))
+        )
+    )
     target_session.execute(delete(User).where(User.id.not_in(known)))
 
 
@@ -133,13 +168,14 @@ def main() -> int:
 
     source_engine = create_engine(args.source)
     target_engine = create_engine(target_url, connect_args={"check_same_thread": False})
-    SQLModel.metadata.create_all(target_engine)
-    with target_engine.begin() as conn:
-        add_missing_columns(conn)
 
     # Pre-flight: refuse to touch a target that already has data unless --force.
+    # Not even its schema: the app recognises by it that a backup is due.
+    existing = set(inspect(target_engine).get_table_names())
     with Session(target_engine) as target_session:
         for model in MODELS:
+            if model.__tablename__ not in existing:
+                continue
             count = target_session.exec(select(func.count()).select_from(model)).one()
             if count and not args.force:
                 print(
@@ -154,6 +190,17 @@ def main() -> int:
     except SQLAlchemyError as exc:
         print(f"error: cannot read from source database: {exc}", file=sys.stderr)
         return 1
+
+    SQLModel.metadata.create_all(target_engine)
+    with target_engine.begin() as conn:
+        add_missing_columns(conn)
+    if not inspect(source_engine).has_table(EventMember.__tablename__):
+        # The app converts events without members, so do not keep members from an
+        # earlier run for the events that are copied again.
+        copied = [row.id for row in dict(data)[EventRow]]
+        with Session(target_engine) as target_session:
+            target_session.execute(delete(EventMember).where(EventMember.event_id.in_(copied)))
+            target_session.commit()
 
     total = 0
     for model, rows in data:

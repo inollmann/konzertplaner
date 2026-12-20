@@ -12,6 +12,8 @@ const USER_KEY = 'kp-user';
 /** Nach dem Abmelden: gehört niemandem, auch nicht dem Admin. */
 const NOBODY = '-';
 const PERSONAL_KEYS = ['kp-ratings', 'kp-notifs', 'kp-location', 'kp-venue-cache', 'kp-city-cache'];
+/** Versionshinweise bis 0.4.0. */
+const OBSOLETE_KEYS = ['kp-update-notifs', 'kp-update-check'];
 
 function readLocal(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; } catch { return fallback; }
@@ -29,15 +31,17 @@ export function clearPersonalData() {
 function loadPersonalState() {
   state.ratings = readLocal('kp-ratings', {});
   state.notifications = readLocal('kp-notifs', []);
+  state.serverNotifs = [];
   state.locationSettings = readLocal('kp-location', { city: '', preferred: [] });
 }
 
 /**
  * Browserdaten für `user` übernehmen oder verwerfen. Ohne `kp-user` (Stand vor
  * den Benutzerkonten) gehören vorhandene Werte dem Admin.
- * @param {{id:string, username:string, name:string, is_admin:boolean}} user
+ * @param {import('./state.js').User} user
  */
 export function adoptAccount(user) {
+  OBSOLETE_KEYS.forEach(k => localStorage.removeItem(k));
   const stored = localStorage.getItem(USER_KEY);
   const own = stored ? stored === user.id : user.is_admin === true;
   if (own) loadPersonalState();

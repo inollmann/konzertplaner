@@ -15,6 +15,7 @@ import hashlib
 import hmac
 import ipaddress
 import math
+import posixpath
 import secrets
 import threading
 import time
@@ -40,7 +41,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 import db
 from models import User
-from validation import ApiError, check_name, check_new_password, check_username
+from validation import ApiError, check_new_password, check_person_name, check_username
 
 EXTENSION_KEY = "kp_auth"
 MAX_LOGIN_BODY = 16 * 1024
@@ -61,6 +62,7 @@ PUBLIC_STATIC_FILES = {
     "icon-192x192.png",
     "icon-512x512.png",
 }
+ADMIN_STATIC_FILES = {"design_tool.html"}
 
 _now = time.monotonic  # indirection so tests can control the clock
 
@@ -212,12 +214,16 @@ def require_admin() -> User:
     return user
 
 
-def user_json(user: User) -> dict:
+def user_json(user: User, person: dict | None = None) -> dict:
+    """An account as shown to itself and to admins. `person` saves the lookup of
+    the public part when it is already known."""
     return {
-        "id": user.id,
+        **(person or db.get_people()[user.id]),
         "username": user.username,
-        "name": user.name,
+        "first_name": user.first_name,
+        "last_name": user.last_name,
         "is_admin": user.is_admin,
+        "profile_complete": bool(user.first_name and user.last_name),
     }
 
 
@@ -314,8 +320,20 @@ def _is_public() -> bool:
     return request.endpoint in PUBLIC_ENDPOINTS
 
 
+def _is_admin_file() -> bool:
+    if request.endpoint != "static":
+        return False
+    # Compare what will be opened: "js/../x" is x, and some file systems ignore case.
+    name = posixpath.normpath((request.view_args or {}).get("filename", ""))
+    return name.lower() in ADMIN_STATIC_FILES
+
+
 def _require_login():
-    if _is_public() or _load_user():
+    if _is_public():
+        return None
+    if _load_user():
+        if _is_admin_file():
+            require_admin()
         return None
     is_page = not request.path.startswith(("/api/", "/static/"))
     if is_page and request.method in ("GET", "HEAD"):
@@ -366,33 +384,41 @@ def join(token: str):
     found = db.get_user_invite(token_hash) if _state().enabled else None
     if not found:
         return _join_page("invalid", code=404)
-    user = found[1]
+    invite, user = found
     mode = "reset" if user else "invite"
     form = request.form
-    username = user.username if user else form.get("username", "")
-    name = user.name if user else form.get("name", "")
+    fields = {key: form.get(key, "") for key in ("first_name", "last_name", "username")}
+    if user:
+        fields = {key: getattr(user, key) for key in fields} | {"name": user.first_name}
+    else:
+        inviter = db.get_people().get(invite.created_by)
+        fields["inviter"] = inviter["name"] if inviter else ""
     if request.method != "POST":
-        return _join_page(mode, username=username, name=name)
+        return _join_page(mode, **fields)
 
     try:
+        new = {}
         if not user:
-            name, username = check_name(name), check_username(username)
+            new = {
+                "first_name": check_person_name(fields["first_name"], "Vorname"),
+                "last_name": check_person_name(fields["last_name"], "Nachname"),
+                "username": check_username(fields["username"]),
+            }
         password = check_new_password(form.get("password"))
         if password != form.get("password2"):
             raise ApiError(400, "Die Passwörter stimmen nicht überein.")
-        user = db.redeem_user_invite(token_hash, generate_password_hash(password), username, name)
+        user = db.redeem_user_invite(token_hash, generate_password_hash(password), **new)
     except ApiError as e:
-        return _join_page(mode, e.message, e.status, username[:64], name[:60])
+        return _join_page(mode, e.message, e.status, **fields)
     if not user:
         return _join_page("invalid", code=404)
     _start_session(user)
     return _private(redirect("/", 303))
 
 
-def _join_page(
-    mode: str, error: str | None = None, code: int = 200, username: str = "", name: str = ""
-):
-    html = render_template("join.html", mode=mode, error=error, username=username, name=name)
+def _join_page(mode: str, error: str | None = None, code: int = 200, **fields: str):
+    context = {"first_name": "", "last_name": "", "username": "", "inviter": ""} | fields
+    html = render_template("join.html", mode=mode, error=error, **context)
     return _private(make_response(html, code))
 
 

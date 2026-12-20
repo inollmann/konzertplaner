@@ -15,6 +15,8 @@ function seedLocal() {
   localStorage.setItem('kp-venue-cache', '{"x|y":{"lat":1,"lon":2}}');
   localStorage.setItem('kp-city-cache', '{"berlin":{"lat":1,"lon":2}}');
   localStorage.setItem('kp-theme', 'light');
+  localStorage.setItem('kp-update-notifs', '[]');
+  localStorage.setItem('kp-update-check', '{}');
 }
 const json = (status, body) => new Response(JSON.stringify(body), { status });
 const puts = mock => mock.mock.calls.filter(([, init]) => init?.method === 'PUT');
@@ -58,6 +60,12 @@ describe('adoptAccount', () => {
     adoptAccount(ADMIN);
     expect(state.ratings).toEqual({});
   });
+});
+
+it('removes keys of the former update notices', () => {
+  adoptAccount(ADMIN);
+  expect(localStorage.getItem('kp-update-notifs')).toBeNull();
+  expect(localStorage.getItem('kp-update-check')).toBeNull();
 });
 
 describe('forgetAccount', () => {

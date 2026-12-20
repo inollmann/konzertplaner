@@ -5,8 +5,8 @@
 // existing event (or a blank one), selectType swaps the tour/festival
 // sub-forms, and saveEvent assembles the payload, uploads any pending
 // poster/logo blobs, and PUTs/POSTs to /api/events. Concert-block and
-// pill (artist/support/bands-to-watch) editing, venue autocomplete, and
-// invite-link generation all live here.
+// pill (artist/support/bands-to-watch) editing and venue autocomplete all
+// live here.
 //
 // Module-local mutable state: `pendingBlob` / `savedPoster` (poster per
 // type), `pendingFestLogo` / `savedFestLogo`, `blockCount` (concert-block
@@ -23,9 +23,8 @@
 
 import { state, getEvent } from './state.js';
 import { esc, jsArg, imgUrl } from './utils.js';
-import { openModal, closeModal, closeDrawer, showAlert, showConfirm, copyText } from './ui.js';
+import { openModal, closeModal, closeDrawer, showAlert, showConfirm } from './ui.js';
 import { fetchAll, apiCall, handleEventError } from './api.js';
-import { canEdit } from './access.js';
 import { openDetail, closeDetail } from './list.js';
 import { icon } from './icons.js';
 import { tourToFestival, festivalToTour } from './event-convert.js';
@@ -62,7 +61,6 @@ document.addEventListener('paste', e => {
  */
 export function openEventModal(ev) {
   closeDrawer();
-  if (ev && !canEdit(ev)) { openDetail(ev.id); return; }
   state.editingId = ev ? ev.id : null;
   editingRev = ev?.rev ?? null;
   pendingBlob = { tour: null, festival: null };
@@ -91,6 +89,7 @@ export function openEventModal(ev) {
     renderPills('artist');
     document.getElementById('f-tourname').value = ev?.tour_name || '';
     document.getElementById('f-tour-comment').value = ev?.comment || '';
+    document.getElementById('f-tour-note').value = ev?.note || '';
     pillState.support.tags = [...(ev?.support||[])];
     renderPills('support');
     document.getElementById('concert-blocks').innerHTML = '';
@@ -112,6 +111,7 @@ export function openEventModal(ev) {
     document.getElementById('f-fest-tag-tickets').checked   = (ev?.tags||[]).includes('tickets');
     document.getElementById('f-fest-tag-watchlist').checked = (ev?.tags||[]).includes('watchlist');
     document.getElementById('f-fest-comment').value = ev?.comment || '';
+    document.getElementById('f-fest-note').value = ev?.note || '';
     pillState.bands.tags = [...(ev?.bands_to_watch||[])];
     renderPills('bands');
     setPosterPreview('festival', ev?.poster||null);
@@ -455,7 +455,7 @@ export function convertEventType() {
     } catch(err) {
       await handleEventError(err, 'Das Event wurde nicht umgewandelt.');
       const fresh = getEvent(ev.id);
-      if (fresh && canEdit(fresh)) openEventModal(fresh);
+      if (fresh) openEventModal(fresh);
       else closeModal('event-modal');
     }
   }, 'Typ umwandeln');
@@ -495,6 +495,7 @@ export async function saveEvent() {
         tags, poster,
         logo: festivalLogo,
         comment: document.getElementById('f-fest-comment').value.trim(),
+        note: document.getElementById('f-fest-note').value.trim(),
       };
     } else {
       const artistList = [...pillState.artist.tags];
@@ -527,6 +528,7 @@ export async function saveEvent() {
         support: [...pillState.support.tags],
         concerts, poster,
         comment: document.getElementById('f-tour-comment').value.trim(),
+        note: document.getElementById('f-tour-note').value.trim(),
       };
     }
     if (state.editingId) await apiCall(`/api/events/${encodeURIComponent(state.editingId)}`, 'PUT', { ...payload, rev: editingRev });
@@ -728,20 +730,4 @@ export function updatePillDisplay(fieldId, inputId, tags) {
   const which = /** @type {any} */ (fieldId.replace('-field', ''));
   pillState[which].tags = [...tags];
   renderPills(which);
-}
-
-/**
- * Link erzeugen, über den andere eine eigene Kopie des Events bekommen (kein
- * Live-Teilen, siehe accounts.js), und in die Zwischenablage kopieren.
- * @param {string} eventId
- */
-export async function generateInvite(eventId) {
-  try {
-    const data = await apiCall(`/api/events/${encodeURIComponent(eventId)}/invite`);
-    const fullUrl = window.location.origin + data.invite_url;
-    const copied = await copyText(fullUrl);
-    showAlert(`${copied ? 'Der Link ist in der Zwischenablage.' : 'Bitte kopiere diesen Link:'} Wer ihn öffnet, bekommt eine eigene Kopie des Events ohne spätere Änderungen.\n\n${fullUrl}`, 'Kopie per Link');
-  } catch (err) {
-    showAlert(err.message, 'Fehler');
-  }
 }

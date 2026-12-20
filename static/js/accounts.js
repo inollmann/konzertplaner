@@ -1,21 +1,22 @@
 // ══════════════════════════════════════════════════════════════════════
-// accounts.js — Konto, Benutzerverwaltung, Event-Freigaben, Abmelden
+// accounts.js — eigenes Konto und Profil, Benutzerverwaltung, Abmelden
 //
 // Namen und Gerätekennungen stammen von anderen Personen und werden nur
 // escaped ausgegeben. Zeilen-Aktionen laufen über data-Attribute und einen
 // Listener je Liste statt über Inline-Handler.
 // ══════════════════════════════════════════════════════════════════════
 
-import { state, getEvent } from './state.js';
+import { state } from './state.js';
 import { esc } from './utils.js';
 import { openModal, closeModal, closeDrawer, showAlert, showConfirm, copyText } from './ui.js';
-import { apiCall, cancelPendingKv, saveKv, fetchAll, replaceEvent, handleEventError } from './api.js';
+import { apiCall, cancelPendingKv, saveKv, reloadEvents } from './api.js';
+import { fetchAuthStatus } from './auth.js';
+import { avatarHtml } from './avatar.js';
 import { forgetAccount } from './session.js';
 import { isAdmin, sharingEnabled } from './access.js';
 
 /** @type {any[]} */
 let _users = [];
-let _shareEventId = null;
 
 const $ = id => document.getElementById(id);
 const fail = err => showAlert(err.message, 'Fehler');
@@ -49,11 +50,35 @@ export function deviceLabel(ua) {
 
 // ── Menü und Abmelden ─────────────────────────────────────────────────
 
-/** Konto-Einträge im Menü passend zum angemeldeten Konto ein- oder ausblenden. */
+/** Menü passend zum angemeldeten Konto: Profil unten links, Admin-Einträge, Abmelden. */
 export function updateAccountMenu() {
   $('account-menu').hidden = !sharingEnabled();
-  $('drawer-users').hidden = !isAdmin();
+  $('drawer-users').hidden = !(sharingEnabled() && isAdmin());
+  $('drawer-admin').hidden = !isAdmin();
+  $('drawer-design-tool').hidden = !isAdmin();
+  $('drawer-footer').hidden = !sharingEnabled();
+  if (!state.user) return;
+  $('drawer-avatar').innerHTML = avatarHtml(selfPerson(), { size: 36, decorative: true });
+  $('drawer-name').textContent = state.user.first_name || state.user.name;
 }
+
+/** Eigenes Konto als Person; der Buchstabe kommt vom Vornamen. */
+function selfPerson() {
+  const u = state.user;
+  return { id: u.id, name: u.first_name || u.name, avatar: u.avatar ?? null };
+}
+
+// Name oder Bild geändert: auch die Anzeige in Events hängt daran.
+window.addEventListener('profilechange', async () => {
+  try {
+    const { user } = await fetchAuthStatus();
+    if (!user || user.id !== state.user?.id) return;
+    state.user = user;
+    updateAccountMenu();
+    renderAccountAvatar();
+    if (await reloadEvents()) window.dispatchEvent(new CustomEvent('datachange'));
+  } catch { /* offline: erscheint beim nächsten Laden */ }
+});
 
 /** Abmelden, persönliche Browserdaten löschen und zur Login-Seite wechseln. */
 export async function logout() {
@@ -74,25 +99,70 @@ export async function logout() {
 /** „Mein Konto“ öffnen. */
 export function openAccountModal() {
   closeDrawer();
-  $('acc-name').value = state.user.name;
+  $('acc-first').value = state.user.first_name || '';
+  $('acc-last').value = state.user.last_name || '';
   $('acc-username').value = state.user.username;
   $('acc-pw-form').reset();
+  renderAccountAvatar();
   openModal('account-modal');
   loadSessions();
 }
 
-/** Anzeigename und Benutzername speichern. @param {Event} e */
+function renderAccountAvatar() {
+  $('acc-avatar').innerHTML = avatarHtml(selfPerson(), { size: 72 });
+  $('acc-avatar-remove').hidden = !state.user.avatar;
+}
+
+/** Vor-, Nach- und Benutzernamen speichern. @param {Event} e */
 export async function saveAccount(e) {
   e.preventDefault();
   try {
-    const user = await apiCall('/api/account', 'PUT', {
-      name: $('acc-name').value.trim(), username: $('acc-username').value.trim().toLowerCase(),
+    await apiCall('/api/account', 'PUT', {
+      first_name: $('acc-first').value.trim(), last_name: $('acc-last').value.trim(),
+      username: $('acc-username').value.trim().toLowerCase(),
     });
-    state.user = { ...state.user, ...user };
-    $('acc-name').value = state.user.name;
-    $('acc-username').value = state.user.username;
+    window.dispatchEvent(new CustomEvent('profilechange'));
     showAlert('Konto gespeichert.');
   } catch (err) { fail(err); }
+}
+
+// ── Pflichtangabe des Namens ──────────────────────────────────────────
+
+/**
+ * Nach dem Namen fragen, solange er fehlt. Der Dialog lässt sich nicht
+ * schließen; erreichbar bleiben nur Speichern und Abmelden.
+ */
+export function askForProfile() {
+  if (!sharingEnabled() || state.user.profile_complete !== false) return;
+  $('profile-first').value = state.user.first_name || '';
+  $('profile-last').value = state.user.last_name || '';
+  setBackgroundInert(true);
+  openModal('profile-modal');
+  $('profile-first').focus();
+}
+
+function setBackgroundInert(on) {
+  for (const el of document.body.children) {
+    if (el.id !== 'profile-modal' && el.id !== 'alert-dialog') /** @type {HTMLElement} */ (el).inert = on;
+  }
+}
+
+/** Namen aus dem Pflichtdialog speichern. @param {Event} e */
+export async function saveProfile(e) {
+  e.preventDefault();
+  const error = $('profile-error');
+  error.hidden = true;
+  try {
+    await apiCall('/api/account', 'PUT', {
+      first_name: $('profile-first').value.trim(), last_name: $('profile-last').value.trim(), username: state.user.username,
+    });
+    setBackgroundInert(false);
+    closeModal('profile-modal');
+    window.dispatchEvent(new CustomEvent('profilechange'));
+  } catch (err) {
+    error.textContent = err.message;
+    error.hidden = false;
+  }
 }
 
 /** Passwort ändern; alle anderen Geräte werden dabei abgemeldet. @param {Event} e */
@@ -173,9 +243,11 @@ function userRowHtml(u) {
       <button type="button" class="btn-sm" data-action="toggle">${u.disabled ? 'Entsperren' : 'Sperren'}</button>
       <button type="button" class="btn-sm danger" data-action="delete">Löschen</button>
     </div>`;
+  const fullName = [u.first_name, u.last_name].filter(Boolean).join(' ') || u.name;
   return `<div class="acc-row">
+    ${avatarHtml({ id: u.id, name: u.name, avatar: u.avatar }, { size: 36, decorative: true })}
     <div class="acc-row-main">
-      <div>${esc(u.name)} ${chips}</div>
+      <div>${esc(fullName)} ${chips}</div>
       <div class="acc-row-sub">${esc(u.username)} · ${events} · Zuletzt aktiv: ${esc(fmtTimestamp(u.last_seen))}</div>
     </div>
     ${actions}
@@ -200,9 +272,8 @@ async function onUserAction(e) {
     else showConfirm(`Konto „${user.name}“ sperren? Alle Geräte werden abgemeldet, die Daten bleiben erhalten.`,
       () => run('PUT', '', { disabled: true }), 'Konto sperren');
   } else {
-    const n = Number(user.event_count) || 0;
-    showConfirm(`Konto „${user.name}“ löschen? Gelöscht werden auch ${n === 1 ? '1 eigenes Event' : `${n} eigene Events`} ` +
-      'samt Freigaben für andere, außerdem Tags, gefolgte Artists, Bewertungen und Einstellungen. ' +
+    showConfirm(`Konto „${user.name}“ löschen? Events, die sonst niemand hat, werden gelöscht; geteilte bleiben bei den anderen. ` +
+      'Tags, persönliche Notizen, Bewertungen und Einstellungen dieses Kontos gehen verloren. ' +
       'Das lässt sich nicht rückgängig machen.', () => run('DELETE'), 'Konto löschen');
   }
 }
@@ -240,54 +311,4 @@ export async function copyAccountLink() {
   const input = $('users-link-url');
   if (await copyText(input.value)) $('users-link-copy').textContent = 'Kopiert';
   else { input.focus(); input.select(); }
-}
-
-// ── Teilen ────────────────────────────────────────────────────────────
-
-/** Freigaben eines eigenen Events bearbeiten. @param {string} eventId */
-export async function openShareModal(eventId) {
-  const ev = getEvent(eventId);
-  if (!ev) return;
-  try {
-    const directory = await apiCall('/api/directory');
-    const shares = new Map((ev.shares || []).map(s => [s.user_id, s]));
-    // Freigaben für inzwischen gesperrte Konten mit anzeigen, sonst entfielen sie still.
-    const people = [...directory, ...(ev.shares || []).filter(s => !directory.some(p => p.id === s.user_id))
-      .map(s => ({ id: s.user_id, name: s.name }))];
-    _shareEventId = eventId;
-    $('share-list').innerHTML = people.length ? people.map(p => {
-      const share = shares.get(p.id);
-      const level = !share ? 'none' : (share.can_edit ? 'edit' : 'view');
-      const opt = (v, label) => `<option value="${v}"${v === level ? ' selected' : ''}>${label}</option>`;
-      return `<label class="acc-row share-row">
-        <span class="acc-row-main">${esc(p.name)}</span>
-        <select data-share-user="${esc(p.id)}">${opt('none', 'Kein Zugriff')}${opt('view', 'Ansehen')}${opt('edit', 'Bearbeiten')}</select>
-      </label>`;
-    }).join('') : `<div class="acc-row-sub">Es gibt noch keine anderen Konten.${isAdmin() ? ' Einladen kannst du im Menü unter „Benutzer“.' : ''}</div>`;
-    $('share-save').hidden = !people.length;
-    openModal('share-modal');
-  } catch (err) { fail(err); }
-}
-
-/** Gewählte Freigaben speichern. */
-export async function saveShares() {
-  const shares = [...document.querySelectorAll('#share-list [data-share-user]')]
-    .filter(s => s.value !== 'none')
-    .map(s => ({ user_id: s.dataset.shareUser, can_edit: s.value === 'edit' }));
-  try {
-    replaceEvent(await apiCall(`/api/events/${encodeURIComponent(_shareEventId)}/shares`, 'PUT', { shares }));
-    closeModal('share-modal');
-    window.dispatchEvent(new CustomEvent('datachange'));
-  } catch (err) { handleEventError(err); }
-}
-
-/** Freigabe eines fremden Events für das eigene Konto beenden. @param {string} eventId */
-export function leaveShare(eventId) {
-  showConfirm('Freigabe verlassen? Das Event verschwindet aus deiner Liste. Nur die Person, der es gehört, kann es dir erneut freigeben.', async () => {
-    try {
-      await apiCall(`/api/events/${encodeURIComponent(eventId)}/share`, 'DELETE');
-      await fetchAll();
-      window.dispatchEvent(new CustomEvent('datachange'));
-    } catch (err) { handleEventError(err); }
-  }, 'Freigabe verlassen');
 }

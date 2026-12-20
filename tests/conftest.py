@@ -3,15 +3,15 @@
 Test strategy
 -------------
 The production DB layer (`db.py`) creates its SQLAlchemy engine at import
-time from `DATABASE_URL`, and `main.py` calls `init_db()` (which runs
-`SQLModel.metadata.create_all` + `_auto_migrate`) at import time.
+time from `DATABASE_URL`, and `main.py` calls `init_db()` (which
+creates the tables and upgrades older data) at import time.
 
 To run tests without a PostgreSQL server we:
 
 1. Set `DATABASE_URL=sqlite:///:memory:` **before** importing `db`/`main`.
-2. Monkeypatch `db._auto_migrate` to a no-op so the import-time `init_db()`
-   never reads the gitignored `data/*.json` seed files (which don't exist in
-   CI and would pollute the test DB locally).
+2. Set `KP_TESTING=1` so the import-time `init_db()` never reads the gitignored
+   `data/*.json` seed files (which don't exist in CI and would pollute the test
+   DB locally).
 3. Replace `db.engine` with a session-scoped in-memory sqlite engine that
    uses `StaticPool` (so every session shares one connection and thus one
    schema — plain `:memory:` gives a fresh DB per connection, which would
@@ -26,16 +26,9 @@ import os
 # Must be set before `db` is first imported (which happens transitively when
 # importing `main`).
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
-os.environ.setdefault("KP_TESTING", "1")
+os.environ["KP_TESTING"] = "1"
 # Tests run without a login unless they enable it via `configure_auth`.
 os.environ.pop("KP_PASSWORD", None)
-
-import db  # noqa: E402
-
-# Prevent the import-time `init_db()` (triggered by `import main` below) from
-# reading the gitignored `data/*.json` seed files. They don't exist in CI and
-# would pollute / slow down the test DB locally.
-db._auto_migrate = lambda: None
 
 import pytest  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
@@ -44,6 +37,7 @@ from werkzeug.security import generate_password_hash  # noqa: E402
 
 import accounts as accounts_module  # noqa: E402
 import auth  # noqa: E402
+import db  # noqa: E402
 import main  # noqa: E402
 
 
@@ -67,7 +61,20 @@ def test_engine():
 
 
 @pytest.fixture(autouse=True)
-def _clean_db(test_engine):
+def _cheap_hashes(request, monkeypatch):
+    """The real password hash is slow on purpose. Tests marked `real_hash` use it."""
+    if not request.node.get_closest_marker("real_hash"):
+        for module in (auth, accounts_module):
+            monkeypatch.setattr(
+                module,
+                "generate_password_hash",
+                lambda p: generate_password_hash(p, "pbkdf2:sha256:1"),
+            )
+        auth._dummy_hash.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _clean_db(test_engine, _cheap_hashes):
     """Delete all rows after every test for full isolation. Each test starts in
     open local mode, with a fresh admin account."""
     auth.configure_auth(main.app, None)
@@ -110,13 +117,14 @@ class Accounts:
         self.ids[username] = client.get("/api/auth/status").get_json()["user"]["id"]
         return client
 
-    def join(self, username):
+    def join(self, username, last_name="Muster"):
         """Create an account through an invite link; returns its client."""
         client = main.app.test_client()
         resp = client.post(
             self.admin.post("/api/invites").get_json()["url"],
             data={
-                "name": username.title(),
+                "first_name": username.title(),
+                "last_name": last_name,
                 "username": username,
                 "password": PASSWORD,
                 "password2": PASSWORD,
@@ -128,10 +136,5 @@ class Accounts:
 
 
 @pytest.fixture
-def accounts(test_engine, monkeypatch):
-    # Cheap hashes: these tests create many accounts.
-    for module in (auth, accounts_module):
-        monkeypatch.setattr(
-            module, "generate_password_hash", lambda p: generate_password_hash(p, "scrypt:1024:8:1")
-        )
+def accounts(test_engine):
     return Accounts()

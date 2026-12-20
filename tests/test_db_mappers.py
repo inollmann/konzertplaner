@@ -8,17 +8,17 @@ import pytest
 from concert import Artist, Festival, Tour, Venue
 from db import (
     _img_id_to_uuid,
-    _mime_from_ext,
     _parse_date,
-    _str_to_uuid,
     artist_to_row,
     event_to_row,
     row_to_artist,
     row_to_event,
     row_to_venue,
+    str_to_uuid,
     venue_to_row,
 )
 from models import ArtistRow, EventRow, VenueRow
+from upgrade import _mime_from_ext
 
 # ── _parse_date ───────────────────────────────────────────────────────────────
 
@@ -74,21 +74,21 @@ def test_img_id_to_uuid_invalid_returns_none():
 
 def test_str_to_uuid_valid():
     s = "550e8400-e29b-41d4-a716-446655440000"
-    result = _str_to_uuid(s)
+    result = str_to_uuid(s)
     assert isinstance(result, uuid.UUID)
     assert str(result) == s
 
 
 def test_str_to_uuid_none_returns_none():
-    assert _str_to_uuid(None) is None
+    assert str_to_uuid(None) is None
 
 
 def test_str_to_uuid_empty_returns_none():
-    assert _str_to_uuid("") is None
+    assert str_to_uuid("") is None
 
 
 def test_str_to_uuid_invalid_returns_none():
-    assert _str_to_uuid("not-a-uuid") is None
+    assert str_to_uuid("not-a-uuid") is None
 
 
 # ── _mime_from_ext ─────────────────────────────────────────────────────────────

@@ -38,3 +38,27 @@
   weitergegeben. Wer sie gesetzt hat, arbeitete bisher unbemerkt mit einer
   Datenbank im Container, die bei Updates verloren geht. In diesem Fall vor dem
   Update in der App unter **Backup** exportieren und danach importieren.
+
+## 0.5.0
+
+- **Wichtig:** Vor dem Update ein Backup des Add-ons anlegen.
+- **Wichtig:** Geteilte Events gehören jetzt allen Beteiligten gleichermaßen: Wer
+  ein Event bisher nur ansehen durfte, kann es nun auch bearbeiten und
+  weiterteilen. Löschen entfernt ein Event nur noch aus der eigenen Liste.
+- Zwei Notizfelder: „Weitere Informationen“ sehen alle Beteiligten, „Persönliche
+  Notizen“ nur man selbst. Bisherige Notizen nicht geteilter Events stehen jetzt
+  unter „Persönliche Notizen“, die geteilter Events bleiben gemeinsam.
+- Profil mit Vorname, Nachname und Profilbild. Fehlt der Vor- oder Nachname, fragt
+  die App einmal danach.
+- Events zeigen, wer sie auf der Merkliste oder Tickets dafür hat.
+- Tickets für andere eintragen: Die andere Person wird gefragt und kann annehmen
+  oder ablehnen. Doppelte Events lassen sich dabei zusammenlegen.
+- Geteilt wird nur noch innerhalb der App mit vorhandenen Konten. Die
+  Einladungslinks zu Events (`/invite/…`) entfallen.
+- Benachrichtigungen über geteilte Events und Ticket-Anfragen. Hinweise auf neue
+  Versionen entfallen, Updates zeigt Home Assistant an.
+- Künstler und Venues aus Events landen automatisch im gemeinsamen Katalog.
+  Andere Groß- und Kleinschreibung oder die Stadt im Venue-Namen erzeugen keine
+  Duplikate mehr. Vorhandene Duplikate kann der Admin zusammenführen.
+- Der Admin sieht die Größe der Datenbank. Das Design-Tool ist nur noch für ihn
+  erreichbar.

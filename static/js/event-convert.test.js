@@ -36,13 +36,13 @@ describe('festivalFromEventim', () => {
 describe('tourToFestival', () => {
   it('maps fields', () => {
     const f = tourToFestival({
-      artist: ['A', 'B'], tour_name: '', support: ['S'], poster: 'p', comment: 'c', tags: ['x'],
+      artist: ['A', 'B'], tour_name: '', support: ['S'], poster: 'p', comment: 'c', note: 'n', tags: ['x'],
       concerts: [
         { date: '2026-08-02', city: 'K', venue: 'V2', tags: ['tickets'], support_present: ['S'] },
         { date: '2026-08-01', end_date: '2026-08-01', time: '20:00', city: 'B', venue: 'V', price: 30, ticket_link: 'l', tags: ['x'], support_present: ['T'] },
       ],
     });
-    expect(f).toMatchObject({ event_type: 'festival', name: 'A, B', date: '2026-08-01', end_date: '2026-08-02', city: 'B', venue: 'V', time: '20:00', price: 30, ticket_link: 'l', poster: 'p', comment: 'c' });
+    expect(f).toMatchObject({ event_type: 'festival', name: 'A, B', date: '2026-08-01', end_date: '2026-08-02', city: 'B', venue: 'V', time: '20:00', price: 30, ticket_link: 'l', poster: 'p', comment: 'c', note: 'n' });
     expect(f.bands_to_watch).toEqual(['A', 'B', 'S', 'T']);
     expect(f.tags).toEqual(['x', 'tickets']);
   });
@@ -50,8 +50,8 @@ describe('tourToFestival', () => {
 
 describe('festivalToTour', () => {
   it('maps fields', () => {
-    const t = festivalToTour({ name: 'F', date: '2026-07-01', end_date: '2026-07-03', time: '10:00', city: 'C', venue: 'V', price: 5, ticket_link: 'l', tags: ['t'], poster: 'p', comment: 'c' });
-    expect(t).toMatchObject({ event_type: 'tour', artist: ['F'], tour_name: 'F', support: [], poster: 'p', comment: 'c' });
+    const t = festivalToTour({ name: 'F', date: '2026-07-01', end_date: '2026-07-03', time: '10:00', city: 'C', venue: 'V', price: 5, ticket_link: 'l', tags: ['t'], poster: 'p', comment: 'c', note: 'n' });
+    expect(t).toMatchObject({ event_type: 'tour', artist: ['F'], tour_name: 'F', support: [], poster: 'p', comment: 'c', note: 'n' });
     expect(t.concerts).toEqual([{ date: '2026-07-01', end_date: '2026-07-03', time: '10:00', city: 'C', venue: 'V', price: 5, ticket_link: 'l', tags: ['t'], support_present: [] }]);
   });
 });

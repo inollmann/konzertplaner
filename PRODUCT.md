@@ -33,8 +33,8 @@ No neighbouring concert tracker can truthfully copy the *combination* that
 defines Konzertplaner: the **tour-vs-festival dichotomy** as the organising
 principle (expressed structurally and by colour everywhere), the
 **ZEITSTRAHL epoch timeline** as the signature navigation view, **Eventim
-import** to pull real tour data without manual entry, **invite links** to
-share a planned event in one URL, **show ratings** on a 1–10 hue-interpolated
+import** to pull real tour data without manual entry, **in-app sharing** of
+planned events between accounts, **show ratings** on a 1–10 hue-interpolated
 scale, and the **map** of attended and planned venues. Each piece exists
 elsewhere in isolation; the integrated whole — dichotomy + timeline + import
 + sharing + ratings + map — is the position.
@@ -52,8 +52,8 @@ elsewhere in isolation; the integrated whole — dichotomy + timeline + import
 - **Personal curation workflow**: add an event (manually or via Eventim
   import) → track tickets-bought vs watchlist status → attend → rate → see
   it appear in ratings, histograms, timeline, and map.
-- **Sharing ritual**: a planned event is shared with a friend via an invite
-  link, which imports the event into their planner on open.
+- **Sharing ritual**: a planned event is shared in the app with another
+  account, which is notified and has the event in its own list right away.
 
 ## Capabilities and Constraints
 
@@ -72,8 +72,8 @@ elsewhere in isolation; the integrated whole — dichotomy + timeline + import
   tours and imports selected concerts. Uses a primed `requests.Session`
   with full Chrome-like headers; degrades to `urllib` if `requests` is
   absent.
-- **Invite links**: `/invite/<eid>/<code>` — URL-safe base64 JSON, version
-  `v:2` required. Lossy: poster/logo image UUIDs are not carried.
+- **Sharing**: between existing accounts, inside the app only. Everybody in
+  an event can edit it; tags, ratings and personal notes stay individual.
 - **Notifications**: background polling, surfaced via a badge/panel.
 - **Backup / restore / export**: backup-restore, and export to CSV, iCal,
   and HTML; statistics view.

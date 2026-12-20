@@ -22,8 +22,7 @@
 import { state } from './state.js';
 import { esc, localIso, parseDate, fmtDateShort, fmtPrice, dlBlob, eventLatestDate, eventEarliestDate, safeUrl } from './utils.js';
 import { openModal, closeModal, closeDrawer, showAlert } from './ui.js';
-import { fetchAll, saveKv, apiCall } from './api.js';
-import { isOwner } from './access.js';
+import { fetchAll, saveKv, apiCall, eventPayload } from './api.js';
 import { loadTheme } from './theme.js';
 import { updateNotifBadge } from './notifications.js';
 import { icon } from './icons.js';
@@ -32,8 +31,20 @@ let _statsWired = false;
 
 /** Event ohne kontobezogene Angaben, für Backup und Import. @param {any} ev */
 function portableEvent(ev) {
-  const { owner, access, shares, rev, ...rest } = ev;
+  const { owner, access, shares, rev, ...rest } = eventPayload(ev); // owner/access/shares: Backups aus 0.4.0
   return rest;
+}
+
+/**
+ * Event aus einem Backup für den Import. Vor Version 3 gab es nur ein
+ * Notizfeld, und das war persönlich gemeint: es darf beim späteren Teilen
+ * nicht für andere sichtbar werden.
+ * @param {any} ev
+ * @param {number} version
+ */
+export function backupEvent(ev, version) {
+  const out = portableEvent(ev);
+  return version >= 3 || out.note ? out : { ...out, note: out.comment || '', comment: '' };
 }
 
 // ── Location settings ─────────────────────────────────────────────────
@@ -74,7 +85,7 @@ export function openBackupModal() {
   openModal('backup-modal');
 }
 
-/** Eigene Events (keine freigegebenen), Artists, Venues und Einstellungen als JSON-Backup laden. */
+/** Alle Events der eigenen Liste, Artists, Venues und Einstellungen als JSON-Backup laden. */
 export async function exportBackup() {
   let events, artists, venues;
   try {
@@ -84,9 +95,9 @@ export async function exportBackup() {
   } catch (err) { showAlert(err.message, 'Fehler'); return; }
 
   const backup = {
-    version: 2,
+    version: 3,
     exported: new Date().toISOString(),
-    events: events.filter(isOwner).map(portableEvent),
+    events: events.map(portableEvent),
     artists,
     venues,
     settings: {
@@ -141,7 +152,7 @@ export async function importBackup(input) {
         }
       }
     };
-    for (const ev of backup.events) await post('/api/events', portableEvent(ev));
+    for (const ev of backup.events) await post('/api/events', backupEvent(ev, Number(backup.version) || 1));
     for (const a of (backup.artists || [])) {
       await post('/api/artists', { name: a.name, logo: a.logo, photo: a.photo, eventim_name: a.eventim_name });
     }

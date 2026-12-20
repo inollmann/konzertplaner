@@ -1,12 +1,13 @@
 """API for the own account and, for admins, for managing accounts."""
 
 import secrets
-from datetime import UTC, datetime
+from datetime import datetime
 
 from flask import Blueprint, current_app, g, jsonify, request
 from werkzeug.security import generate_password_hash
 
 import db
+import events
 from auth import (
     auth_enabled,
     check_credentials,
@@ -16,7 +17,15 @@ from auth import (
     throttle_message,
     user_json,
 )
-from validation import ApiError, check_name, check_new_password, check_username
+from validation import (
+    ApiError,
+    check_new_password,
+    check_person_name,
+    check_username,
+    image_mime,
+)
+
+MAX_AVATAR = 2 * 1024 * 1024
 
 account_bp = Blueprint("account", __name__)
 admin_bp = Blueprint("admin", __name__)
@@ -47,11 +56,7 @@ def json_body() -> dict:
 
 
 def _iso(value: datetime | None) -> str | None:
-    if value is None:
-        return None
-    if value.tzinfo is None:  # SQLite returns naive UTC values
-        value = value.replace(tzinfo=UTC)
-    return value.astimezone(UTC).isoformat(timespec="seconds")
+    return db.as_utc(value).isoformat(timespec="seconds") if value else None
 
 
 # ── Own account ───────────────────────────────────────────────────────────────
@@ -60,9 +65,34 @@ def _iso(value: datetime | None) -> str | None:
 @account_bp.route("/api/account", methods=["PUT"])
 def update_account():
     data = json_body()
-    name = check_name(data["name"]) if "name" in data else None
-    username = check_username(data["username"]) if "username" in data else None
-    return jsonify(user_json(db.update_account(current_user().id, name, username)))
+    fields = {
+        key: check_person_name(data[key], label)
+        for key, label in (("first_name", "Vorname"), ("last_name", "Nachname"))
+        if key in data
+    }
+    if "username" in data:
+        fields["username"] = check_username(data["username"])
+    return jsonify(user_json(db.update_account(current_user().id, **fields)))
+
+
+@account_bp.route("/api/account/avatar", methods=["POST"])
+def upload_avatar():
+    request.max_content_length = MAX_AVATAR + 64 * 1024  # plus the multipart overhead
+    file = request.files.get("avatar")
+    data = file.read() if file else b""
+    if not data:
+        raise ApiError(400, "Keine Datei")
+    if len(data) > MAX_AVATAR:
+        raise ApiError(413, "Das Bild ist zu groß (höchstens 2 MB).")
+    mime = image_mime(data)
+    if not mime:
+        raise ApiError(400, "Bitte ein Bild im Format PNG, JPEG oder WebP wählen.")
+    return jsonify(user_json(db.set_avatar(current_user().id, data, mime)))
+
+
+@account_bp.route("/api/account/avatar", methods=["DELETE"])
+def delete_avatar():
+    return jsonify(user_json(db.set_avatar(current_user().id)))
 
 
 @account_bp.route("/api/account/password", methods=["PUT"])
@@ -113,13 +143,13 @@ def list_users():
     return jsonify(
         [
             {
-                **user_json(user),
+                **user_json(user, person),
                 "disabled": user.disabled,
                 "created_at": _iso(user.created_at),
                 "last_seen": _iso(last_seen),
                 "event_count": event_count,
             }
-            for user, last_seen, event_count in db.list_users()
+            for user, person, last_seen, event_count in db.list_users()
         ]
     )
 
@@ -135,14 +165,14 @@ def update_user(user_id):
 
 @admin_bp.route("/api/users/<user_id>", methods=["DELETE"])
 def delete_user(user_id):
-    db.delete_user(user_id, acting_id=current_user().id)
+    events.delete_user(user_id, acting_id=current_user().id)
     return jsonify({"ok": True})
 
 
 def _create_link(user_id: str | None = None) -> dict:
     """Only the hash is stored, so the link can be shown just this once."""
     token = secrets.token_urlsafe(32)
-    invite = db.create_user_invite(hash_token(token), user_id)
+    invite = db.create_user_invite(hash_token(token), user_id, created_by=current_user().id)
     return {"id": invite.id, "url": f"/join/{token}", "expires_at": _iso(invite.expires_at)}
 
 

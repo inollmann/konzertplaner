@@ -24,18 +24,23 @@
   {% if mode in ('invite', 'reset') %}
   <form class="login-form" method="post">
     {% if mode == 'invite' %}
-    <p class="login-hint">Du wurdest eingeladen. Lege hier dein eigenes Konto an.</p>
+    <p class="login-hint">{% if inviter %}Du wurdest von <strong>{{ inviter }}</strong> eingeladen, ein Konzertplaner-Konto anzulegen.{% else %}Du wurdest eingeladen, ein Konzertplaner-Konto anzulegen.{% endif %}</p>
     <div class="form-group">
-      <label for="name">Anzeigename</label>
-      <input type="text" id="name" name="name" value="{{ name or '' }}" autocomplete="name" maxlength="60" required autofocus>
+      <label for="first_name">Vorname</label>
+      <input type="text" id="first_name" name="first_name" value="{{ first_name or '' }}" autocomplete="given-name" maxlength="40" required autofocus>
+    </div>
+    <div class="form-group">
+      <label for="last_name">Nachname</label>
+      <input type="text" id="last_name" name="last_name" value="{{ last_name or '' }}" autocomplete="family-name" maxlength="40" required aria-describedby="name-hint">
+      <p class="login-hint" id="name-hint">Andere sehen deinen Vornamen und, wenn es ihn mehrfach gibt, den Anfang deines Nachnamens.</p>
     </div>
     <div class="form-group">
       <label for="username">Benutzername</label>
       <input type="text" id="username" name="username" value="{{ username or '' }}" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" minlength="2" maxlength="32" required aria-describedby="username-hint">
-      <p class="login-hint" id="username-hint">2 bis 32 Zeichen: Buchstaben a–z, Ziffern, Punkt, Unterstrich und Bindestrich.</p>
+      <p class="login-hint" id="username-hint">Nur für die Anmeldung. 2 bis 32 Zeichen: Buchstaben a–z, Ziffern, Punkt, Unterstrich und Bindestrich.</p>
     </div>
     {% else %}
-    <p class="login-hint">Lege ein neues Passwort für <strong>{{ name or username }}</strong> fest. Alle Geräte werden dabei abgemeldet.</p>
+    <p class="login-hint">Lege ein neues Passwort für <strong>{{ name or username or 'dein Konto' }}</strong> fest. Alle Geräte werden dabei abgemeldet.</p>
     <!-- Nur für Passwortmanager, damit sie den richtigen Eintrag ändern. -->
     <input type="text" value="{{ username or '' }}" autocomplete="username" readonly hidden>
     {% endif %}

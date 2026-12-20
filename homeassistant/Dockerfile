@@ -25,8 +25,7 @@ RUN apt-get update \
 
 # The Home Assistant add-on build context is this folder only, so the
 # application source is fetched from GitHub at build time. The .git directory
-# is removed afterwards (the running commit is therefore unknown to the app,
-# which degrades gracefully in /api/repo-update).
+# is not needed at runtime and removed afterwards.
 WORKDIR /app
 RUN git clone --depth 1 --branch "${KP_REF}" \
         https://github.com/inollmann/konzertplaner.git . \

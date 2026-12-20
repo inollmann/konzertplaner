@@ -17,7 +17,7 @@
 import { state, getEvent } from './state.js';
 import { esc, localIso, parseDate, fmtDateShort, eventLatestDate, artistLogoSrc, artistLogoClass, jsArg, imgUrl } from './utils.js';
 import { openModal, closeModal, closeDrawer, showAlert, showConfirm } from './ui.js';
-import { reloadCatalogue, uploadArtistImg, toggleFollow, apiCall } from './api.js';
+import { reloadCatalogue, reloadEvents, uploadArtistImg, toggleFollow, apiCall, withServerRatings } from './api.js';
 import { isAdmin } from './access.js';
 import { artistRatingsSummary, artistDetailRatingsHtml } from './ratings.js';
 import { icon } from './icons.js';
@@ -44,6 +44,17 @@ async function changeCatalogue(action) {
     showAlert(err.message, 'Fehler');
     return false;
   }
+}
+
+/**
+ * Umbenennen: der Server ändert den Namen in allen Events und Bewertungen mit.
+ * @param {() => Promise<any>} action
+ * @returns {Promise<boolean>}
+ */
+async function renameCatalogue(action) {
+  const ok = await changeCatalogue(() => withServerRatings(action));
+  try { if (await reloadEvents()) window.dispatchEvent(new CustomEvent('datachange')); } catch { /* offline */ }
+  return ok;
 }
 
 /** Open the artist catalogue modal: close drawer, (re)render the list, show the modal. */
@@ -261,14 +272,15 @@ export async function saveArtistDetail() {
   const name = document.getElementById('adm-name').value.trim();
   if (!name) { showAlert('Bitte einen Namen eingeben.'); return; }
   const a = _admCurrentArtist;
-  const ok = await changeCatalogue(async () => {
+  const isNew = a.derived || !a.id;
+  const ok = await (!isNew && name !== a.name ? renameCatalogue : changeCatalogue)(async () => {
     const payload = {
       name,
       logo: _admPendingBlob.logo ? await uploadArtistImg(_admPendingBlob.logo, name, 'logo', 'logo.png') : (a.logo || null),
       logo_mono: _admPendingLogoMono ? await uploadArtistImg(_admPendingLogoMono, name, 'logo-mono', 'logo-mono.png') : (a.logo_mono || null),
       photo: _admPendingBlob.photo ? await uploadArtistImg(_admPendingBlob.photo, name, 'photo') : (a.photo || null),
     };
-    if (a.derived || !a.id) await apiCall('/api/artists', 'POST', payload);
+    if (isNew) await apiCall('/api/artists', 'POST', payload);
     else await apiCall('/api/artists/' + encodeURIComponent(a.id), 'PUT', payload);
   });
   if (!ok) return;
@@ -341,7 +353,10 @@ export async function addVenue() {
 export async function saveVenue(id) {
   const name = document.getElementById('vn-'+id).value.trim();
   const city = document.getElementById('vc-'+id).value.trim();
-  await changeCatalogue(() => apiCall('/api/venues-catalogue/' + encodeURIComponent(id), 'PUT', { name, city }));
+  const before = state.venuesCat.find(v => v.id === id);
+  if (before && before.name === name && (before.city || '') === city) return;
+  // Bei einem Fehler (z. B. Name schon vergeben) wieder den gespeicherten Stand zeigen.
+  if (!name || !await renameCatalogue(() => apiCall('/api/venues-catalogue/' + encodeURIComponent(id), 'PUT', { name, city }))) renderVenueList();
 }
 
 /** Delete venue `id` after confirmation, then reload & re-render. @param {string} id @returns {Promise<void>} */

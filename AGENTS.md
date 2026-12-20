@@ -35,13 +35,16 @@ The available project skills are stored in `.agents/skills`.
 
 ## Architecture
 
-- `main.py` — Flask app + all routes (`/api/...` plus `/`, `/design-tool`, `/invite/<eid>/<code>`), except auth and accounts.
+- `main.py` — Flask app + all routes (`/api/...` plus `/`, `/design-tool`), except auth and accounts.
 - `auth.py` — login, sessions, deny-by-default access check, throttling, `/login` + `/join/<token>` (see "Auth" below).
 - `accounts.py` — API for the own account (`account_bp`) and admin-only account management (`admin_bp`: `/api/users*`, `/api/invites*`).
 - `validation.py` — cleaning of all client input, `event_from_payload()` (the only way client data becomes an event), `ApiError(status, german_message)`.
 - `concert.py` — data models: `Event` base → `Tour` (N concerts) and `Festival` (single date/venue); `Concert`, `Artist`, `Venue` catalogue models. All have `to_dict`/`from_dict`. Used as API DTOs.
-- `db.py` — Database layer: SQLModel engine (`_make_engine()` adapts to SQLite vs. server DBs; SQLite gets `check_same_thread=False` + WAL/foreign-keys pragmas), session, CRUD functions (`list_events`, `get_event`, `upsert_event`, `list_artists`, `upsert_artist`, `list_venues`, `create_image`, `get_image`, etc.), row↔domain mappers, and auto-migration from JSON on first boot. Event functions take the `user_id` of the requesting account; `write_session()` wraps every check-then-write.
-- `models.py` — SQLModel tables: `Image`, `EventRow` (polymorphic, JSONB `attrs`), `ArtistRow`, `VenueRow`, `KvRow` (server caches only), `AppSecretRow`, `User`, `UserSession`, `UserInvite`, `EventShare`, `EventTag`, `ArtistFollow`, `UserKv`; plus `add_missing_columns()`.
+- `db.py` — Database layer: SQLModel engine (`_make_engine()` adapts to SQLite vs. server DBs; SQLite gets `check_same_thread=False` + WAL/foreign-keys pragmas), sessions, row↔domain mappers, images, kv/ratings, accounts and their display names. `write_session()` wraps every check-then-write (all of them run one after another).
+- `events.py` — everything that depends on being a member of an event: CRUD, tags, notes, members, ticket requests, notifications, merging duplicate events, deleting accounts.
+- `catalogue.py` — artists and venues without duplicates. `Names` is the pure matching part; `canonicalise()` runs on every event write.
+- `upgrade.py` — `init_db()`: backup, schema and data upgrade, import of legacy JSON.
+- `models.py` — SQLModel tables: `Image`, `EventRow` (polymorphic, JSONB `attrs`), `ArtistRow`, `VenueRow`, `CatalogueAlias`, `User`, `UserSession`, `UserInvite`, `EventMember`, `EventTag`, `TicketRequest`, `Notification`, `ArtistFollow`, `UserKv`, `AppSecretRow`; legacy, read only by the upgrade: `KvRow`, `EventShare`. Plus `add_missing_columns()`.
 - `static/` — SPA, **no build step**: `index.html` + ES modules under `static/js/` + `style.css`. Served as-is by Flask. Leaflet.js (map) loaded via CDN. Entry point is `static/js/main.js` (`<script type="module">`); inline `onclick` handlers resolve via `globals.js` which assigns all module exports to `window`.
 
 ### Frontend module structure (`static/js/`)
@@ -52,8 +55,13 @@ The available project skills are stored in `.agents/skills`.
 | `globals.js` | Window shim — imports all module exports and assigns them to `window` for inline `onclick` handlers |
 | `auth.js` | Must be imported first: wraps `window.fetch` (401 + `X-KP-Auth` → `/login`) |
 | `session.js` | Account switch: clears personal `localStorage`/state before `syncKv` can upload it to another account |
-| `access.js` | Display-only helpers for `access` (`owner`/`edit`/`view`); the server enforces the rights |
-| `accounts.js` | "Mein Konto", "Benutzer" (admin) and "Mit Konto teilen" modals, logout |
+| `access.js` | Display-only helpers for the own account and the members of an event; the server enforces the rights |
+| `accounts.js` | "Mein Konto" and "Benutzer" (admin) modals, logout |
+| `sharing.js` | Sharing events, ticket requests, merging duplicates, removing from the own list, personal note |
+| `avatar.js` | The only place that renders people: round avatars, single or stacked per concert |
+| `avatar-editor.js` | Choose, crop and upload the profile picture |
+| `notif-sync.js` | Polls `/api/notifications` (60 s, visible tab only), reloads events on news |
+| `admin.js` | "Datenbank" modal: sizes, merging duplicate catalogue entries |
 | `state.js` | Central mutable `state` object (avoids ES module read-only binding limitation) + `getEvent(id)` + `today` |
 | `utils.js` | Pure helpers: `esc`, `localIso`, `parseDate`, `fmtDate*`, `fmtPrice`, `dlBlob`, `eventLatestDate`, `eventEarliestDate`, `pipColor`, `venueMapHtml` |
 | `theme.js` | Runtime theming, color presets, design panel |
@@ -78,7 +86,7 @@ The available project skills are stored in `.agents/skills`.
 **Cross-module communication**: Feature modules dispatch `window` custom events (`filterchange`, `tabchange`, `ratingchange`, `showsfilterchange`) instead of importing each other's render functions — this avoids circular imports. `main.js` listens and orchestrates re-renders.
 
 ### Database (SQLite by default, PostgreSQL optional, via SQLModel)
-All data lives in one database — events, artists, venues, and images (BLOB/BYTEA). The app is **multi-worker safe** (no in-memory state; every request reads/writes the DB). `db.py` creates the engine at import, auto-creates tables via `SQLModel.metadata.create_all`, and auto-migrates from legacy JSON files on first boot if the DB is empty.
+All data lives in one database — events, artists, venues, and images (BLOB/BYTEA). The app is **multi-worker safe** (no in-memory state; every request reads/writes the DB). `db.py` creates the engine at import; `init_db()` in `upgrade.py` creates missing tables and columns, and imports legacy JSON files on first boot if the DB is empty.
 - `DATABASE_URL` defaults to `sqlite:///<repo>/data/konzertplaner.db` (absolute path via `BASE_DIR`); set it to `postgresql+psycopg://...` to use PostgreSQL.
 - SQLite engines use `connect_args={"check_same_thread": False}` and set `PRAGMA journal_mode=WAL` + `PRAGMA foreign_keys=ON` on connect. Run a **single process** with SQLite (one writer); the Flask dev server is threaded, which is fine.
 - Concerts stay nested as JSON in `events.attrs` (app filters client-side; scalability win is multi-worker safety, not SQL queries).
@@ -87,7 +95,7 @@ All data lives in one database — events, artists, venues, and images (BLOB/BYT
 
 ## Auth & accounts
 
-Spec: `plans/benutzerkonten.md`. Login is active when `KP_PASSWORD` is set or any account has a password. Otherwise the app runs in open **local mode** (dev default): every request acts as the first admin, account management is off. The HA add-on requires a password.
+Specs: `plans/benutzerkonten.md`, overridden in part by `plans/multi-user-0.5.md`. Login is active when `KP_PASSWORD` is set or any account has a password. Otherwise the app runs in open **local mode** (dev default): every request acts as the first admin, account management is off. The HA add-on requires a password.
 - **Deny by default**: a `before_request` hook protects every endpoint, so new routes need nothing. Anything that must work before login has to be added to `PUBLIC_ENDPOINTS` / `PUBLIC_STATIC_FILES`. Routes on `admin_bp` are admin-only automatically.
 - Unauthenticated `/api/*` and `/static/*` get 401 JSON with `X-KP-Auth: required`; pages redirect to `/login?next=…`.
 - The signed `kp_session` cookie only holds a random token; its hash is in `user_sessions` (valid 365 days since `last_seen`). Never expose `app_secrets`.
@@ -95,12 +103,16 @@ Spec: `plans/benutzerkonten.md`. Login is active when `KP_PASSWORD` is set or an
 - Failed logins are throttled in memory (5 per IP, 100 overall, per 15 min), which assumes a single process. A success clears only attempts for the same username.
 - The Werkzeug debugger must stay off when the login is active: it bypasses `before_request`.
 
-**Access to events**: owner, or shared with `can_edit` true/false. `_load_events()` in `db.py` is the only query that reads events for an account; go through it (`list_events`, `get_event`, `_require_event`). Invisible = 404, insufficient rights = 403. Admins do not see other accounts' events.
-- Tags are personal (`event_tags`), never stored in `events.attrs`. `followed` and kv values are per account too.
-- Images are readable only if uploaded by the account, used in the artist catalogue or in a visible event. New image references are checked the same way.
+**Access to events**: all members (`event_members`) have equal rights, there is no owner. `_load_events()` in `events.py` is the only query that reads events for an account; go through it (`list_events`, `get_event`, `_require_event`). Not a member = 404, also for admins. The only exception is `list_notifications()`, which shows a few fields to people who were asked about a ticket.
+- `DELETE /api/events/<id>` only ends the own membership; the last member deletes the event.
+- Personal: tags (`event_tags`), `note` (`event_members`), ratings and other kv values, `followed`. `comment` is shared.
+- Others see a person only as `{id, name, avatar}`. `name` is computed by `db.display_names()`; usernames are for admins only. Messages of ticket requests go only to sender and recipient.
+- Ratings are keyed by act name, so renames and merges must go through `db.edit_ratings()`.
+- Images are readable only if uploaded by the account, used in the artist catalogue or in an own event, or a profile picture. New image references are checked the same way.
 - Content from other accounts is untrusted: validate in `validation.py`, escape in the frontend.
 - `rev` in event JSON is `updated_at`; a `PUT` with an outdated `rev` gets 409.
-- Upgrade from < 0.4.0: `init_db()` copies the SQLite file to `<name>-vor-0.4.0.db` and gives all data to the first admin.
+- `/design-tool` and `static/design_tool.html` are admin-only (`ADMIN_STATIC_FILES`).
+- Upgrade from < 0.5.0: `init_db()` copies the SQLite file to `<name>-vor-0.5.0.db`, then converts everything in one transaction. An old schema is recognised by the missing `event_members` table.
 - Tests: local mode by default; use the `accounts` fixture for logged-in clients, or `configure_auth(main.app, password)`.
 
 ## Data & uploads (all in the database)
@@ -108,7 +120,7 @@ Spec: `plans/benutzerkonten.md`. Login is active when `KP_PASSWORD` is set or an
 - **Database**: SQLite at `data/konzertplaner.db` by default (PostgreSQL via `DATABASE_URL`). `data/*` is gitignored, so a fresh checkout starts with an empty DB.
 
 - **Legacy migration source** (read-only): `data/events.json` and `data/catalogue.json` are read once on first boot if the DB is empty, then images from `static/posters/`, `static/logos/`, `static/festival-logos/` are loaded into the `images` table. After migration, the JSON files are no longer read.
-- `data/events.json` was the former events store; `load_events()` no longer exists — use `list_events()` from `db.py`.
+- `data/events.json` was the former events store; `load_events()` no longer exists — use `list_events()` from `events.py`.
 - Image uploads (`/api/upload-poster`, `/api/upload-logo`, `/api/upload-festival-logo`) now store bytes in the `images` table and return `{"id": "<uuid>"}`. The frontend uses the UUID as the `poster`/`logo`/`photo` field value, and constructs URLs as `/api/img/<uuid>`.
 
 ## Home Assistant add-on (`homeassistant/`)
@@ -116,7 +128,7 @@ Spec: `plans/benutzerkonten.md`. Login is active when `KP_PASSWORD` is set or an
 Packages the app as a HAOS add-on while keeping standalone hosting intact. Access is **port-based** (`webui` link on host port **8069** → container 5000); ingress is intentionally not used yet (it would break the frontend's absolute `/static/...` paths + Service Worker).
 - `repository.yaml` (repo root) makes the GitHub repo an add-on repository.
 - `homeassistant/config.yaml` — add-on metadata: `ports: {5000/tcp: 8069}`, `webui`, options `password` (required, password of the `admin` account, min. 10 characters, enforced in `run.sh`), `log_level` + optional `database_url`, `environment` (`KP_DEBUG=0`, `PORT=5000`). `version` must be kept in sync with `pyproject.toml`.
-- `homeassistant/Dockerfile` — **the add-on build context is only this folder**, so the app source is `git clone`d from GitHub at build time (`--build-arg KP_REF=<tag>` pins a ref; `.git` is removed afterwards, so `/api/repo-update` returns `behind=false`).
+- `homeassistant/Dockerfile` — **the add-on build context is only this folder**, so the app source is `git clone`d from GitHub at build time (`--build-arg KP_REF=<tag>` pins a ref; `.git` is removed afterwards).
 - `homeassistant/run.sh` — reads `/data/options.json` via `jq`; defaults `DATABASE_URL=sqlite:////data/konzertplaner.db` (the add-on's persistent volume, included in HA backups) and starts `python3 /app/main.py`.
 - Icons: `icon.png` / `logo.png` (copied from `static/icon-192x192.png` / `icon-512x512.png`).
 
@@ -137,11 +149,6 @@ Packages the app as a HAOS add-on while keeping standalone hosting intact. Acces
 
 Proxies `https://public-api.eventim.com` to dodge browser CORS. `_eventim_get()` uses a **persistent `requests.Session` primed by first hitting `https://www.eventim.de/`** to collect cookies, and sends full Chrome-like headers (incl. `Sec-Fetch-*`, `sec-ch-ua`) — Eventim checks these. If you change headers or the session priming, expect 403s.
 
-## Invite links
-
-`/invite/<eid>/<code>`: `code` is URL-safe base64 of a JSON blob, version-gated (`"v": 2` required, else 400). Server-side imports the event, saves, and redirects to `/`. When adding fields to an event, update both the encoder (`get_event_invite`) and decoder (`handle_invite`) and bump nothing unless you change the format (then bump `v`).
-- **v:2 is lossy**: poster/logo image UUIDs are NOT carried in the invite payload (images live in the DB and can't be shared via URL). Recipients get the event data without images.
-
 ## Backward-compat conventions
 
 - `Tour.artist` is a **list** (co-headlining); `from_dict` accepts a legacy single string. When serializing, keep handling both shapes.
@@ -152,7 +159,7 @@ Proxies `https://public-api.eventim.com` to dodge browser CORS. `_eventim_get()`
 
 CI (`.github/workflows/ci.yml`) runs on every push to `main` and on PRs across six jobs:
 - **Lint (ruff)**: `uv run ruff check` + `uv run ruff format --check`
-- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 432 tests; 7 e2e tests deselected by default via `-m "not e2e"`
+- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 539 tests; 7 e2e tests deselected by default via `-m "not e2e"`
 - **Typecheck (tsc)**: `npx tsc --noEmit` (uses `tsconfig.json`, `checkJs: true`)
 - **Tests (vitest)**: `npm test` — 78 tests across `static/js/*.test.js`
 - **E2E (Playwright)**: `uv run pytest -m e2e` (chromium)

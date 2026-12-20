@@ -10,7 +10,7 @@
 //
 // Many buttons emit inline `onclick` handlers that call functions exposed
 // on `window` by globals.js — openDetail, openLightbox,
-// openEventModal, getEvent, generateInvite, deleteEvent, setConcertTag,
+// openEventModal, getEvent, confirmLeaveEvent, setConcertTag,
 // setFestivalTag, closeDetail. Keep those names stable or update globals.
 //
 // Tag-filter reads go through `state.activeFilters` (was the module-level
@@ -19,7 +19,9 @@
 
 import { state, getEvent } from './state.js';
 import { esc, localIso, parseDate, fmtDateShort, fmtDateLong, fmtPrice, wallLayout, eventLatestDate, eventEarliestDate, venueMapHtml, nextUpcomingDate, daysBetween, fmtCountdown, fmtMonthHeader, concertLineup, festivalLineup, jsArg, safeUrl, imgUrl } from './utils.js';
-import { canEdit, isOwner, ownerLabel, shareSummary, sharingEnabled } from './access.js';
+import { isMe, nameList, otherMembers, sharingEnabled } from './access.js';
+import { avatarStackHtml, concertPeople, eventPeople, peopleText, showsPeople } from './avatar.js';
+import { ownRequestsHtml } from './sharing.js';
 import { posterEl, openLightbox } from './ui.js';
 import { icon } from './icons.js';
 import { getRating, ratingBarHtml, renderDetailRatings } from './ratings.js';
@@ -27,6 +29,8 @@ import { eventVisible, getListSort } from './filters.js';
 
 let _listClickWired = false;
 let _wallObserver = false;
+/** Zuletzt gezeichneter Inhalt der Detailansicht. */
+let _detailHtml = '';
 
 /** Mindestbreite pro Konzertblock (px); darunter wechselt die Karte in den Kachel-Modus. */
 const BLOCK_MIN_WIDTH = 320;
@@ -216,7 +220,7 @@ export function renderWallCard(ev, isPast) {
       <div class="poster-card-meta">
         ${dateStr ? `<span>${icon('calendar')} ${dateStr}</span>` : ''}
         ${venue ? `<span>${icon('map-pin')} ${venue}</span>` : ''}
-        ${ownerLabel(ev) ? `<span>${icon('users')} ${esc(ownerLabel(ev))}</span>` : ''}
+        ${showsPeople(ev) ? avatarStackHtml(eventPeople(ev), { size: 22 }) : ''}
       </div>
     </div>
   </button>`;
@@ -242,12 +246,18 @@ function countdownHtml(dateIso) {
 }
 
 /** Kopfblock einer Zeilen-Karte: Badge + Titel + Countdown, darunter Tour/Support. */
-function rowHeadHtml({ badge, title, subtitle, support, countdown, owner }) {
-  const second = [subtitle ? `<span class="event-subtitle">${subtitle}</span>` : '', support ? `<span class="event-support"><span>Support: </span>${support}</span>` : '', owner ? `<span class="owner-label">${icon('users')} ${esc(owner)}</span>` : ''].filter(Boolean).join(' \u00b7 ');
+function rowHeadHtml({ badge, title, subtitle, support, countdown }) {
+  const second = [subtitle ? `<span class="event-subtitle">${subtitle}</span>` : '', support ? `<span class="event-support"><span>Support: </span>${support}</span>` : ''].filter(Boolean).join(' \u00b7 ');
   return `<div class="row-head">
     <div class="row-head-line">${badge}<div class="event-title">${title}</div>${countdown}</div>
     ${second ? `<div class="row-head-sub">${second}</div>` : ''}
   </div>`;
+}
+
+/** Zusatz fürs aria-label der Karte, weil darin nur das Label vorgelesen wird. */
+function peopleLabel(ev) {
+  const text = showsPeople(ev) ? peopleText(eventPeople(ev)) : '';
+  return text ? `. ${esc(text)}` : '';
 }
 
 /** Karte: Poster (volle Breite, ungeschnitten) links, Kopf + Body rechts. */
@@ -273,12 +283,12 @@ function lineupHtml({ headliners = [], supports = [], assumed = false, bands = n
 }
 
 /** Konzertblock: Datum | Ort/Zeit | Lineup | Preis, Ticket, Tags als eine Einheit (Container-Query-fähig). */
-function concertBlockHtml(c, { festival = false, bands = null, tour = null, isPast = false } = {}) {
+function concertBlockHtml(c, { festival = false, bands = null, tour = null, isPast = false, people = [] } = {}) {
   const d = parseDate(c.date);
   const done = !!tour && !isPast && (c.end_date || c.date) < localIso(new Date());
   const endLabel = c.end_date ? `<div class="date-end">${icon('arrow-right')} ${fmtDateShort(c.end_date, { weekday: true })}</div>` : '';
   const lineup = lineupHtml(festival ? { bands } : concertLineup(tour, c));
-  const hasRight = c.price || safeUrl(c.ticket_link) || (c.tags || []).length;
+  const hasRight = c.price || safeUrl(c.ticket_link) || (c.tags || []).length || people.length;
   return `<div class="cblock${done ? ' is-done' : ''}"><div class="cb-grid">
     <div class="cb-date date-block${festival ? ' festival-date' : ''}">
       <div class="date-weekday">${d.weekday}</div>
@@ -298,6 +308,7 @@ function concertBlockHtml(c, { festival = false, bands = null, tour = null, isPa
         ${safeUrl(c.ticket_link) ? `<a href="${esc(safeUrl(c.ticket_link))}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="cb-btn" title="Ticketlink" aria-label="Ticketlink">${icon('ticket')}<span class="cb-btn-label">Tickets</span></a>` : ''}
       </div>
       ${(c.tags || []).length ? `<div class="cb-pills">${statusPillsHtml(c.tags)}</div>` : ''}
+      ${avatarStackHtml(people)}
     </div>` : ''}
   </div></div>`;
 }
@@ -316,23 +327,25 @@ export function renderTourCard(tour, isPast) {
   const concerts = state.activeFilters.size
     ? tour.concerts.filter(c => [...state.activeFilters].some(f => c.tags.includes(f)))
     : tour.concerts;
+  const withPeople = showsPeople(tour);
+  const peopleOf = c => (withPeople ? concertPeople(tour, c) : []);
   const todayIso = localIso(new Date());
   const next = isPast ? '' : nextUpcomingDate({ ...tour, concerts }, todayIso);
   let body;
   if (concerts.length >= 2) {
     const MAX_TILES = 12;
-    const tiles = concerts.slice(0, MAX_TILES).map(c => renderConcertRow(c, tour.id, isPast)).join('');
+    const tiles = concerts.slice(0, MAX_TILES).map(c => renderConcertRow(c, tour.id, isPast, peopleOf(c))).join('');
     const more = concerts.length > MAX_TILES ? `<div class="date-tile cell date-tile-more">+ ${concerts.length - MAX_TILES} weitere</div>` : '';
-    const blocks = concerts.map(c => concertBlockHtml(c, { tour, isPast })).join('');
+    const blocks = concerts.map(c => concertBlockHtml(c, { tour, isPast, people: peopleOf(c) })).join('');
     body = `<div class="blocks">${blocks}</div><div class="cells"><div class="tile-grid">${tiles}${more}</div></div>`;
   } else {
-    body = concerts.length ? `<div class="blocks">${concertBlockHtml(concerts[0], { tour, isPast })}</div>` : '';
+    body = concerts.length ? `<div class="blocks">${concertBlockHtml(concerts[0], { tour, isPast, people: peopleOf(concerts[0]) })}</div>` : '';
   }
   const blockCount = concerts.length >= 2 ? concerts.length : 0;
-  return rowHtml('', tour.id, `${esc([].concat(tour.artist).join(" + "))} ${esc(tour.tour_name||'')}`, tour.poster, icon('music'), {
+  return rowHtml('', tour.id, `${esc([].concat(tour.artist).join(" + "))} ${esc(tour.tour_name||'')}${peopleLabel(tour)}`, tour.poster, icon('music'), {
     badge: '<span class="type-badge tour">Tour</span>',
     title: esc([].concat(tour.artist).join(" + ")), subtitle: esc(tour.tour_name), support: tour.support.length ? esc(tour.support.join(' \u00b7 ')) : '',
-    countdown: countdownHtml(next), owner: ownerLabel(tour),
+    countdown: countdownHtml(next),
   }, body, blockCount);
 }
 
@@ -344,9 +357,10 @@ export function renderTourCard(tour, isPast) {
  * @param {any} c concert descriptor
  * @param {string} eventId parent tour id
  * @param {boolean} isPast whether the whole tour is in the past
+ * @param {import('./avatar.js').Attendee[]} [people] wer dabei ist
  * @returns {string}
  */
-export function renderConcertRow(c, eventId, isPast) {
+export function renderConcertRow(c, eventId, isPast, people = []) {
   const d = parseDate(c.date);
   const nowYear = new Date().getFullYear();
   const done = !isPast && (c.end_date || c.date) < localIso(new Date());
@@ -356,6 +370,7 @@ export function renderConcertRow(c, eventId, isPast) {
     <div class="tile-city">${esc(c.city)}</div>
     <div class="tile-venue">${esc(c.venue)}</div>
     ${(c.time || marks) ? `<div class="tile-foot">${c.time ? `<span class="tile-time">${esc(c.time)} Uhr</span>` : ''}${marks}</div>` : ''}
+    ${avatarStackHtml(people, { size: 20 })}
   </div>`;
 }
 
@@ -368,10 +383,10 @@ export function renderConcertRow(c, eventId, isPast) {
  */
 export function renderFestCard(fest, isPast) {
   const next = isPast ? '' : nextUpcomingDate(fest, localIso(new Date()));
-  return rowHtml(' festival', fest.id, esc(fest.name), fest.poster, icon('disc'), {
+  return rowHtml(' festival', fest.id, esc(fest.name) + peopleLabel(fest), fest.poster, icon('disc'), {
     badge: '<span class="type-badge festival">Festival</span>',
-    title: esc(fest.name), subtitle: '', support: '', countdown: countdownHtml(next), owner: ownerLabel(fest),
-  }, `<div class="blocks">${concertBlockHtml(fest, { festival: true, bands: fest.bands_to_watch || [] })}</div>`);
+    title: esc(fest.name), subtitle: '', support: '', countdown: countdownHtml(next),
+  }, `<div class="blocks">${concertBlockHtml(fest, { festival: true, bands: fest.bands_to_watch || [], people: showsPeople(fest) ? concertPeople(fest) : [] })}</div>`);
 }
 
 /**
@@ -385,10 +400,22 @@ export function openDetail(id) {
   if (!ev) return;
   state.openDetailId = id;
   const bd = document.getElementById('detail-bd');
-  const panel = document.getElementById('detail-panel');
-  panel.innerHTML = buildDetailHTML(ev);
+  _detailHtml = '';
+  refreshDetail(ev);
   bd.classList.add('open');
   document.body.style.overflow = 'hidden';
+}
+
+/**
+ * Detailansicht neu zeichnen, aber nur bei geändertem Inhalt: sonst würden
+ * beim Abgleich im Hintergrund Karte und Fokus verloren gehen.
+ * @param {import('./state.js').Event} ev
+ */
+export function refreshDetail(ev) {
+  const html = buildDetailHTML(ev);
+  if (html === _detailHtml) return;
+  _detailHtml = html;
+  document.getElementById('detail-panel').innerHTML = html;
 }
 
 /** Close the detail panel and restore body scroll. */
@@ -407,26 +434,53 @@ export function closeDetailOnBg(e) {
   if (e.target === document.getElementById('detail-bd')) closeDetail();
 }
 
-/** Kopf-Buttons der Detailansicht, je nach Rechten am Event. */
+/** Kopf-Buttons der Detailansicht. */
 function detailActionsHtml(ev) {
   const id = jsArg(ev.id);
-  return `${canEdit(ev) ? `<button class="btn-icon" onclick="openEventModal(getEvent(${id}));closeDetail()" title="Event bearbeiten" aria-label="Event bearbeiten">${icon('pencil')}</button>` : ''}
-    ${isOwner(ev) ? `<button class="btn-icon delete" onclick="showConfirm('Event löschen?',()=>{deleteEvent(${id});closeDetail()})" title="Event löschen" aria-label="Event löschen">${icon('trash-2')}</button>` : ''}
+  return `<button class="btn-icon" onclick="openEventModal(getEvent(${id}));closeDetail()" title="Event bearbeiten" aria-label="Event bearbeiten">${icon('pencil')}</button>
+    <button class="btn-icon delete" onclick="confirmLeaveEvent(${id})" title="Aus meiner Liste entfernen" aria-label="Aus meiner Liste entfernen">${icon('trash-2')}</button>
     <button class="btn-close" onclick="closeDetail()" title="Schließen" aria-label="Schließen">${icon('x')}</button>`;
 }
 
-/** Zeile unter dem Kopf: live mit einem Konto teilen, Kopie per Link, Freigabe-Status. */
+/** Zeile unter dem Kopf: Teilen und Beteiligte; entfällt im Lokalmodus. */
 function detailShareHtml(ev) {
-  const id = jsArg(ev.id);
-  const summary = shareSummary(ev);
-  const live = !sharingEnabled() ? '' : isOwner(ev)
-    ? `<button class="btn-sm" onclick="openShareModal(${id})" title="Andere Konten sehen dieses Event und alle Änderungen daran">${icon('users')} Mit Konto teilen</button>`
-    : `<button class="btn-sm danger" onclick="leaveShare(${id})">${icon('log-out')} Freigabe verlassen</button>`;
+  if (!sharingEnabled()) return '';
+  const others = otherMembers(ev);
   return `<div class="detail-share-row">
-    ${live}
-    <button class="btn-sm" onclick="generateInvite(${id})" title="Wer den Link öffnet, bekommt eine eigene, unabhängige Kopie">${icon('link')} Kopie per Link</button>
-    ${summary ? `<span class="detail-share-info">${esc(summary)}</span>` : ''}
+    <button class="btn-sm" onclick="openShareModal(${jsArg(ev.id)})">${icon('users')} Teilen</button>
+    ${others.length ? `<span class="detail-share-info">Gemeinsam mit ${esc(nameList(others))}</span>` : ''}
   </div>`;
+}
+
+/**
+ * Wer bei einem Termin dabei ist, dazu eigene Anfragen und „Ticket für jemanden“.
+ * @param {any} ev
+ * @param {any} [concert] fehlt beim Festival
+ */
+function detailPeopleHtml(ev, concert = null) {
+  if (!sharingEnabled()) return '';
+  const people = concertPeople(ev, concert);
+  const alone = people.every(isMe); // der eigene Status steht schon in den Tags
+  const concertId = concert ? concert.id : '';
+  return `<div class="detail-people">
+    <div class="detail-people-row">
+      ${avatarStackHtml(people, { size: 32 })}
+      ${alone ? '' : `<span class="detail-people-text">${esc(peopleText(people))}</span>`}
+      <button class="btn-sm" onclick="openTicketModal(${jsArg(ev.id)},${jsArg(concertId)})">${icon('ticket')} Ticket für jemanden</button>
+    </div>
+    ${ownRequestsHtml(ev, concertId)}
+  </div>`;
+}
+
+/** Gemeinsame Informationen und persönliche Notizen, klar getrennt. */
+function detailNotesHtml(ev) {
+  const hint = text => (sharingEnabled() ? `<span class="note-scope">${text}</span>` : '');
+  return `${ev.comment ? `<div class="detail-comment"><div class="detail-comment-label">Weitere Informationen${hint('für alle sichtbar, die das Event haben')}</div><div class="detail-comment-text">${esc(ev.comment)}</div></div>` : ''}
+    <div class="detail-comment">
+      <div class="detail-comment-label">Persönliche Notizen${hint('nur für dich sichtbar')}</div>
+      ${ev.note ? `<div class="detail-comment-text">${esc(ev.note)}</div>` : ''}
+      <button class="btn-sm" onclick="openNoteModal(${jsArg(ev.id)})">${icon(ev.note ? 'pencil' : 'plus')} ${ev.note ? 'Notiz bearbeiten' : 'Notiz hinzufügen'}</button>
+    </div>`;
 }
 
 /**
@@ -434,7 +488,7 @@ function detailShareHtml(ev) {
  * tour branch diverge on `ev.event_type`. Past events render per-act rating
  * bars via `renderDetailRatings`. Inline `onclick` handlers call window
  * globals (exposed by globals.js): `openLightbox`, `openEventModal`,
- * `getEvent`, `generateInvite`, `deleteEvent`, `setFestivalTag`,
+ * `getEvent`, `confirmLeaveEvent`, `setFestivalTag`,
  * `setConcertTag`, `closeDetail`.
  * @param {import('./state.js').Event} ev
  * @returns {string}
@@ -446,8 +500,7 @@ export function buildDetailHTML(ev) {
         style="cursor:zoom-in" title="Poster vergrößern">`
     : `<div class="detail-poster-ph">${ev.event_type==='festival'?icon('disc'):icon('music')}</div>`;
 
-  const commentBlock = ev.comment
-    ? `<div class="detail-comment"><div class="detail-comment-label">Notiz</div>${esc(ev.comment)}</div>` : '';
+  const commentBlock = detailNotesHtml(ev);
 
   if (ev.event_type === 'festival') {
     const todayIsoF = localIso(new Date());
@@ -500,6 +553,7 @@ export function buildDetailHTML(ev) {
             ${safeUrl(ev.ticket_link) ? `<a href="${esc(safeUrl(ev.ticket_link))}" target="_blank" rel="noopener" class="ticket-link-btn">Ticketlink</a>` : ''}
             <div class="tags">${tagHtml}</div>
           </div>
+          ${detailPeopleHtml(ev)}
         </div>
       </div>
       ${evIsPastF && allBandsF.length ? `<div style="padding:12px 22px;border-top:1px solid var(--border)">${renderDetailRatings(ev.id, allBandsF)}</div>` : ''}
@@ -553,6 +607,7 @@ export function buildDetailHTML(ev) {
           </button>
         </div>
       </div>
+      ${detailPeopleHtml(ev, c)}
       ${detailRatingsHtml ? `<div class="detail-ratings-block">${detailRatingsHtml}</div>` : ''}
     </div>`;
   }).join('');

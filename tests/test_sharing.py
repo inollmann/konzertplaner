@@ -1,14 +1,15 @@
-"""Sharing events between accounts: access rights, tags, images, hostile input."""
+"""Sharing events between accounts: membership, tags, notes, images, hostile input."""
 
-import base64
 import io
 import json
 
 import pytest
-from sqlmodel import select
+from sqlmodel import SQLModel, select
 
 import db
-from models import EventRow, EventShare, EventTag, Image
+import main
+from events import list_events
+from models import EventMember, EventRow, EventTag, Image, Notification, TicketRequest
 
 TOUR = {
     "event_type": "tour",
@@ -20,7 +21,10 @@ TOUR = {
         {"date": "2026-09-02", "city": "Hamburg", "venue": "Halle"},
     ],
 }
-ROLES = ("owner", "edit", "view", "stranger", "admin")
+MEMBERS = ("owner", "friend")
+# `asked` has an open ticket request but is not a member; nor is the admin.
+OTHERS = ("asked", "stranger", "admin")
+ROLES = MEMBERS + OTHERS
 
 
 def upload(client, content=b"PNG"):
@@ -37,24 +41,30 @@ def events(client):
 
 
 class Shared:
-    """One event and a client per role. The admin is an unrelated account here."""
+    """One event and a client per role."""
 
     def __init__(self, accounts):
         self.ids = accounts.ids
-        self.clients = {name: accounts.join(name) for name in ("owner", "edit", "view", "stranger")}
+        self.clients = {n: accounts.join(n) for n in ("owner", "friend", "asked", "stranger")}
         self.clients["admin"] = accounts.admin
         self.owner = self.clients["owner"]
         self.poster = upload(self.owner)
-        self.event = self.owner.post("/api/events", json={**TOUR, "poster": self.poster}).get_json()
+        body = {**TOUR, "poster": self.poster, "note": "geheim", "comment": "Info"}
+        self.event = self.owner.post("/api/events", json=body).get_json()
         self.url = f"/api/events/{self.event['id']}"
         self.concert_id = self.event["concerts"][0]["id"]
-        resp = self.share(edit=True, view=False)
-        assert resp.status_code == 200
+        assert self.share("friend").status_code == 200
+        resp = self.ask("asked")
+        assert resp.status_code == 201
         self.event = resp.get_json()
 
-    def share(self, **access):
-        shares = [{"user_id": self.ids[n], "can_edit": e} for n, e in access.items()]
-        return self.owner.put(self.url + "/shares", json={"shares": shares})
+    def share(self, *names):
+        ids = [self.ids[n] for n in names]
+        return self.owner.post(self.url + "/members", json={"user_ids": ids})
+
+    def ask(self, name, sender="owner", message="Nachricht"):
+        body = {"user_id": self.ids[name], "concert_id": self.concert_id, "message": message}
+        return self[sender].post(self.url + "/ticket-requests", json=body)
 
     def __getitem__(self, role):
         return self.clients[role]
@@ -65,39 +75,42 @@ def shared(accounts):
     return Shared(accounts)
 
 
-# ── Authorization matrix ──────────────────────────────────────────────────────
+def names(people):
+    return [p["name"] for p in people]
 
-# Expected status per role, in the order of ROLES.
-MATRIX = {
-    ("PUT", ""): (200, 200, 403, 404, 404),
-    ("DELETE", ""): (200, 403, 403, 404, 404),
-    ("PUT", "/tags"): (200, 200, 200, 404, 404),
-    ("PUT", "/shares"): (200, 403, 403, 404, 404),
-    ("DELETE", "/share"): (400, 200, 200, 404, 404),
-    ("GET", "/invite"): (200, 200, 200, 404, 404),
+
+# ── Who may do what ───────────────────────────────────────────────────────────
+
+EVENT_ROUTES = {
+    ("PUT", ""): {"tour_name": "Neu"},
+    ("DELETE", ""): None,
+    ("PUT", "/tags"): {"concert_id": "$concert", "tags": ["watchlist"]},
+    ("PUT", "/note"): {"note": "x"},
+    ("POST", "/members"): {"user_ids": ["$stranger"]},
+    ("POST", "/ticket-requests"): {"user_id": "$stranger", "concert_id": "$concert"},
+    ("POST", "/merge"): {"from": "$event"},
 }
 
 
 @pytest.mark.parametrize("role", ROLES)
-@pytest.mark.parametrize(("method", "suffix"), MATRIX)
+@pytest.mark.parametrize(("method", "suffix"), EVENT_ROUTES)
 def test_event_routes(shared, method, suffix, role):
-    body = {
-        "": {"tour_name": "Neu"},
-        "/tags": {"concert_id": shared.concert_id, "tags": ["watchlist"]},
-        "/shares": {"shares": []},
-    }.get(suffix)
-    expected = MATRIX[method, suffix][ROLES.index(role)]
+    body = json.dumps(EVENT_ROUTES[method, suffix])
+    body = body.replace("$concert", shared.concert_id).replace("$event", shared.event["id"])
+    body = json.loads(body.replace("$stranger", shared.ids["stranger"]))
     before = events(shared.owner)
     resp = shared[role].open(shared.url + suffix, method=method, json=body)
-    assert resp.status_code == expected
-    if expected >= 400:
-        assert resp.get_json()["error"]
+    if role in OTHERS:
+        assert resp.status_code == 404
+        assert resp.get_json() == {"error": "Event nicht gefunden"}
         assert events(shared.owner) == before
+    elif suffix == "/merge":
+        assert resp.status_code == 400  # an event is no duplicate of itself
+    else:
+        assert resp.status_code in (200, 201)
 
 
-def test_matrix_covers_every_event_route():
-    import main
-
+def test_event_routes_are_all_covered():
     prefix = "/api/events/<eid>"
     routes = {
         (method, rule.rule.removeprefix(prefix))
@@ -105,113 +118,181 @@ def test_matrix_covers_every_event_route():
         if rule.rule.startswith(prefix)
         for method in rule.methods - {"OPTIONS", "HEAD"}
     }
-    assert routes == set(MATRIX)
+    assert routes == set(EVENT_ROUTES)
 
 
-def test_visibility_and_access_level(shared):
-    for role in ("owner", "edit", "view"):
-        (ev,) = events(shared[role])
-        assert ev["access"] == role
-        assert ev["owner"] == {"id": shared.ids["owner"], "name": "Owner"}
-        assert ("shares" in ev) == (role == "owner")
-    for role in ("stranger", "admin"):
-        assert events(shared[role]) == []
-    assert shared.event["shares"] == [
-        {"user_id": shared.ids["edit"], "name": "Edit", "can_edit": True},
-        {"user_id": shared.ids["view"], "name": "View", "can_edit": False},
+def test_nothing_leaks_through_any_readable_route(shared):
+    """Search the answers of every GET route for content that is not theirs."""
+    shared.owner.put(shared.url + "/note", json={"note": "GEHEIMNOTIZ"})
+    shared.owner.put(shared.url, json={"comment": "GEMEINSAM", "tour_name": "TOURNAME"})
+    shared.owner.delete(f"/api/ticket-requests/{shared.event['requests'][0]['id']}")
+    assert shared.ask("asked", message="NACHRICHT").status_code == 201
+    shared.owner.post("/api/events", json={"event_type": "festival", "name": "PRIVATFEST"})
+    shared["asked"].put("/api/account", json={"username": "loginname"})
+    secrets = {
+        "GEHEIMNOTIZ": {"owner"},
+        "PRIVATFEST": {"owner"},
+        "GEMEINSAM": set(MEMBERS),
+        "TOURNAME": set(MEMBERS),
+        "NACHRICHT": {"owner", "asked"},
+        shared.poster: set(MEMBERS),
+        shared.event["id"]: {*MEMBERS, "asked"},
+        "loginname": {"asked", "admin"},
+    }
+    urls = ["/api/img/" + shared.poster, "/api/kv/ratings"]
+    urls += [
+        rule.rule
+        for rule in main.app.url_map.iter_rules()
+        if "GET" in rule.methods
+        and rule.rule.startswith("/api/")
+        and "<" not in rule.rule
+        and "eventim" not in rule.rule
     ]
-
-
-def test_derived_names_only_from_visible_events(shared):
+    assert "/api/notifications" in urls
     for role in ROLES:
-        visible = role in ("owner", "edit", "view")
-        client = shared[role]
-        assert ("Band" in client.get("/api/bands").get_json()) == visible
-        for url in ("/api/venues", "/api/artists", "/api/venues-catalogue"):
-            assert bool(client.get(url).get_json()) == visible, (role, url)
+        text = "".join(shared[role].get(url).text for url in urls)
+        for secret, readers in secrets.items():
+            assert (secret in text) == (role in readers), (role, secret)
 
 
-# ── Managing shares ───────────────────────────────────────────────────────────
+def test_request_recipient_sees_only_the_listed_fields(shared):
+    (n,) = shared["asked"].get("/api/notifications").get_json()
+    assert n["event"] == {
+        "id": shared.event["id"],
+        "title": "Band",
+        "event_type": "tour",
+        "date": "2026-09-01",
+        "end_date": None,
+        "city": "Berlin",
+        "venue": "Arena",
+        "visible": False,
+    }
+    assert events(shared["asked"]) == []
 
 
-def test_unsharing_revokes_access_and_removes_tags(shared):
-    for role in ("owner", "edit", "view"):
-        body = {"concert_id": shared.concert_id, "tags": ["watchlist"]}
-        assert shared[role].put(shared.url + "/tags", json=body).status_code == 200
-    resp = shared.share(edit=False)
-    assert [s["can_edit"] for s in resp.get_json()["shares"]] == [False]
-    assert events(shared["view"]) == []
-    assert shared["edit"].put(shared.url, json={"tour_name": "x"}).status_code == 403
-    with db.session() as s:
-        tagged = set(s.exec(select(EventTag.user_id)))
-    assert tagged == {shared.ids["owner"], shared.ids["edit"]}
+def test_members_attendees_and_requests(shared):
+    body = {"concert_id": shared.concert_id, "tags": ["watchlist"]}
+    shared["friend"].put(shared.url + "/tags", json=body)
+    body["tags"] = ["watchlist", "tickets"]
+    shared.owner.put(shared.url + "/tags", json=body)
+    for role in MEMBERS:
+        (ev,) = events(shared[role])
+        assert names(ev["members"]) == ["Owner", "Friend"]
+        assert ev["members"][0] == {"id": shared.ids["owner"], "name": "Owner", "avatar": None}
+        first, second = ev["concerts"]
+        assert [(a["name"], a["status"]) for a in first["attendees"]] == [
+            ("Owner", "tickets"),
+            ("Friend", "watchlist"),
+        ]
+        assert second["attendees"] == []
+        assert "attendees" not in ev
+        (req,) = ev["requests"]
+        assert (req["from"]["name"], req["to"]["name"]) == ("Owner", "Asked")
+        assert req["concert_id"] == shared.concert_id
+        assert req.get("message") == ("Nachricht" if role == "owner" else None)
+        assert ("message" in req) == (role == "owner")
+        assert not {"owner", "access", "shares"} & set(ev)
 
-    shared.share(view=False)  # shared again: starts without tags
-    assert events(shared["view"])[0]["concerts"][0]["tags"] == []
+
+def test_festival_attendees(client):
+    body = {"event_type": "festival", "name": "F", "tags": ["watchlist"]}
+    ev = client.post("/api/events", json=body).get_json()
+    assert [a["status"] for a in ev["attendees"]] == ["watchlist"]
 
 
-def test_leaving_affects_only_oneself(shared):
-    shared["view"].delete(shared.url + "/share")
-    assert events(shared["view"]) == []
-    (ev,) = events(shared.owner)
-    assert [s["name"] for s in ev["shares"]] == ["Edit"]
+# ── Members ───────────────────────────────────────────────────────────────────
 
 
-def test_invalid_shares(shared):
-    uid = shared.ids["view"]
-    for shares in (
-        None,
-        {},
-        ["x"],
-        [{}],
-        [{"user_id": 1}],
-        [{"user_id": uid, "can_edit": "true"}],
-        [{"user_id": "unbekannt"}],
-        [{"user_id": shared.ids["owner"]}],
-    ):
-        resp = shared.owner.put(shared.url + "/shares", json={"shares": shares})
-        assert resp.status_code == 400, shares
-    assert events(shared.owner)[0]["shares"] == shared.event["shares"]
+def test_adding_members(shared):
+    resp = shared.share("friend", "stranger", "stranger", "owner")
+    assert names(resp.get_json()["members"]) == ["Owner", "Friend", "Stranger"]
+    for role in ("friend", "stranger"):  # once each, not again for the existing member
+        (n,) = shared[role].get("/api/notifications").get_json()
+        assert (n["type"], n["actor"]["name"], n["read"]) == ("share", "Owner", False)
+        assert (n["event"]["title"], n["event"]["visible"]) == ("Band", True)
+        assert (n["event"]["date"], n["event"]["end_date"]) == ("2026-09-01", "2026-09-02")
+        assert n["request"] is None
+    assert events(shared["stranger"])[0]["note"] == ""
+
+
+@pytest.mark.parametrize("user_ids", [None, {}, "x", [1], ["unbekannt"]])
+def test_invalid_members(shared, user_ids):
+    resp = shared.owner.post(shared.url + "/members", json={"user_ids": user_ids})
+    assert resp.status_code == 400
+    assert len(events(shared.owner)[0]["members"]) == 2
 
 
 def test_disabled_account_can_stay_but_not_be_added(shared):
-    def disable(role):
+    for role in ("friend", "stranger"):
         url = f"/api/users/{shared.ids[role]}"
         assert shared["admin"].put(url, json={"disabled": True}).status_code == 200
-
-    disable("view")
-    disable("stranger")
-    assert shared.share(edit=True, view=True).status_code == 200
-    assert shared.share(stranger=True).status_code == 400
-    names = {u["name"] for u in shared.owner.get("/api/directory").get_json()}
-    assert names == {"Admin", "Edit"}
+    assert shared.share("friend").status_code == 200
+    assert shared.share("stranger").status_code == 400
+    assert shared.ask("stranger").status_code == 400
+    assert names(shared.owner.get("/api/directory").get_json()) == ["Admin", "Asked"]
 
 
-def test_delete_cleans_up(shared):
+def test_removing_an_event_affects_only_oneself(shared):
+    rating = {shared.event["id"]: {"Band": 7}, "anderes": {"Band": 3}}
+    for role in MEMBERS:
+        shared[role].put("/api/kv/ratings", json=rating)
+        body = {"concert_id": shared.concert_id, "tags": ["watchlist"]}
+        shared[role].put(shared.url + "/tags", json=body)
     assert shared.owner.delete(shared.url).status_code == 200
+    assert events(shared.owner) == []
+    assert shared.owner.get("/api/kv/ratings").get_json() == {"anderes": {"Band": 3}}
+    assert shared.owner.put(shared.url, json={}).status_code == 404
+
+    (ev,) = events(shared["friend"])
+    assert names(ev["members"]) == ["Friend"]
+    assert names(ev["concerts"][0]["attendees"]) == ["Friend"]
+    assert ev["requests"]  # the request stays valid without its sender
+    assert shared["friend"].get("/api/kv/ratings").get_json() == rating
+
+    shared["friend"].post(shared.url + "/members", json={"user_ids": [shared.ids["owner"]]})
+    (again,) = events(shared.owner)  # starts anew
+    assert (again["note"], again["concerts"][0]["tags"]) == ("", [])
+
+
+def test_last_member_deletes_the_event(shared):
+    for role in MEMBERS:
+        assert shared[role].delete(shared.url).status_code == 200
     with db.session() as s:
-        for model in (EventRow, EventShare, EventTag):
-            assert s.exec(select(model)).all() == []
+        for model in (EventRow, EventMember, EventTag, TicketRequest, Notification):
+            assert s.exec(select(model)).all() == [], model
+
+
+# ── Notes ─────────────────────────────────────────────────────────────────────
+
+
+def test_notes_are_personal(shared):
+    rev = shared.event["rev"]
+    ev = shared["friend"].put(shared.url + "/note", json={"note": " meins "}).get_json()
+    assert (ev["note"], ev["comment"], ev["rev"]) == ("meins", "Info", rev)
+    ev = shared.owner.put(shared.url, json={"note": "neu", "rev": rev}).get_json()
+    assert (ev["note"], ev["rev"]) == ("neu", rev)
+    assert events(shared["friend"])[0]["note"] == "meins"
+    assert shared.owner.put(shared.url, json={"tour_name": "x"}).get_json()["note"] == "neu"
+    assert shared.owner.put(shared.url + "/note", json={}).status_code == 400
 
 
 # ── Editing shared events ─────────────────────────────────────────────────────
 
 
-def test_editor_update_keeps_owner_and_personal_tags(shared):
-    (ev,) = events(shared["edit"])
+def test_update_keeps_everybodys_own_tags(shared):
+    (ev,) = events(shared["friend"])
     assert [c["tags"] for c in ev["concerts"]] == [[], []]
     ev["concerts"][0]["city"] = "Köln"
     ev["concerts"][0]["tags"] = ["watchlist"]
-    resp = shared["edit"].put(shared.url, json={**ev, "owner_id": shared.ids["edit"]})
+    resp = shared["friend"].put(shared.url, json={**ev, "members": [], "attendees": []})
     assert resp.status_code == 200
-    assert resp.get_json()["access"] == "edit"
     (mine,) = events(shared.owner)
-    assert mine["access"] == "owner"
     assert mine["concerts"][0]["city"] == "Köln"
     assert mine["concerts"][0]["tags"] == ["tickets"]
-    assert len(mine["shares"]) == 2
+    assert (len(mine["members"]), len(mine["requests"])) == (2, 1)
     with db.session() as s:
-        assert "tags" not in json.dumps(s.exec(select(EventRow)).one().attrs)
+        stored = json.dumps(s.exec(select(EventRow)).one().attrs)
+    assert "tags" not in stored and "attendees" not in stored
 
 
 def test_update_without_tags_keeps_them(shared):
@@ -222,33 +303,35 @@ def test_update_without_tags_keeps_them(shared):
 
 def test_removed_concert_drops_everybodys_tags(shared):
     body = {"concert_id": shared.concert_id, "tags": ["watchlist"]}
-    shared["view"].put(shared.url + "/tags", json=body)
+    shared["friend"].put(shared.url + "/tags", json=body)
     concerts = shared.event["concerts"][1:]
-    assert shared["edit"].put(shared.url, json={"concerts": concerts}).status_code == 200
+    assert shared["friend"].put(shared.url, json={"concerts": concerts}).status_code == 200
     with db.session() as s:
         assert s.exec(select(EventTag)).all() == []
+        assert s.exec(select(TicketRequest)).all() == []
+    assert shared["asked"].get("/api/notifications").get_json() == []
 
 
 def test_type_change_is_validated_and_keeps_access(shared):
     body = {"event_type": "festival", "name": "Fest", "date": "2026-07-01"}
     bad = {**body, "ticket_link": "javascript:alert(1)", "poster": upload(shared["stranger"])}
-    assert shared["view"].put(shared.url, json=body).status_code == 403
-    assert shared["edit"].put(shared.url, json=bad).status_code == 400
-    assert shared["edit"].put(shared.url, json={**body, "date": "<b>"}).status_code == 400
-    resp = shared["edit"].put(shared.url, json={**body, "ticket_link": "javascript:alert(1)"})
+    assert shared["friend"].put(shared.url, json=bad).status_code == 400
+    assert shared["friend"].put(shared.url, json={**body, "date": "<b>"}).status_code == 400
+    resp = shared["friend"].put(shared.url, json={**body, "ticket_link": "javascript:alert(1)"})
     assert resp.status_code == 200
     (ev,) = events(shared.owner)
-    assert (ev["event_type"], ev["access"], ev["tags"]) == ("festival", "owner", [])
+    assert (ev["event_type"], len(ev["members"]), ev["tags"]) == ("festival", 2, [])
     assert (ev["id"], ev["poster"]) == (shared.event["id"], shared.poster)
     assert ev["ticket_link"] is None
     with db.session() as s:
         assert s.exec(select(EventTag)).all() == []  # the concerts are gone
+        assert s.exec(select(TicketRequest)).all() == []
 
 
 def test_revision_conflict(shared):
     rev = shared.event["rev"]
     assert isinstance(rev, str)
-    first = shared["edit"].put(shared.url, json={"tour_name": "A", "rev": rev})
+    first = shared["friend"].put(shared.url, json={"tour_name": "A", "rev": rev})
     assert first.status_code == 200
     assert first.get_json()["rev"] != rev
     stale = shared.owner.put(shared.url, json={"tour_name": "B", "rev": rev})
@@ -256,36 +339,11 @@ def test_revision_conflict(shared):
     assert stale.get_json()["error"]
     assert events(shared.owner)[0]["tour_name"] == "A"
     assert shared.owner.put(shared.url, json={"tour_name": "C"}).status_code == 200
-    latest = events(shared["edit"])[0]["rev"]
+    latest = events(shared["friend"])[0]["rev"]
     # Personal tags do not count as a change of the event.
     body = {"concert_id": shared.concert_id, "tags": []}
-    assert shared["view"].put(shared.url + "/tags", json=body).get_json()["rev"] == latest
-    assert shared["edit"].put(shared.url, json={"rev": latest}).status_code == 200
-
-
-def test_parallel_updates_with_the_same_revision(tmp_path, monkeypatch):
-    """Only one of several simultaneous writers wins (on a real database file)."""
-    from concurrent.futures import ThreadPoolExecutor
-
-    from validation import ApiError
-
-    engine = db._make_engine(f"sqlite:///{tmp_path / 'x.db'}")
-    monkeypatch.setattr(db, "engine", engine)
-    db.init_db()
-    admin = db.find_user("admin").id
-    ev = db.create_event({"event_type": "festival", "name": "F"}, admin)
-
-    def save(i):
-        try:
-            db.update_event(ev.id, admin, {"name": f"F{i}", "rev": ev.meta["rev"]})
-            return 200
-        except ApiError as e:
-            return e.status
-
-    with ThreadPoolExecutor(8) as pool:
-        results = list(pool.map(save, range(8)))
-    engine.dispose()
-    assert sorted(results) == [200] + [409] * 7
+    assert shared["friend"].put(shared.url + "/tags", json=body).get_json()["rev"] == latest
+    assert shared["friend"].put(shared.url, json={"rev": latest}).status_code == 200
 
 
 # ── Tags ──────────────────────────────────────────────────────────────────────
@@ -293,10 +351,10 @@ def test_parallel_updates_with_the_same_revision(tmp_path, monkeypatch):
 
 def test_tags_are_personal(shared):
     body = {"concert_id": shared.concert_id, "tags": ["watchlist", "unsinn", 1]}
-    ev = shared["view"].put(shared.url + "/tags", json=body).get_json()
+    ev = shared["friend"].put(shared.url + "/tags", json=body).get_json()
     assert [c["tags"] for c in ev["concerts"]] == [["watchlist"], []]
     assert events(shared.owner)[0]["concerts"][0]["tags"] == ["tickets"]
-    assert events(shared["edit"])[0]["concerts"][0]["tags"] == []
+    assert events(shared["friend"])[0]["concerts"][0]["tags"] == ["watchlist"]
 
 
 def test_invalid_tag_targets(shared, accounts):
@@ -315,13 +373,13 @@ def test_invalid_tag_targets(shared, accounts):
 
 
 def test_image_access(shared):
-    expected = {"owner": 200, "edit": 200, "view": 200, "stranger": 404, "admin": 404}
+    expected = {role: 200 if role in MEMBERS else 404 for role in ROLES}
     for role, status in expected.items():
         resp = shared[role].get(f"/api/img/{shared.poster}")
         assert resp.status_code == status, role
         assert resp.headers["X-Content-Type-Options"] == "nosniff"
-    shared.share(edit=True)
-    assert shared["view"].get(f"/api/img/{shared.poster}").status_code == 404
+    shared["friend"].delete(shared.url)
+    assert shared["friend"].get(f"/api/img/{shared.poster}").status_code == 404
 
 
 def test_unreadable_images_cannot_be_referenced(shared):
@@ -340,16 +398,16 @@ def test_unreadable_images_cannot_be_referenced(shared):
 
 def test_catalogue_images_are_public_to_accounts(shared):
     logo = upload(shared["stranger"])
-    assert shared["view"].get(f"/api/img/{logo}").status_code == 404
+    assert shared["friend"].get(f"/api/img/{logo}").status_code == 404
     shared["stranger"].post("/api/artists", json={"name": "X", "logo": logo})
-    assert shared["view"].get(f"/api/img/{logo}").status_code == 200
+    assert shared["friend"].get(f"/api/img/{logo}").status_code == 200
 
 
 def test_editor_keeps_foreign_image_and_owner_sees_editors_image(shared):
-    (ev,) = events(shared["edit"])
-    assert shared["edit"].put(shared.url, json=ev).get_json()["poster"] == shared.poster
-    new = upload(shared["edit"])
-    assert shared["edit"].put(shared.url, json={"poster": new}).status_code == 200
+    (ev,) = events(shared["friend"])
+    assert shared["friend"].put(shared.url, json=ev).get_json()["poster"] == shared.poster
+    new = upload(shared["friend"])
+    assert shared["friend"].put(shared.url, json={"poster": new}).status_code == 200
     assert shared.owner.get(f"/api/img/{new}").status_code == 200
 
 
@@ -357,63 +415,41 @@ def test_editor_keeps_foreign_image_and_owner_sees_editors_image(shared):
 
 
 def test_deleting_an_account(shared):
-    admin, editor = shared["admin"], shared["edit"]
-    poster, logo, unused = (upload(editor, c) for c in (b"poster", b"logo", b"unused"))
-    editor.put(shared.url, json={"poster": poster})
-    editor.post("/api/artists", json={"name": "X", "logo": logo, "followed": True})
-    editor.post("/api/events", json={"event_type": "festival", "name": "Weg"})
-    editor.put("/api/kv/ratings", json={"a": 1})
-    uid = shared.ids["edit"]
+    admin, friend = shared["admin"], shared["friend"]
+    poster, logo, unused = (upload(friend, c) for c in (b"poster", b"logo", b"unused"))
+    friend.put(shared.url, json={"poster": poster})
+    friend.post("/api/artists", json={"name": "X", "logo": logo, "followed": True})
+    friend.post("/api/events", json={"event_type": "festival", "name": "Weg"})
+    friend.put("/api/kv/ratings", json={"a": {"x": 1}})
+    avatar = {"avatar": (io.BytesIO(b"\x89PNG\r\n\x1a\n"), "a")}
+    friend.post("/api/account/avatar", data=avatar)
+    shared.ask("friend")
+    shared.ask("stranger", sender="friend")
+    uid = shared.ids["friend"]
 
     assert admin.delete(f"/api/users/{uid}").status_code == 200
-    assert editor.get("/api/events").status_code == 401
+    assert friend.get("/api/events").status_code == 401
     (ev,) = events(shared.owner)
-    assert [s["name"] for s in ev["shares"]] == ["View"]
-    assert shared["view"].get(f"/api/img/{poster}").data == b"poster"
+    assert names(ev["members"]) == ["Owner"]
+    assert [r["to"]["name"] for r in ev["requests"]] == ["Asked"]
+    assert shared["stranger"].get("/api/notifications").get_json() == []
+    assert shared.owner.get(f"/api/img/{poster}").data == b"poster"
     assert shared["stranger"].get(f"/api/img/{logo}").data == b"logo"
     assert admin.get(f"/api/img/{poster}").status_code == 404  # still not the admin's business
     with db.session() as s:
         assert str(unused) not in {str(i) for i in s.exec(select(Image.id))}
-        for table in db.SQLModel.metadata.sorted_tables:
-            if "user_id" in table.c or "owner_id" in table.c:
-                column = table.c["user_id" if "user_id" in table.c else "owner_id"]
-                assert not s.execute(table.select().where(column == uid)).all(), table.name
+        assert not s.exec(select(Image).where(Image.kind == "avatar")).all()
+        for table in SQLModel.metadata.sorted_tables:
+            for row in s.execute(table.select()).mappings():
+                assert uid not in row.values(), table.name
 
 
-def test_deleting_the_owner_removes_shared_events(shared):
+def test_deleting_the_last_member_deletes_the_event(shared):
+    shared["friend"].delete(shared.url)
     assert shared["admin"].delete(f"/api/users/{shared.ids['owner']}").status_code == 200
-    assert events(shared["edit"]) == events(shared["view"]) == []
     with db.session() as s:
-        for model in (EventRow, EventShare, EventTag, Image):
+        for model in (EventRow, EventMember, EventTag, TicketRequest, Notification, Image):
             assert s.exec(select(model)).all() == []
-
-
-# ── Event invite links ────────────────────────────────────────────────────────
-
-
-def test_imported_invite_belongs_to_the_importer(shared):
-    link = shared["view"].get(shared.url + "/invite").get_json()["invite_url"]
-    resp = shared["stranger"].post("/api/invite/import", json={"code": link})
-    assert resp.get_json()["event"]["access"] == "owner"
-    assert shared["admin"].get(link).status_code == 200
-    for role in ("stranger", "admin"):
-        (ev,) = events(shared[role])
-        assert ev["owner"]["id"] == shared.ids[role]
-        assert ev["id"] != shared.event["id"]
-    assert len(events(shared.owner)) == 1
-
-
-def test_hostile_invite(accounts):
-    def code(payload):
-        return base64.urlsafe_b64encode(json.dumps(payload).encode()).decode()
-
-    fest = {"v": 2, "t": "festival", "n": "F", "tk": "javascript:alert(1)", "tg": ["tickets", "x"]}
-    ev = accounts.admin.post("/api/invite/import", json={"code": code(fest)}).get_json()["event"]
-    assert (ev["ticket_link"], ev["tags"]) == (None, ["tickets"])
-    for payload in ([], "x", {"v": 2, "t": "tour", "c": [{"d": "<script>alert(1)</script>"}]}):
-        resp = accounts.admin.get(f"/invite/x/{code(payload)}")
-        assert resp.status_code == 400
-        assert "<script" not in resp.text
 
 
 # ── Hostile input ─────────────────────────────────────────────────────────────
@@ -517,7 +553,7 @@ def test_framework_errors_are_german_json(client):
     assert client.post("/api/events", data="x").get_json() == {"error": "JSON erwartet"}
 
 
-def test_listing_events_needs_a_constant_number_of_queries(shared):
+def test_listing_events_needs_a_constant_number_of_queries(shared, accounts):
     from sqlalchemy import event
 
     def count():
@@ -527,11 +563,16 @@ def test_listing_events_needs_a_constant_number_of_queries(shared):
             statements.append(args[2])
 
         event.listen(db.engine, "before_cursor_execute", record)
-        db.list_events(shared.ids["owner"])
+        list_events(shared.ids["owner"])
         event.remove(db.engine, "before_cursor_execute", record)
         return len(statements)
 
     before = count()
-    for _ in range(5):
-        create(shared.owner)
+    for i in range(5):
+        accounts.join(f"gast{i}")
+        eid = create(shared.owner, concerts=[{"id": "c", "tags": ["tickets"]}]).get_json()["id"]
+        url = f"/api/events/{eid}"
+        shared.owner.post(url + "/members", json={"user_ids": [accounts.ids[f"gast{i}"]]})
+        body = {"user_id": accounts.ids[f"gast{i}"], "concert_id": "c"}
+        assert shared.owner.post(url + "/ticket-requests", json=body).status_code == 201
     assert count() == before

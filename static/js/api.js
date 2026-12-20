@@ -9,12 +9,11 @@
 
 import { state, getEvent } from './state.js';
 import { fetchAuthStatus } from './auth.js';
-import { canEdit } from './access.js';
 import { showAlert } from './ui.js';
 
 const STATUS_TEXT = {
   403: 'Dafür fehlt dir die Berechtigung.',
-  404: 'Der Eintrag wurde gelöscht oder ist nicht mehr für dich freigegeben.',
+  404: 'Der Eintrag wurde gelöscht oder ist nicht mehr in deiner Liste.',
   409: 'Das Event wurde inzwischen geändert.',
   413: 'Die Datei ist zu groß.',
 };
@@ -28,8 +27,8 @@ export class ApiError extends Error {
 }
 
 /**
- * JSON-Anfrage an das Backend; wirft bei jedem Fehler einen `ApiError` mit
- * deutscher Meldung.
+ * Anfrage an das Backend (JSON oder FormData); wirft bei jedem Fehler einen
+ * `ApiError` mit deutscher Meldung.
  * @param {string} url
  * @param {string} [method]
  * @param {any} [body]
@@ -38,7 +37,8 @@ export class ApiError extends Error {
 export async function apiCall(url, method = 'GET', body = undefined) {
   /** @type {RequestInit} */
   const init = { method };
-  if (body !== undefined) {
+  if (body instanceof FormData) init.body = body;
+  else if (body !== undefined) {
     init.headers = { 'Content-Type': 'application/json' };
     init.body = JSON.stringify(body);
   }
@@ -49,13 +49,33 @@ export async function apiCall(url, method = 'GET', body = undefined) {
   return data;
 }
 
-/** Nur die Event-Liste neu laden. */
+// Antworten können sich überholen: eine ältere Liste darf weder eine neuere
+// noch eine zwischenzeitliche eigene Änderung (Tag gesetzt) überschreiben.
+let _eventsRequested = 0;
+let _eventsApplied = 0;
+let _localEdits = 0;
+
+/**
+ * Nur die Event-Liste neu laden.
+ * @returns {Promise<boolean>} ob sich dadurch etwas geändert hat
+ */
 export async function reloadEvents() {
-  state.allEvents = await apiCall('/api/events');
+  const seq = ++_eventsRequested;
+  let data, edits;
+  do {
+    edits = _localEdits;
+    data = await apiCall('/api/events');
+  } while (edits !== _localEdits);
+  if (seq < _eventsApplied) return false;
+  _eventsApplied = seq;
+  const changed = JSON.stringify(data) !== JSON.stringify(state.allEvents);
+  if (changed) state.allEvents = data;
+  return changed;
 }
 
 /** Ein vom Server geliefertes Event in der Liste ersetzen. @param {any} ev */
 export function replaceEvent(ev) {
+  _localEdits++;
   state.allEvents = state.allEvents.map(e => e.id === ev.id ? ev : e);
 }
 
@@ -81,10 +101,7 @@ export async function handleEventError(err, hint = '') {
  * localStorage value is uploaded so existing users don't lose their data.
  */
 export async function fetchAll() {
-  [state.allEvents, state.knownBands, state.knownVenues, state.artists, state.venuesCat] = await Promise.all([
-    apiCall('/api/events'), apiCall('/api/bands'), apiCall('/api/venues'),
-    apiCall('/api/artists'), apiCall('/api/venues-catalogue'),
-  ]);
+  await Promise.all([reloadEvents(), reloadCatalogue()]);
 
   await Promise.all([
     syncKv('ratings', 'kp-ratings', 'ratings'),
@@ -109,6 +126,7 @@ async function syncKv(kvKey, lsKey, stateKey) {
   if (!state.user) return; // erst nach adoptAccount(), sonst fremde Werte
   try {
     const r = await fetch(`/api/kv/${kvKey}`);
+    if (kvBusy(kvKey)) return; // die eigene, neuere Änderung ist noch unterwegs
     if (r.status === 404) {
       const lsVal = JSON.parse(localStorage.getItem(lsKey) || 'null');
       if (lsVal !== null) {
@@ -119,6 +137,7 @@ async function syncKv(kvKey, lsKey, stateKey) {
     }
     if (!r.ok) return;
     const serverVal = await r.json();
+    if (kvBusy(kvKey)) return;
     if (stateKey) state[stateKey] = serverVal;
     localStorage.setItem(lsKey, JSON.stringify(serverVal));
   } catch (e) {
@@ -128,8 +147,12 @@ async function syncKv(kvKey, lsKey, stateKey) {
 
 // ── KV sync: debounced per-key PUT ─────────────────────────────────────────────
 
-/** @type {Record<string, {timer: any, blob: any}>} */
+/** @type {Record<string, {timer: any, blob: any, uid: string}>} */
 const _kvPending = {};
+/** @type {Map<string, Promise<boolean>>} laufende PUTs je Schlüssel */
+const _kvSending = new Map();
+
+const kvBusy = key => key in _kvPending || _kvSending.has(key);
 
 /**
  * Persist `blob` under server key `kvKey`, debounced 400ms per key so a
@@ -143,22 +166,78 @@ export function saveKv(kvKey, blob) {
   const uid = state.user?.id;
   if (!uid) return;
   clearTimeout(_kvPending[kvKey]?.timer);
-  const timer = setTimeout(async () => {
-    delete _kvPending[kvKey];
+  _kvPending[kvKey] = { timer: setTimeout(() => sendKv(kvKey), 400), blob, uid };
+}
+
+/**
+ * Ausstehenden Wert eines Schlüssels jetzt senden, nach einem laufenden PUT.
+ * @param {string} kvKey
+ * @returns {Promise<boolean>} ob der Server den Wert hat
+ */
+async function sendKv(kvKey) {
+  const entry = _kvPending[kvKey];
+  if (!entry) return _kvSending.get(kvKey) ?? true;
+  clearTimeout(entry.timer);
+  delete _kvPending[kvKey];
+  const before = _kvSending.get(kvKey);
+  const run = (async () => {
+    await before;
     try {
       // Das Cookie gilt für alle Tabs: anderswo kann sich inzwischen ein
       // anderes Konto angemeldet haben, dem diese Daten nicht gehören.
       const { user } = await fetchAuthStatus();
-      if (state.user?.id !== uid) return;
-      if (user?.id !== uid) { location.reload(); return; }
-      await fetch(`/api/kv/${kvKey}`, {
+      if (state.user?.id !== entry.uid) return false;
+      if (user?.id !== entry.uid) { location.reload(); return false; }
+      const r = await fetch(`/api/kv/${kvKey}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(blob),
+        body: JSON.stringify(entry.blob),
       });
-    } catch (e) { /* offline — keep going, sync next boot */ }
-  }, 400);
-  _kvPending[kvKey] = { timer, blob };
+      return r.ok;
+    } catch { return false; /* offline — keep going, sync next boot */ }
+  })();
+  _kvSending.set(kvKey, run);
+  const ok = await run;
+  if (_kvSending.get(kvKey) === run) _kvSending.delete(kvKey);
+  return ok;
+}
+
+/**
+ * Aktion ausführen, bei der der Server die eigenen Bewertungen umschreibt
+ * (Zusammenlegen, Umbenennen, Event verlassen). Vorher gehen ausstehende
+ * Bewertungen raus, danach gilt der Serverstand; sonst würde der alte Stand
+ * des Browsers die Umstellung beim nächsten Speichern überschreiben.
+ * @template T
+ * @param {() => Promise<T>} action
+ * @returns {Promise<T>}
+ */
+export async function withServerRatings(action) {
+  if (!await sendKv('ratings')) {
+    throw new ApiError('Deine Bewertungen konnten nicht gespeichert werden. Bitte versuche es erneut.', 0);
+  }
+  const result = await action();
+  clearTimeout(_kvPending.ratings?.timer);
+  delete _kvPending.ratings;
+  try {
+    await reloadRatings();
+  } catch {
+    location.reload(); // nie mit dem alten Stand weiterarbeiten
+  }
+  return result;
+}
+
+/** Bewertungen vom Server übernehmen. */
+async function reloadRatings() {
+  const r = await fetch('/api/kv/ratings');
+  if (!r.ok && r.status !== 404) throw new ApiError('', r.status);
+  state.ratings = r.ok ? await r.json() : {};
+  localStorage.setItem('kp-ratings', JSON.stringify(state.ratings));
+  window.dispatchEvent(new CustomEvent('ratingchange', { detail: {} }));
+}
+
+/** Bewertungen von anderen Geräten nachholen, sofern hier nichts aussteht. */
+export async function syncRatings() {
+  await syncKv('ratings', 'kp-ratings', 'ratings');
 }
 
 /**
@@ -176,17 +255,28 @@ export function cancelPendingKv() {
 }
 
 /**
- * Delete an event by id on the server, then refresh all state.
- * Confirm/discard prompting is the caller's responsibility.
+ * Event aus der eigenen Liste entfernen; ohne weitere Beteiligte löscht es der
+ * Server. Die Rückfrage stellt der Aufrufer.
  * @param {string} id
- * @returns {Promise<void>} resolves once state has been reloaded
  */
 export async function deleteEvent(id) {
   try {
-    await apiCall('/api/events/' + encodeURIComponent(id), 'DELETE');
+    await withServerRatings(() => apiCall('/api/events/' + encodeURIComponent(id), 'DELETE'));
     await fetchAll();
     window.dispatchEvent(new CustomEvent('datachange'));
   } catch (err) { await handleEventError(err); }
+}
+
+/**
+ * Event ohne vom Server berechnete, kontobezogene Angaben.
+ * @param {any} ev
+ * @returns {any}
+ */
+export function eventPayload(ev) {
+  const strip = ({ members, attendees, requests, ...rest }) => rest;
+  const out = strip(ev);
+  if (Array.isArray(out.concerts)) out.concerts = out.concerts.map(strip);
+  return out;
 }
 
 /**
@@ -197,8 +287,7 @@ export async function deleteEvent(id) {
  * @throws {ApiError}
  */
 export async function patchEvent(ev) {
-  const { owner, access, shares, ...payload } = ev;
-  await apiCall(`/api/events/${encodeURIComponent(ev.id)}`, 'PUT', payload);
+  await apiCall(`/api/events/${encodeURIComponent(ev.id)}`, 'PUT', eventPayload(ev));
   await reloadEvents();
   return getEvent(ev.id);
 }
@@ -216,7 +305,7 @@ export async function reloadCatalogue() {
 
 /**
  * Eigene Tags eines Events/Konzerts sofort anzeigen und speichern; bei einem
- * Fehler zurücknehmen. Tags gehören zum Konto, daher auch ohne Schreibrecht.
+ * Fehler zurücknehmen. Tags gehören zum Konto, nicht zum Event.
  * @param {string} eventId
  * @param {string|null} concertId null = Festival
  * @param {any} target Event oder Konzert mit `tags`
@@ -226,6 +315,7 @@ export async function reloadCatalogue() {
 async function saveTags(eventId, concertId, target, tag, add) {
   const before = target.tags || [];
   target.tags = before.filter(t => t !== tag).concat(add ? [tag] : []);
+  _localEdits++;
   try {
     replaceEvent(await apiCall(`/api/events/${encodeURIComponent(eventId)}/tags`, 'PUT',
       { concert_id: concertId, tags: target.tags }));
@@ -273,7 +363,7 @@ export async function promptAddSupport(eventId, concertId) {
   const name = prompt('Support-Act Name:');
   if (!name || !name.trim()) return;
   const ev = structuredClone(getEvent(eventId));
-  if (!ev || ev.event_type !== 'tour' || !canEdit(ev)) return;
+  if (!ev || ev.event_type !== 'tour') return;
   const conc = (ev.concerts || []).find(c => c.id === concertId);
   if (!conc) return;
   if (!conc.support_present) conc.support_present = [];
@@ -295,7 +385,7 @@ export async function promptAddFestivalBand(eventId) {
   const name = prompt('Band Name:');
   if (!name || !name.trim()) return;
   const ev = structuredClone(getEvent(eventId));
-  if (!ev || ev.event_type !== 'festival' || !canEdit(ev)) return;
+  if (!ev || ev.event_type !== 'festival') return;
   if (!ev.bands_to_watch) ev.bands_to_watch = [];
   if (!ev.bands_to_watch.includes(name.trim())) {
     ev.bands_to_watch.push(name.trim());

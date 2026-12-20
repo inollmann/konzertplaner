@@ -43,6 +43,10 @@ def clean_text(value, limit: int = 300) -> str:
     return _BAD_CHARS_RE.sub("", value)[:limit].strip()
 
 
+def clean_note(value) -> str:
+    return clean_text(value, 10_000)
+
+
 def clean_names(value) -> list[str]:
     """Normalise a list of names. A single string counts as a one-item list."""
     if isinstance(value, str):
@@ -96,6 +100,17 @@ def clean_image_id(value) -> str | None:
         return None
 
 
+def image_mime(data: bytes) -> str | None:
+    """MIME type of a PNG, JPEG or WebP image, judged by its first bytes."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
 # ── Accounts ──────────────────────────────────────────────────────────────────
 
 
@@ -110,10 +125,11 @@ def check_username(value) -> str:
     return username
 
 
-def check_name(value) -> str:
-    name = clean_text(value)
-    if not 1 <= len(name) <= 60:
-        raise ApiError(400, "Der Name muss 1 bis 60 Zeichen haben.")
+def check_person_name(value, label: str) -> str:
+    """Check a first or last name; `label` names the field in the error."""
+    name = " ".join(clean_text(value).split())
+    if not 1 <= len(name) <= 40:
+        raise ApiError(400, f"Der {label} muss 1 bis 40 Zeichen haben.")
     return name
 
 
@@ -147,7 +163,7 @@ def event_from_payload(data: dict, current: Event | None = None) -> Event:
             ev.name = current.name
 
     if "comment" in data:
-        ev.comment = clean_text(data["comment"], 10_000)
+        ev.comment = clean_note(data["comment"])
     if "poster" in data:
         ev.poster = clean_image_id(data["poster"])
     if isinstance(ev, Festival):

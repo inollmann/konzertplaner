@@ -55,13 +55,21 @@ im Repository angepasst werden.
 - Neue Konten entstehen nur über Einladungslinks, die der Admin in der App
   erstellt. Ein Link gilt 7 Tage und für genau ein Konto. Über einen ähnlichen
   Link setzt der Admin vergessene Passwörter zurück.
-- Jedes Konto hat eigene Events, Tags, Bewertungen und Favoriten. Events lassen
-  sich mit anderen Konten teilen, zum Ansehen oder zum Bearbeiten. Auch der Admin
-  sieht fremde Events nur, wenn sie mit ihm geteilt sind.
-- Künstler- und Venue-Katalog sind gemeinsam. Löschen darf dort nur der Admin.
-- Wird ein Konto gelöscht, werden auch seine Events gelöscht.
-- Event-Einladungslinks (`/invite/…`) legen eine eigene Kopie des Events an und
-  funktionieren nur nach Anmeldung.
+- Andere sehen Vorname und Profilbild, bei gleichen Vornamen auch den Anfang des
+  Nachnamens. Den Benutzernamen sieht nur der Admin.
+- Ein geteiltes Event gehört allen Beteiligten: Jeder kann es bearbeiten und
+  weiterteilen. Tags, Bewertungen und „Persönliche Notizen“ hat jeder für sich.
+  Auch der Admin sieht nur Events, an denen er beteiligt ist.
+- „Aus meiner Liste entfernen“ betrifft nur das eigene Konto. Erst wenn die letzte
+  Person ein Event entfernt, wird es gelöscht. Das gilt auch, wenn ein Konto
+  gelöscht wird.
+- Wer ein Ticket für jemanden mitkauft, kann das im Event eintragen. Die andere
+  Person bekommt eine Anfrage und sieht das Event erst, wenn sie annimmt.
+- Künstler- und Venue-Katalog sind gemeinsam. Namen aus Events kommen automatisch
+  hinein und sind damit für alle Konten sichtbar. Löschen und Duplikate
+  zusammenführen darf nur der Admin.
+- Events werden nur innerhalb der App mit vorhandenen Konten geteilt. Die früheren
+  Einladungslinks zu Events (`/invite/…`) gibt es nicht mehr.
 
 ### PostgreSQL verwenden
 
@@ -80,8 +88,9 @@ Zum Übernehmen bestehender PostgreSQL-Daten nach SQLite gibt es das Skript
 - Datenbank: `/data/konzertplaner.db` (SQLite, inkl. WAL-Dateien)
 - Bilder werden als BLOB in der Datenbank gespeichert.
 - Da alles unter `/data` liegt, sind die Daten in jedem HA-Backup enthalten.
-- Beim ersten Start von 0.4.0 wird die bisherige Datenbank nach
-  `/data/konzertplaner-vor-0.4.0.db` kopiert.
+- Beim ersten Start von 0.5.0 wird die bisherige Datenbank nach
+  `/data/konzertplaner-vor-0.5.0.db` kopiert. Diese Kopien (auch die von 0.4.0)
+  bleiben liegen. Der Admin sieht ihre Größe in der App.
 
 ## Standalone-Betrieb
 

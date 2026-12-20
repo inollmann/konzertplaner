@@ -10,7 +10,7 @@ vi.mock('./notifications.js', () => ({
   updateNotifBadge: () => {},
 }));
 
-import { calculateStats, csvText, getLocationCity, getPreferredCities } from './tools.js';
+import { backupEvent, calculateStats, csvText, exportCSV, exportHTML, exportICS, getLocationCity, getPreferredCities } from './tools.js';
 import { state } from './state.js';
 
 const thisYear = new Date().getFullYear();
@@ -19,6 +19,32 @@ const lastYear = thisYear - 1;
 beforeEach(() => {
   state.allEvents = [];
   state.locationSettings = { city: '', preferred: [] };
+});
+
+describe('personal notes', () => {
+  it('never reach CSV, iCal or HTML exports', async () => {
+    const files = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    vi.stubGlobal('URL', { createObjectURL: b => { files.push(b); return 'blob:x'; }, revokeObjectURL: () => {} });
+    const common = { note: 'GEHEIM', members: [{ name: 'MITGLIED' }], attendees: [{ name: 'MITGLIED' }] };
+    const events = [
+      { ...common, id: 'f', event_type: 'festival', name: 'F', date: '2027-01-01', city: 'C', venue: 'V' },
+      { ...common, id: 't', event_type: 'tour', artist: ['A'], concerts: [{ ...common, id: 'c', date: '2027-01-01', city: 'C', venue: 'V' }] },
+    ];
+    exportCSV(events, [], '2027-01-01'); exportICS(events, [], '2027-01-01'); exportHTML(events, [], '2027-01-01');
+    vi.unstubAllGlobals(); click.mockRestore();
+    const read = b => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsText(b); });
+    const texts = await Promise.all(files.map(read));
+    expect(texts).toHaveLength(3);
+    texts.forEach(t => expect(t).not.toMatch(/GEHEIM|MITGLIED/));
+  });
+
+  it('old backups import the single note field as personal', () => {
+    const old = { id: 'e', comment: 'nur ich', owner: {}, access: 'owner', shares: [], rev: 4 };
+    expect(backupEvent(old, 2)).toEqual({ id: 'e', comment: '', note: 'nur ich' });
+    expect(backupEvent({ id: 'e', comment: 'alle', note: 'ich', members: [] }, 3)).toEqual({ id: 'e', comment: 'alle', note: 'ich' });
+    expect(backupEvent({ id: 'e', comment: 'alle', note: '' }, 3).comment).toBe('alle');
+  });
 });
 
 describe('csvText', () => {

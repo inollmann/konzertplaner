@@ -9,9 +9,12 @@ konzertplaner/
 ├── main.py            Flask-Server & API (~30 Routes)
 ├── auth.py            Anmeldung, Sitzungen, Zugriffsprüfung (KP_PASSWORD)
 ├── accounts.py        API für Konten und Einladungen
+├── events.py          Events, Beteiligte, Ticket-Anfragen, Benachrichtigungen
+├── catalogue.py       Künstler- und Venue-Katalog ohne Duplikate
 ├── validation.py      Prüfung aller Eingaben
 ├── concert.py         Datenmodelle (Tour/Festival/Concert/Artist/Venue)
-├── db.py              DB-Layer (SQLModel-Engine, CRUD, JSON-Migration)
+├── db.py              DB-Layer (SQLModel-Engine, Bilder, Konten)
+├── upgrade.py         Upgrade älterer Datenbanken, Sicherung, JSON-Migration
 ├── models.py          SQLModel-Tabellen
 ├── static/            SPA ohne Build-Step (index.html, js/, style.css, PWA-Assets)
 ├── templates/         Login- und Einladungsseite (login.html, join.html)
@@ -90,7 +93,7 @@ KP_PASSWORD='ein-langes-passwort' docker compose up --build
 ```
 
 - Jedes Gerät bleibt nach der Anmeldung ein Jahr ab der letzten Nutzung angemeldet.
-- Weitere Konten entstehen über Einladungslinks des Admins. Jedes Konto hat eigene Events und kann sie mit anderen teilen (ansehen oder bearbeiten).
+- Weitere Konten entstehen über Einladungslinks des Admins. Geteilte Events gehören allen Beteiligten gleichermaßen; Tags, Bewertungen und persönliche Notizen hat jedes Konto für sich.
 - Passwort vergessen: `KP_PASSWORD` auf einen neuen Wert setzen und neu starten. Das setzt das Passwort des ersten Admin-Kontos zurück. Die Variable zu entfernen, öffnet die App nicht wieder.
 - Über das Internet nur per HTTPS zugreifen (z. B. Tailscale Funnel).
 
@@ -124,7 +127,8 @@ So übernimmst du bestehende PostgreSQL-Daten:
 - **Touren & Festivals** – Zwei Event-Typen mit unterschiedlichen Feldern (Tour = N Konzerte, Festival = einzelnes Datum/Venue)
 - **Eventim-Suche** – Events direkt von Eventim suchen und importieren (proxy über `/api/eventim/*`)
 - **Neues Event** – Modal mit Poster-/Logo-Upload (PNG/JPG/WebP), Artist (Co-Headlining), Tourname, Support Acts, beliebig viele Konzerttermine, mehrtägige Events, Tags ("Tickets gekauft", "Merkliste"), Preis, Ticket-Link, Notizen
-- **Invite-Links** – Events per URL teilen (`/invite/<eid>/<code>`)
+- **Teilen & Ticket-Anfragen** – Events mit anderen Konten teilen, Tickets für andere eintragen (mit Bestätigung), doppelte Events zusammenlegen
+- **Teilen** – Events in der App mit anderen Konten teilen, mit Benachrichtigung und Ticket-Anfragen
 
 ### Ansichten
 - **Konzertliste** – Alle Touren/Festivals als Cards, mit Unteransicht **Zeitstrahl** (virtuelle horizontale Timeline)
@@ -137,6 +141,7 @@ So übernimmst du bestehende PostgreSQL-Daten:
 - **Bewertungen** – Vergangene Konzerte bewerten (1–5 Sterne), Artist-Zusammenfassungen
 - **Artist-Katalog** – Verwaltung aller Artists mit Logo und Foto
 - **Venue-Katalog** – Verwaltung aller Venues
+- Beide Kataloge sind gemeinsam, füllen sich aus den Events und vermeiden Duplikate (Schreibweise, Stadt im Venue-Namen)
 
 ### Filter & Suche
 - Nach Tags filtern (Tickets gekauft, Merkliste) – funktioniert in Liste, Kalender und Karte
@@ -149,7 +154,7 @@ So übernimmst du bestehende PostgreSQL-Daten:
 
 ### Design & Anpassung
 - Dark/Light Mode (automatisch oder manuell)
-- Design-Tool (Farben/CSS, externes Tool unter `/design-tool`)
+- Design-Tool (Farben/CSS, externes Tool unter `/design-tool`, nur für Admins)
 - Custom CSS
 
 ### PWA

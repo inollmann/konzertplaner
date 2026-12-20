@@ -27,7 +27,6 @@ import { state, getEvent } from './state.js';
 import { esc, pipColor } from './utils.js';
 import { getShowsType, getShowsCategory, getShowsSort } from './filters.js';
 import { icon } from './icons.js';
-import { canEdit } from './access.js';
 import { getRating } from './ratings.js';
 
 let _showsClickWired = false;
@@ -132,8 +131,7 @@ export function renderShows() {
       const card = e.target.closest('[data-event-id]');
       if (card) {
         const ev = getEvent(card.dataset.eventId);
-        if (ev && canEdit(ev)) window.openEventModal?.(ev);
-        else if (ev) window.openDetail?.(ev.id);
+        if (ev) window.openEventModal?.(ev);
       }
     });
   }

@@ -15,7 +15,10 @@
 import * as access    from './access.js';
 import * as accounts  from './accounts.js';
 import * as api       from './api.js';
+import * as admin     from './admin.js';
 import * as auth      from './auth.js';
+import * as avatar    from './avatar.js';
+import * as avatarEditor from './avatar-editor.js';
 import * as calendar  from './calendar.js';
 import * as catalogues from './catalogues.js';
 import * as editor    from './event-editor.js';
@@ -27,10 +30,11 @@ import * as list      from './list.js';
 import * as logoEditor from './logo-editor.js';
 import * as map       from './map.js';
 import * as notifs    from './notifications.js';
-import * as updates   from './updates.js';
+import * as notifSync from './notif-sync.js';
 import * as ratings   from './ratings.js';
 import * as road      from './road.js';
 import * as session   from './session.js';
+import * as sharing   from './sharing.js';
 import * as shows     from './shows.js';
 import * as state     from './state.js';
 import * as theme     from './theme.js';
@@ -40,8 +44,8 @@ import * as ui        from './ui.js';
 const w = /** @type {any} */ (window);
 
 for (const [name, mod] of Object.entries({
-  access, accounts, api, auth, calendar, catalogues, editor, eventim, favourites, filters,
-  icons, list, logoEditor, map, notifs, ratings, road, session, shows, state, theme, tools, ui, updates,
+  access, accounts, admin, api, auth, avatar, avatarEditor, calendar, catalogues, editor, eventim, favourites, filters,
+  icons, list, logoEditor, map, notifs, notifSync, ratings, road, session, sharing, shows, state, theme, tools, ui,
 })) {
   for (const [exportName, value] of Object.entries(mod)) {
     w[exportName] = value;

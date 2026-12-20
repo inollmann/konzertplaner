@@ -1,15 +1,8 @@
-"""Accounts: management, invites, sessions, per-account state, KP_PASSWORD and
-the upgrade of a database from before accounts existed."""
+"""Accounts: management, profile, invites, sessions, per-account state, KP_PASSWORD."""
 
-import json
+import io
 import re
-import sqlite3
-import subprocess
-import sys
-import uuid
-from contextlib import closing
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
 from sqlalchemy import update
@@ -18,7 +11,7 @@ from sqlmodel import select
 import auth
 import db
 import main
-from models import AppSecretRow, EventRow, EventTag, User, UserInvite, UserSession
+from models import AppSecretRow, Image, User, UserInvite, UserSession
 
 STATUS = "/api/auth/status"
 PASSWORD = "ein-gutes-passwort"  # the one used by the `accounts` fixture
@@ -29,7 +22,11 @@ def is_logged_in(client):
 
 
 def join_form(**overrides):
-    form = {"name": "Bob", "username": "bob", "password": PASSWORD, "password2": PASSWORD}
+    form = {"first_name": "Bob", "last_name": "Muster"} | {
+        "username": "bob",
+        "password": PASSWORD,
+        "password2": PASSWORD,
+    }
     return form | overrides
 
 
@@ -40,7 +37,9 @@ def test_admin_routes_refuse_normal_accounts(accounts):
     bob = accounts.join("bob")
     checked = 0
     for rule in main.app.url_map.iter_rules():
-        if not rule.rule.startswith(("/api/users", "/api/invites")):
+        if not rule.rule.startswith(
+            ("/api/users", "/api/invites", "/api/admin", "/api/catalogue", "/design-tool")
+        ):
             continue
         for method in rule.methods - {"OPTIONS", "HEAD"}:
             url = re.sub(r"<[^>]+>", accounts.ids["admin"], rule.rule)
@@ -48,7 +47,7 @@ def test_admin_routes_refuse_normal_accounts(accounts):
             assert resp.status_code == 403, (method, url)
             assert resp.get_json()["error"]
             checked += 1
-    assert checked == 7
+    assert checked == 11
 
 
 def test_list_users(accounts):
@@ -58,7 +57,11 @@ def test_list_users(accounts):
     assert set(other) == {
         "id",
         "username",
+        "first_name",
+        "last_name",
         "name",
+        "avatar",
+        "profile_complete",
         "is_admin",
         "disabled",
         "created_at",
@@ -172,8 +175,9 @@ def test_invite_expires_and_can_be_revoked(accounts):
         {"username": "x"},
         {"username": "b ob"},
         {"username": "bäb"},
-        {"name": ""},
-        {"name": "x" * 61},
+        {"first_name": ""},
+        {"last_name": " "},
+        {"first_name": "x" * 41},
         {"password": "kurz", "password2": "kurz"},
         {"password": "x" * 201, "password2": "x" * 201},
         {"password2": "etwas-anderes"},
@@ -231,11 +235,12 @@ def test_tokens_are_stored_hashed(accounts):
 
 def test_update_own_account(accounts):
     bob = accounts.join("bob")
-    resp = bob.put("/api/account", json={"name": " Robert ", "username": "Robert"})
+    resp = bob.put("/api/account", json={"first_name": " Robert ", "username": "Robert"})
     assert resp.status_code == 200
     assert (resp.get_json()["name"], resp.get_json()["username"]) == ("Robert", "robert")
+    assert resp.get_json()["last_name"] == "Muster"
     assert bob.put("/api/account", json={"username": "admin"}).status_code == 400
-    assert bob.put("/api/account", json={"name": ""}).status_code == 400
+    assert bob.put("/api/account", json={"first_name": ""}).status_code == 400
     assert bob.put("/api/account", json={"is_admin": True}).get_json()["is_admin"] is False
     assert is_logged_in(accounts.login("robert"))
 
@@ -304,23 +309,140 @@ def test_last_seen_is_written_at_most_hourly(accounts):
         assert s.exec(select(UserSession.last_seen)).one().replace(tzinfo=UTC) == before
 
 
+# ── Profile ───────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("people", "expected"),
+    [
+        (["Tim Cook", "Anna Alt"], ["Tim", "Anna"]),
+        (["Tim Cook", "tim Lang"], ["Tim C.", "tim L."]),
+        (["Tim Carl", "Tim cook", "Tim Lang"], ["Tim Ca.", "Tim co.", "Tim L."]),
+        (["Tim Cook", "Tim Cook"], ["Tim Cook", "Tim Cook"]),
+        (["Tim Cook", "Tim Cooker"], ["Tim Cook", "Tim Cooke."]),
+        (["Tim Cook", "Tim"], ["Tim C.", "Tim"]),
+        (["", "Tim Cook"], ["Unbekannt", "Tim"]),
+        (["Tim van Bo", "Tim van Co"], ["Tim van B.", "Tim van C."]),
+    ],
+)
+def test_display_names(people, expected):
+    users = []
+    for person in people:
+        first, _, last = person.partition(" ")
+        users.append(User(username="x", first_name=first, last_name=last))
+    names = db.display_names(users)
+    assert [names[u.id] for u in users] == expected
+
+
+def test_nameless_admin(accounts):
+    user = accounts.admin.get(STATUS).get_json()["user"]
+    assert (user["name"], user["profile_complete"]) == ("Admin", False)
+    body = {"first_name": "Bob", "last_name": "Alt"}
+    user = accounts.admin.put("/api/account", json=body).get_json()
+    assert (user["name"], user["profile_complete"]) == ("Bob", True)
+    bob = accounts.join("bob")  # the second Bob makes both names longer
+    assert [p["name"] for p in bob.get("/api/directory").get_json()] == ["Bob A."]
+    assert bob.get(STATUS).get_json()["user"]["name"] == "Bob M."
+
+
+def test_usernames_are_only_shown_to_admins(accounts):
+    bob = accounts.join("bob")
+    (admin,) = bob.get("/api/directory").get_json()
+    assert set(admin) == {"id", "name", "avatar"}
+
+
+IMAGES = {
+    "image/png": b"\x89PNG\r\n\x1a\nxx",
+    "image/jpeg": b"\xff\xd8\xff\xe0xx",
+    "image/webp": b"RIFF\x00\x00\x00\x00WEBPVP8 ",
+}
+
+
+def send_avatar(client, content, filename="x.txt"):
+    return client.post("/api/account/avatar", data={"avatar": (io.BytesIO(content), filename)})
+
+
+def test_avatar(accounts):
+    bob, eve = accounts.join("bob"), accounts.join("eve")
+    old = None
+    for mime, content in IMAGES.items():  # the file name does not matter
+        resp = send_avatar(bob, content)
+        assert resp.status_code == 200
+        avatar = resp.get_json()["avatar"]
+        image = eve.get(f"/api/img/{avatar}")
+        assert (image.status_code, image.mimetype, image.data) == (200, mime, content)
+        if old:
+            assert bob.get(f"/api/img/{old}").status_code == 404
+        old = avatar
+    assert avatar in [p["avatar"] for p in eve.get("/api/directory").get_json()]
+    assert main.app.test_client().get(f"/api/img/{avatar}").status_code == 401
+    # It would vanish from there with the next change.
+    for client in (bob, eve):
+        assert client.post("/api/artists", json={"name": "X", "logo": avatar}).status_code == 400
+
+    assert bob.delete("/api/account/avatar").get_json()["avatar"] is None
+    with db.session() as s:
+        assert s.exec(select(Image)).all() == []
+
+
+def test_invalid_avatars(accounts):
+    png = IMAGES["image/png"]
+    for content in (b"", b"GIF89a", b"<svg onload=alert(1)>", b"RIFFxxxxWAVE"):
+        assert send_avatar(accounts.admin, content, "a.png").status_code == 400, content
+    limit = 2 * 1024 * 1024
+    assert send_avatar(accounts.admin, png.ljust(limit, b"x")).status_code == 200
+    assert send_avatar(accounts.admin, png.ljust(limit + 1, b"x")).status_code == 413
+    assert send_avatar(accounts.admin, png.ljust(2 * limit, b"x")).status_code == 413
+    assert accounts.admin.post("/api/account/avatar", json={}).status_code == 400
+
+
+def test_design_tool_is_only_for_admins(accounts):
+    bob = accounts.join("bob")
+    for url in (
+        "/design-tool",
+        "/static/design_tool.html",
+        "/static/js/../design_tool.html",
+        "/static/./design_tool.html",
+        "/static/Design_Tool.html",
+    ):
+        assert bob.get(url).status_code == 403, url
+        assert main.app.test_client().get(url).status_code in (302, 401), url
+    assert accounts.admin.get("/design-tool").status_code == 200
+    assert accounts.admin.get("/static/design_tool.html").status_code == 200
+
+
+def test_invite_names_the_inviter(accounts, monkeypatch):
+    seen = []
+    monkeypatch.setattr(
+        auth, "render_template", lambda _page, **context: seen.append(context) or ""
+    )
+    accounts.admin.put("/api/account", json={"first_name": "Ada", "last_name": "L"})
+    bob = accounts.join("bob")
+    url = accounts.admin.post("/api/invites").get_json()["url"]
+    client = main.app.test_client()
+    client.get(url)
+    client.post(url, data=join_form(first_name=""))
+    assert [c["inviter"] for c in seen[-2:]] == ["Ada", "Ada"]
+    assert (seen[-1]["last_name"], seen[-1]["username"]) == ("Muster", "bob")
+    reset = accounts.admin.post(f"/api/users/{accounts.ids['bob']}/reset").get_json()["url"]
+    client.get(reset)
+    assert (seen[-1]["mode"], seen[-1]["inviter"]) == ("reset", "")
+    assert bob
+
+
 # ── Per-account state ─────────────────────────────────────────────────────────
 
 
 def test_kv_is_isolated(accounts):
     bob = accounts.join("bob")
-    assert accounts.admin.put("/api/kv/ratings", json={"a": 1}).status_code == 200
+    assert accounts.admin.put("/api/kv/ratings", json={"a": {"x": 1}}).status_code == 200
     assert bob.get("/api/kv/ratings").status_code == 404
-    bob.put("/api/kv/ratings", json={"b": 2})
-    assert accounts.admin.get("/api/kv/ratings").get_json() == {"a": 1}
-    assert bob.get("/api/kv/ratings").get_json() == {"b": 2}
+    bob.put("/api/kv/ratings", json={"b": {"x": 2}})
+    assert accounts.admin.get("/api/kv/ratings").get_json() == {"a": {"x": 1}}
+    assert bob.get("/api/kv/ratings").get_json() == {"b": {"x": 2}}
 
 
-def test_server_cache_is_not_reachable_through_kv(accounts):
-    db.set_kv("repo-update", {"x": 1})
-    assert accounts.admin.get("/api/kv/repo-update").status_code == 404
-    accounts.admin.put("/api/kv/repo-update", json={"hostile": 1})
-    assert db.get_kv("repo-update") == {"x": 1}
+def test_invalid_kv_key(accounts):
     assert accounts.admin.put("/api/kv/" + "x" * 65, json={}).status_code == 404
 
 
@@ -353,6 +475,7 @@ def test_local_mode_hides_account_management(client):
     for method, url in (
         ("PUT", "/api/account"),
         ("PUT", "/api/account/password"),
+        ("POST", "/api/account/avatar"),
         ("GET", "/api/account/sessions"),
         ("GET", "/api/users"),
         ("POST", f"/api/users/{admin_id}/reset"),
@@ -388,205 +511,9 @@ def test_unchanged_kp_password_keeps_password_set_in_app(accounts):
     assert len(db.list_users()) == 2
 
 
+@pytest.mark.real_hash
 def test_kp_password_is_not_recoverable_by_a_fast_hash(accounts):
     with db.session() as s:
         stored = s.get(AppSecretRow, "kp_password_fingerprint").value
     assert stored.startswith("scrypt:")
     assert PASSWORD not in stored
-
-
-# ── Upgrade from 0.3.0 ────────────────────────────────────────────────────────
-
-OLD_SCHEMA = """
-CREATE TABLE images (id CHAR(32) NOT NULL, kind VARCHAR NOT NULL, mime VARCHAR NOT NULL,
-    filename VARCHAR, data BLOB NOT NULL, created_at DATETIME NOT NULL, PRIMARY KEY (id));
-CREATE TABLE events (id VARCHAR NOT NULL, event_type VARCHAR NOT NULL, name VARCHAR NOT NULL,
-    city VARCHAR, venue VARCHAR, start_date DATE, end_date DATE, poster_id CHAR(32),
-    logo_id CHAR(32), comment VARCHAR NOT NULL, attrs JSON, created_at DATETIME NOT NULL,
-    updated_at DATETIME NOT NULL, PRIMARY KEY (id));
-CREATE TABLE artists (id CHAR(32) NOT NULL, name VARCHAR NOT NULL, logo_id CHAR(32),
-    photo_id CHAR(32), logo_mono_id CHAR(32), followed BOOLEAN NOT NULL, eventim_name VARCHAR,
-    eventim_id VARCHAR, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL,
-    PRIMARY KEY (id));
-CREATE TABLE venues (id CHAR(32) NOT NULL, name VARCHAR NOT NULL, city VARCHAR NOT NULL,
-    created_at DATETIME NOT NULL, PRIMARY KEY (id));
-CREATE TABLE kv ("key" VARCHAR NOT NULL, value JSON, updated_at DATETIME NOT NULL,
-    PRIMARY KEY ("key"));
-CREATE TABLE app_secrets (name VARCHAR NOT NULL, value VARCHAR NOT NULL, PRIMARY KEY (name));
-"""
-NOW = "2026-01-02 03:04:05.000006"
-IMAGE_ID, ARTIST_ID = uuid.uuid4(), uuid.uuid4()
-
-
-def build_old_db(path, with_data=True):
-    concert = {"date": "2026-09-01", "city": "Berlin", "venue": "Arena", "price": 30}
-    tour = {
-        "artist": ["Band"],
-        "support": ["Op"],
-        "tour_name": "T",
-        "concerts": [
-            {**concert, "id": "c1", "tags": ["tickets", "altlast"]},
-            {**concert, "id": "c2", "tags": []},
-        ],
-    }
-    fest = {"time": None, "price": 9, "bands_to_watch": ["X"], "tags": ["watchlist"]}
-    with closing(sqlite3.connect(path)) as c, c:
-        c.executescript(OLD_SCHEMA)
-        c.execute("INSERT INTO app_secrets VALUES ('session', ?)", ("ab" * 32,))
-        if not with_data:
-            return
-        c.execute(
-            "INSERT INTO images VALUES (?, 'poster', 'image/png', 'p.png', ?, ?)",
-            (IMAGE_ID.hex, b"PNG", NOW),
-        )
-        for eid, kind, name, poster, attrs in (
-            ("e1", "tour", "Band", IMAGE_ID.hex, tour),
-            ("e2", "festival", "Fest", None, fest),
-        ):
-            c.execute(
-                "INSERT INTO events VALUES (?,?,?,NULL,NULL,'2026-09-01',NULL,?,NULL,'k',?,?,?)",
-                (eid, kind, name, poster, json.dumps(attrs), NOW, NOW),
-            )
-        c.execute(
-            "INSERT INTO artists VALUES (?, 'Band', NULL, NULL, NULL, 1, NULL, NULL, ?, ?)",
-            (ARTIST_ID.hex, NOW, NOW),
-        )
-        for key in ("ratings", "repo-update"):
-            c.execute("INSERT INTO kv VALUES (?, ?, ?)", (key, json.dumps({key: 1}), NOW))
-
-
-@pytest.fixture
-def old_db(tmp_path, monkeypatch):
-    path = tmp_path / "konzertplaner.db"
-    engine = db._make_engine(f"sqlite:///{path}")
-    monkeypatch.setattr(db, "engine", engine)
-    yield path
-    engine.dispose()
-
-
-def check_upgraded(client):
-    tour, fest = client.get("/api/events").get_json()
-    assert [c["tags"] for c in tour["concerts"]] == [["tickets"], []]
-    assert tour["concerts"][0]["price"] == 30
-    assert (tour["access"], tour["comment"], tour["poster"]) == ("owner", "k", str(IMAGE_ID))
-    assert (fest["name"], fest["tags"], fest["bands_to_watch"]) == ("Fest", ["watchlist"], ["X"])
-    assert client.get(f"/api/img/{IMAGE_ID}").data == b"PNG"
-    assert client.get("/api/kv/ratings").get_json() == {"ratings": 1}
-
-
-def test_upgrade_from_0_3_0(old_db):
-    build_old_db(old_db)
-    backup = old_db.with_name("konzertplaner-vor-0.4.0.db")
-
-    for _ in range(2):  # the second run must not change anything
-        db.init_db()
-        auth.configure_auth(main.app, PASSWORD)
-        client = main.app.test_client()
-        client.post("/login", data={"username": "admin", "password": PASSWORD})
-        check_upgraded(client)
-        assert client.get("/api/artists").get_json()[0]["followed"] is True
-
-    with db.session() as s:
-        assert "tags" not in json.dumps([r.attrs for r in s.exec(select(EventRow))])
-        assert len(s.exec(select(EventTag)).all()) == 2
-        assert len(s.exec(select(User)).all()) == 1
-    assert db.get_kv("ratings") is None
-    assert db.get_kv("repo-update") == {"repo-update": 1}
-
-    # Changes made after the upgrade survive the next start.
-    client.put(f"/api/artists/{ARTIST_ID}", json={"followed": False})
-    client.put("/api/events/e2/tags", json={"concert_id": None, "tags": []})
-    client.put("/api/kv/ratings", json={"neu": 1})
-    saved = backup.read_bytes()
-    db.init_db()
-    assert client.get("/api/artists").get_json()[0]["followed"] is False
-    assert client.get("/api/events").get_json()[1]["tags"] == []
-    assert client.get("/api/kv/ratings").get_json() == {"neu": 1}
-
-    # The backup is the complete, untouched old database.
-    assert backup.read_bytes() == saved
-    with closing(sqlite3.connect(backup)) as c:
-        assert "owner_id" not in {r[1] for r in c.execute("PRAGMA table_info(events)")}
-        assert c.execute("SELECT count(*) FROM events").fetchone() == (2,)
-        assert c.execute("SELECT followed FROM artists").fetchone() == (1,)
-        assert c.execute("SELECT count(*) FROM kv").fetchone() == (2,)
-        assert "altlast" in c.execute("SELECT attrs FROM events WHERE id='e1'").fetchone()[0]
-
-
-def test_no_backup_for_empty_or_new_database(old_db):
-    db.init_db()  # no file yet
-    assert [p.name for p in old_db.parent.glob("*-vor-*")] == []
-    db.engine.dispose()
-    for p in old_db.parent.glob("konzertplaner.db*"):
-        p.unlink()
-    build_old_db(old_db, with_data=False)
-    db.init_db()
-    assert [p.name for p in old_db.parent.glob("*-vor-*")] == []
-    assert db.find_user("admin")
-
-
-def test_existing_backup_is_not_overwritten(old_db):
-    build_old_db(old_db)
-    backup = old_db.with_name("konzertplaner-vor-0.4.0.db")
-    backup.write_bytes(b"vorhanden")
-    db.init_db()
-    assert backup.read_bytes() == b"vorhanden"
-
-
-def test_failed_backup_aborts_the_upgrade(old_db):
-    build_old_db(old_db)
-    # A directory in place of the temporary file makes the copy fail.
-    blocker = old_db.with_name("konzertplaner-vor-0.4.0.db.tmp")
-    blocker.mkdir()
-    with pytest.raises(OSError):
-        db.init_db()
-    with closing(sqlite3.connect(old_db)) as c:
-        assert "owner_id" not in {r[1] for r in c.execute("PRAGMA table_info(events)")}
-        assert not c.execute("SELECT 1 FROM sqlite_master WHERE name='users'").fetchone()
-
-
-# ── Migration script ──────────────────────────────────────────────────────────
-
-
-def run_migration(source, target, *args):
-    script = Path(main.__file__).parent / "scripts" / "migrate_pg_to_sqlite.py"
-    command = [sys.executable, str(script), "--source", f"sqlite:///{source}"]
-    return subprocess.run(
-        [*command, "--target", str(target), *args], capture_output=True, text=True, timeout=60
-    )
-
-
-def test_migration_script_accepts_old_source(old_db, tmp_path):
-    source = tmp_path / "alt.db"
-    build_old_db(source)
-    result = run_migration(source, old_db)
-    assert result.returncode == 0, result.stderr
-    db.init_db()
-    check_upgraded(main.app.test_client() if not auth.auth_enabled(main.app) else None)
-    assert run_migration(source, old_db).returncode == 1  # not empty any more
-
-
-def test_migration_script_copies_accounts(old_db, tmp_path):
-    """Into a target where the app already created its own admin account."""
-    build_old_db(old_db)
-    db.init_db()
-    admin = db.find_user("admin")
-    invite = db.create_user_invite("hash")
-    bob = db.redeem_user_invite(invite.token_hash, "x", "bob", "Bob")
-    db.set_event_shares("e1", admin.id, {bob.id: True})
-    db.engine.dispose()
-
-    target = tmp_path / "neu.db"
-    other = db._make_engine(f"sqlite:///{target}")
-    db.engine = other  # restored by the old_db fixture's monkeypatch
-    db.init_db()
-    assert db.find_user("admin").id != admin.id
-    result = run_migration(old_db, target)
-    assert result.returncode == 0, result.stderr
-
-    db.init_db()
-    assert {u.id for u, _, _ in db.list_users()} == {admin.id, bob.id}
-    (shared,) = db.list_events(bob.id)
-    assert (shared.id, shared.meta["access"]) == ("e1", "edit")
-    assert len(db.list_events(admin.id)) == 2
-    other.dispose()

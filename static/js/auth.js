@@ -36,7 +36,7 @@ window.fetch = async (input, init) => {
 };
 
 /**
- * @returns {Promise<{enabled:boolean, authenticated:boolean, user: {id:string, username:string, name:string, is_admin:boolean}|null}>}
+ * @returns {Promise<{enabled:boolean, authenticated:boolean, user: import('./state.js').User|null}>}
  */
 export async function fetchAuthStatus() {
   const res = await fetch('/api/auth/status', { cache: 'no-store' });

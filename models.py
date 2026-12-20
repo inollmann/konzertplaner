@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, date, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Column, DateTime, LargeBinary, inspect
+from sqlalchemy import JSON, Column, DateTime, Index, LargeBinary, inspect, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field, SQLModel
 
@@ -13,7 +13,7 @@ class Image(SQLModel, table=True):
     __tablename__ = "images"
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    kind: str = ""  # 'poster' | 'logo' | 'festival-logo' | 'photo'
+    kind: str = ""  # 'poster' | 'logo' | 'festival-logo' | 'photo' | 'avatar'
     mime: str = ""
     filename: str | None = None
     owner_id: str | None = None  # uploading account
@@ -25,7 +25,7 @@ class EventRow(SQLModel, table=True):
     __tablename__ = "events"
 
     id: str = Field(primary_key=True)
-    owner_id: str | None = None  # None only until `init_db` assigns the first admin
+    owner_id: str | None = None  # legacy (0.4.0), replaced by `event_members`
     event_type: str = "tour"  # 'tour' | 'festival'
     name: str = ""
     city: str | None = None
@@ -65,8 +65,7 @@ class VenueRow(SQLModel, table=True):
 
 
 class KvRow(SQLModel, table=True):
-    """Server-side caches (e.g. `repo-update`). Not reachable through the API;
-    per-account client state lives in `user_kv`."""
+    """Legacy (< 0.4.0): only read by the upgrade, which moves it to `user_kv`."""
 
     __tablename__ = "kv"
 
@@ -102,7 +101,10 @@ class User(SQLModel, table=True):
 
     id: str = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
     username: str = Field(unique=True)  # lower case
-    name: str = ""
+    name: str = ""  # legacy (0.4.0), replaced by `first_name` and `last_name`
+    first_name: str = ""
+    last_name: str = ""
+    avatar_id: uuid.UUID | None = None
     password_hash: str | None = None  # None = cannot log in
     is_admin: bool = False
     disabled: bool = False
@@ -130,11 +132,77 @@ class UserInvite(SQLModel, table=True):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
     token_hash: str = Field(unique=True)
     user_id: str | None = None
+    created_by: str | None = None
     created_at: datetime = _tz_datetime(default_factory=_utcnow)
     expires_at: datetime = _tz_datetime()
 
 
+class EventMember(SQLModel, table=True):
+    """Who has an event in their list. All members have the same rights."""
+
+    __tablename__ = "event_members"
+
+    event_id: str = Field(primary_key=True)
+    user_id: str = Field(primary_key=True, index=True)
+    added_by: str | None = None
+    created_at: datetime = _tz_datetime(default_factory=_utcnow)
+    note: str = ""  # personal, never shown to anybody else
+
+
+class TicketRequest(SQLModel, table=True):
+    """Somebody says they have a ticket for `to_user`, who accepts or declines."""
+
+    __tablename__ = "ticket_requests"
+    __table_args__ = (
+        Index(
+            "ux_ticket_requests_pending",
+            "event_id",
+            "concert_id",
+            "to_user",
+            unique=True,
+            sqlite_where=text("status = 'pending'"),
+            postgresql_where=text("status = 'pending'"),
+        ),
+    )
+
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
+    event_id: str = Field(index=True)
+    concert_id: str = ""  # "" = festival
+    from_user: str = ""
+    to_user: str = ""
+    message: str = ""
+    status: str = "pending"  # 'pending' | 'accepted' | 'declined'
+    created_at: datetime = _tz_datetime(default_factory=_utcnow)
+    decided_at: datetime | None = _tz_datetime(default=None, nullable=True)
+
+
+class Notification(SQLModel, table=True):
+    __tablename__ = "notifications"
+
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
+    user_id: str = Field(index=True)
+    type: str = ""  # 'share' | 'ticket_request' | 'ticket_accepted' | 'ticket_declined'
+    actor_id: str | None = None
+    event_id: str | None = None
+    request_id: str | None = None
+    read: bool = False
+    created_at: datetime = _tz_datetime(default_factory=_utcnow)
+
+
+class CatalogueAlias(SQLModel, table=True):
+    """Normalised name of a merged catalogue entry, pointing to the kept one."""
+
+    __tablename__ = "catalogue_aliases"
+
+    kind: str = Field(primary_key=True)  # 'artist' | 'venue'
+    name_key: str = Field(primary_key=True)
+    city_key: str = Field(default="", primary_key=True)
+    target_id: uuid.UUID
+
+
 class EventShare(SQLModel, table=True):
+    """Legacy (0.4.0), replaced by `event_members`."""
+
     __tablename__ = "event_shares"
 
     event_id: str = Field(primary_key=True)
@@ -178,10 +246,15 @@ def add_missing_columns(connection) -> None:
     """Add columns introduced after a table was first created (`create_all` only
     creates missing tables). Works on SQLite and PostgreSQL."""
     inspector = inspect(connection)
+    uuid_type = "UUID" if connection.dialect.name == "postgresql" else "CHAR(32)"
     for table, column, sql_type in (
-        ("artists", "logo_mono_id", "UUID"),
+        ("artists", "logo_mono_id", uuid_type),
         ("events", "owner_id", "VARCHAR"),
         ("images", "owner_id", "VARCHAR"),
+        ("users", "first_name", "VARCHAR DEFAULT '' NOT NULL"),
+        ("users", "last_name", "VARCHAR DEFAULT '' NOT NULL"),
+        ("users", "avatar_id", uuid_type),
+        ("user_invites", "created_by", "VARCHAR"),
     ):
         if column not in {c["name"] for c in inspector.get_columns(table)}:
             connection.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}")

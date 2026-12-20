@@ -10,6 +10,7 @@
 /** @typedef {{id:string, event_type:string, concerts?:Array, tags?:Array, [k:string]:any}} Event */
 /** @typedef {{id:string, name:string, city:string, logo?:string, logo_mono?:string, photo?:string, followed?:boolean, derived?:boolean, eventim_name?:string}} Artist */
 /** @typedef {{id:string, name:string, city:string, derived?:boolean}} VenueCat */
+/** @typedef {{id:string, username:string, name:string, is_admin:boolean, first_name?:string, last_name?:string, avatar?:string|null, profile_complete?:boolean}} User */
 
 export const today = new Date();
 
@@ -35,13 +36,13 @@ export const today = new Date();
  *   calMonth: number,
  *   ratings: Record<string, Record<string, number|null>>,
  *   notifications: Array<{id:string, read:boolean, [k:string]:any}>,
- *   updateNotifs: Array<{id:string, read:boolean, [k:string]:any}>,
+ *   serverNotifs: Array<{id:string, read:boolean, [k:string]:any}>,
  *   favCardState: Record<string, any>,
  *   favSelectedId: string|null,
  *   locationSettings: {city:string, preferred:string[]},
  *   statEvents: Array<any>,
  *   openDetailId: string|null,
- *   user: {id:string, username:string, name:string, is_admin:boolean}|null,
+ *   user: User|null,
  *   authEnabled: boolean,
  * }}
  */
@@ -66,7 +67,7 @@ export const state = {
   // Persönliche Werte füllt session.js, sobald das Konto feststeht.
   ratings: {},
   notifications: [],
-  updateNotifs: JSON.parse(localStorage.getItem('kp-update-notifs') || '[]'),
+  serverNotifs: [],
   favCardState: {},
   favSelectedId: null,
   locationSettings: { city: '', preferred: [] },

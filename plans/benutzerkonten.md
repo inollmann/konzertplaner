@@ -1,5 +1,7 @@
 # Benutzerkonten & Teilen (0.4.0)
 
+> Rechte, Freigaben und Profil sind seit 0.5.0 in [multi-user-0.5.md](multi-user-0.5.md) neu geregelt.
+
 Spezifikation und Vertrag zwischen Backend und Frontend.
 
 ## Grundsätze

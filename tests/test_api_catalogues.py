@@ -42,30 +42,28 @@ def test_get_artists_after_create(client):
     assert a["logo_mono"] is None
 
 
-def test_get_artists_merge_with_events(client):
-    client.post("/api/artists", json={"name": "Alpha Band"})
-    client.post(
-        "/api/events",
-        json={
-            "event_type": "tour",
-            "artist": ["Live Band"],
-            "tour_name": "T",
-            "concerts": [{"date": "2026-09-01", "city": "Berlin", "venue": "Arena"}],
-        },
-    )
-    resp = client.get("/api/artists")
-    assert resp.status_code == 200
-    artists = resp.get_json()
-    real = [a for a in artists if a.get("id")]
-    stubs = [a for a in artists if a.get("derived")]
-    assert any(a["name"] == "Alpha Band" for a in real)
-    stub = next(a for a in stubs if a["name"] == "Live Band")
-    assert stub["id"] is None
-    assert stub["logo"] is None
-    assert stub["followed"] is False
-    assert stub["derived"] is True
-    names = [a["name"] for a in artists]
-    assert names == sorted(names, key=str.casefold)
+TOUR = {
+    "event_type": "tour",
+    "artist": ["Live Band"],
+    "tour_name": "T",
+    "concerts": [{"date": "2026-09-01", "city": "Berlin", "venue": "Arena"}],
+}
+
+
+def test_events_fill_the_catalogue(client):
+    """Entries deleted by an admin are still listed for events that use them."""
+    client.post("/api/events", json=TOUR)
+    (artist,) = client.get("/api/artists").get_json()
+    (venue,) = client.get("/api/venues-catalogue").get_json()
+    assert (artist["name"], artist["followed"]) == ("Live Band", False)
+    assert (venue["name"], venue["city"]) == ("Arena", "Berlin")
+    client.delete(f"/api/artists/{artist['id']}")
+    client.delete(f"/api/venues-catalogue/{venue['id']}")
+    (artist,) = client.get("/api/artists").get_json()
+    (venue,) = client.get("/api/venues-catalogue").get_json()
+    stub = {"id": None, "name": "Live Band", "logo": None, "followed": False, "derived": True}
+    assert artist == stub
+    assert venue == {"id": None, "name": "Arena", "city": "Berlin", "derived": True}
 
 
 def test_get_artists_sorted_casefold(client):
@@ -189,26 +187,6 @@ def test_get_venues_catalogue_after_create(client):
     assert set(v.keys()) == {"id", "name", "city"}
     assert v["name"] == "Hall"
     assert v["city"] == "München"
-
-
-def test_get_venues_catalogue_merge_with_events(client):
-    client.post(
-        "/api/events",
-        json={
-            "event_type": "tour",
-            "artist": ["Some Band"],
-            "tour_name": "T",
-            "concerts": [{"date": "2026-09-01", "city": "Berlin", "venue": "Arena"}],
-        },
-    )
-    resp = client.get("/api/venues-catalogue")
-    assert resp.status_code == 200
-    venues = resp.get_json()
-    stub = next(v for v in venues if v.get("derived"))
-    assert stub["name"] == "Arena"
-    assert stub["city"] == "Berlin"
-    assert stub["id"] is None
-    assert stub["derived"] is True
 
 
 def test_get_venues_catalogue_sorted_casefold(client):

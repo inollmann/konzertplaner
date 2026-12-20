@@ -1,4 +1,4 @@
-const CACHE_NAME = 'konzertplaner-v28';
+const CACHE_NAME = 'konzertplaner-v29';
 
 // Install Event: nur Dateien, die auch ohne Anmeldung erreichbar sind.
 // '/' darf hier nicht stehen: abgemeldet würde die Login-Seite gecacht.
