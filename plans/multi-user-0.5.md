@@ -39,8 +39,9 @@ Der Absender erfährt Annahme und Ablehnung. Bereits entschiedene Anfragen → 4
 ## 4. Doppelte Events zusammenlegen
 
 - Doppelt sind zwei eigene Events, wenn es Touren mit einem gemeinsamen Artist und mindestens einem Konzert mit gleichem Datum und gleichem Venue-Schlüssel sind, oder Festivals mit gleichem Namen und Startdatum (normalisiert wie in 6).
+- Unabhängig davon sind zwei Events doppelt, wenn sie eine Eventim-ID (productId) gemeinsam haben: gespeichert beim Import (`Concert.eventim_id`, `Festival.eventim_ids`) oder, bei älteren Events, aus dem Ticketlink `eventim.de|at|ch/event/…-<productId>/` abgeleitet; Umbenennungen von Venue oder Name ändern daran nichts. Beim Zusammenlegen von Touren werden Konzerte zuerst über die Eventim-ID, dann über Datum und Venue zugeordnet.
 - `POST /api/events/<ziel>/merge` `{from}`: man muss Mitglied beider sein, beide müssen nach obiger Regel doppelt sein (sonst 400). Verschiebt **nur das eigene Konto** von `from` nach `ziel`: eigene Tags der passenden Konzerte (Vereinigung), eigene Bewertungen und persönliche Notiz (anhängen, falls beide gefüllt). Konzerte, die im Ziel fehlen, werden ergänzt; fehlendes Poster/Logo, Preis, Ticketlink, Uhrzeit aufgefüllt, Vorhandenes nie überschrieben. Weicht `from.comment` ab, wandert er in die **persönliche** Notiz (er war für die anderen nicht sichtbar). Offene Anfragen zu `from` wandern mit, wenn `from` dabei gelöscht wird. Danach `from` verlassen wie bei DELETE. Alles in einer Transaktion.
-- Vorschläge kommen als `duplicates: [{id, title}]` in der Benachrichtigung (nur eigene Events des Empfängers); die App fragt, zusammengelegt wird nie ungefragt.
+- Vorschläge kommen als `duplicates: [{id, title}]` in der Benachrichtigung (nur eigene Events des Empfängers) und in jedem eigenen Event (die anderen eigenen Events mit gemeinsamem Merkmal; Hinweis in der Detailansicht, zusammengelegt wird in das Event mit mehr Beteiligten, bei Gleichstand in das ältere); die App fragt, zusammengelegt wird nie ungefragt.
 
 ## 5. Benachrichtigungen
 

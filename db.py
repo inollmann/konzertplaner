@@ -172,6 +172,7 @@ def row_to_event(row: EventRow, tags: dict[str, list] | None = None) -> Event:
             poster=poster_str,
             logo=str(row.logo_id) if row.logo_id else None,
             comment=row.comment,
+            eventim_ids=attrs.get("eventim_ids") or [],
         )
         fest.id = row.id
         return fest
@@ -204,6 +205,9 @@ def event_to_row(event: Event) -> EventRow:
             "ticket_link": event.ticket_link,
             "bands_to_watch": event.bands_to_watch,
         }
+        # Nur wenn vorhanden: alte Zeilen sollen sich durch bloßes Speichern nicht ändern.
+        if event.eventim_ids:
+            attrs["eventim_ids"] = event.eventim_ids
         return EventRow(
             id=event.id,
             event_type="festival",
@@ -223,7 +227,12 @@ def event_to_row(event: Event) -> EventRow:
             "support": event.support,
             "tour_name": event.tour_name,
             "concerts": [
-                {k: v for k, v in c.to_dict().items() if k != "tags"} for c in event.concerts
+                {
+                    k: v
+                    for k, v in c.to_dict().items()
+                    if k != "tags" and not (k == "eventim_id" and v is None)
+                }
+                for c in event.concerts
             ],
         }
         concert_dates = [c.date for c in event.concerts if c.date]

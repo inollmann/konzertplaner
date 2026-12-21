@@ -111,6 +111,7 @@ Specs: `plans/benutzerkonten.md`, overridden in part by `plans/multi-user-0.5.md
 
 **Access to events**: all members (`event_members`) have equal rights, there is no owner. `_load_events()` in `events.py` is the only query that reads events for an account; go through it (`list_events`, `get_event`, `_require_event`). Not a member = 404, also for admins. The only exception is `list_notifications()`, which shows a few fields to people who were asked about a ticket.
 - `DELETE /api/events/<id>` only ends the own membership; the last member deletes the event.
+- Duplicates: `_signatures()` in `events.py` (tour artist + date + venue, festival name + start date, and the Eventim productId: `Concert.eventim_id` / `Festival.eventim_ids`, for older events derived from the Eventim ticket link). Own event JSON carries `duplicates: [{id, title}]`; merging is always explicit (`POST /api/events/<target>/merge`). Edits without the id fields keep the stored ids.
 - Personal: tags (`event_tags`), `note` (`event_members`), ratings and other kv values, `followed`. `comment` is shared.
 - Others see a person only as `{id, name, avatar}`. `name` is computed by `db.display_names()`; usernames are for admins only. Messages of ticket requests go only to sender and recipient.
 - **Friends** (`plans/freunde.md`): friends see each other's events in the feed, except those a member hid with the personal `event_members.friends_hidden`. Of a shared event a friend only sees the friends among its members, never notes, `comment`, other members, requests or tags of non-friends. `_readable_image` also allows posters/logos of such visible events.
@@ -167,9 +168,9 @@ Proxies `https://public-api.eventim.com` to dodge browser CORS. `_eventim_get()`
 
 CI (`.github/workflows/ci.yml`) runs on every push to `main` and on PRs across six jobs:
 - **Lint (ruff)**: `uv run ruff check` + `uv run ruff format --check`
-- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 559 tests; 7 e2e tests deselected by default via `-m "not e2e"`
+- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 587 tests; 7 e2e tests deselected by default via `-m "not e2e"`
 - **Typecheck (tsc)**: `npx tsc --noEmit` (uses `tsconfig.json`, `checkJs: true`)
-- **Tests (vitest)**: `npm test` — 265 tests across `static/js/*.test.js`
+- **Tests (vitest)**: `npm test` — 275 tests across `static/js/*.test.js`
 - **E2E (Playwright)**: `uv run pytest -m e2e` (chromium)
 - **Docker build**: `docker build .`
 

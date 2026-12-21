@@ -40,6 +40,7 @@ from validation import (
     clean_note,
     clean_text,
     event_from_payload,
+    eventim_id_from_link,
 )
 
 NOT_FOUND = "Event nicht gefunden"
@@ -107,6 +108,22 @@ def _load_events(s: Session, user_id: str, eid: str | None = None) -> list[Event
             "requests": requests[row.id],
         }
         events.append(ev)
+
+    # Doppelte Events der eigenen Liste, damit sie sich zusammenlegen lassen.
+    pool = events
+    if eid is not None:
+        pool = [
+            db.row_to_event(row)
+            for row in s.exec(
+                select(EventRow)
+                .join(EventMember, EventMember.event_id == EventRow.id)
+                .where(EventMember.user_id == user_id)
+            )
+        ]
+    names = catalogue.load_names(s)
+    index = _signature_index(pool, names)
+    for ev in events:
+        ev.meta["duplicates"] = _duplicates(ev, index, names)
     return events
 
 
@@ -489,19 +506,52 @@ def _concert_key(names: Names, c: Concert) -> tuple:
     return (c.date, *_venue_key(names, c.venue, c.city))
 
 
+def _link_ids(stored: Iterable[str | None], ticket_link: str | None) -> set[str]:
+    """Gespeicherte Eventim-IDs plus die aus dem Ticketlink (für ältere Events)."""
+    return {i for i in (*stored, eventim_id_from_link(ticket_link)) if i}
+
+
+def _concert_eventim_ids(c: Concert) -> set[str]:
+    return _link_ids([c.eventim_id], c.ticket_link)
+
+
 def _signatures(ev: Event, names: Names) -> set[tuple]:
-    """Two events are duplicates if they have a signature in common."""
+    """Two events are duplicates if they have a signature in common. Eventim
+    imports also match by their Eventim id, whatever was renamed since."""
     if isinstance(ev, Festival):
-        return {("festival", name_key(ev.name), ev.date)} if ev.date else set()
+        result = {("eventim", i) for i in _link_ids(ev.eventim_ids, ev.ticket_link)}
+        if ev.date:
+            result.add(("festival", name_key(ev.name), ev.date))
+        return result
     if not isinstance(ev, Tour):
         return set()
     artists = {name_key(a) for a in ev.artist}
-    return {
+    result = {
         ("tour", artist, *_concert_key(names, c))
         for artist in artists
         for c in ev.concerts
         if c.date and c.venue
     }
+    result.update(("eventim", i) for c in ev.concerts for i in _concert_eventim_ids(c))
+    return result
+
+
+def _signature_index(events: Iterable[Event], names: Names) -> dict[tuple, list[Event]]:
+    index: dict[tuple, list[Event]] = defaultdict(list)
+    for ev in events:
+        for signature in _signatures(ev, names):
+            index[signature].append(ev)
+    return index
+
+
+def _duplicates(ev: Event, index: dict[tuple, list[Event]], names: Names) -> list[dict]:
+    """The other events in `index` that `ev` duplicates, as {id, title}."""
+    found: dict[str, dict] = {}
+    for signature in _signatures(ev, names):
+        for other in index.get(signature, []):
+            if other.id != ev.id:
+                found[other.id] = {"id": other.id, "title": event_title(other)}
+    return list(found.values())
 
 
 def merge_event(target_id: str, source_id: str, user_id: str) -> Event:
@@ -531,6 +581,7 @@ def _merge(s: Session, target_id: str, source_id: str, user_id: str) -> None:
     if isinstance(target, Festival) and isinstance(source, Festival):
         _fill(target, source, ("logo", "price", "ticket_link", "time"))
         target.tags = _union(target.tags, source.tags)
+        target.eventim_ids = _union(target.eventim_ids, source.eventim_ids)
     elif isinstance(target, Tour) and isinstance(source, Tour):
         moved = _merge_concerts(target, source, names)
 
@@ -560,16 +611,22 @@ def _union(first: list, second: list) -> list:
 
 
 def _merge_concerts(target: Tour, source: Tour, names: Names) -> dict[str, str]:
-    """Match concerts by date and venue, filling gaps and adding missing ones."""
-    existing = {}
+    """Match concerts by Eventim id, else by date and venue, filling gaps and
+    adding missing ones."""
+    existing: dict[tuple, Concert] = {}
+    for c in target.concerts:
+        for i in _concert_eventim_ids(c):
+            existing.setdefault(("eventim", i), c)
     for c in target.concerts:
         existing.setdefault(_concert_key(names, c), c)
     used_ids = {c.id for c in target.concerts}
     moved = {}
     for c in source.concerts:
-        match = existing.get(_concert_key(names, c))
+        keys = [("eventim", i) for i in sorted(_concert_eventim_ids(c))]
+        keys.append(_concert_key(names, c))
+        match = next((existing[k] for k in keys if k in existing), None)
         if match:
-            _fill(match, c, ("price", "ticket_link", "time"))
+            _fill(match, c, ("price", "ticket_link", "time", "eventim_id"))
             match.tags = _union(match.tags, c.tags)
             moved[c.id] = match.id
             continue
@@ -717,26 +774,20 @@ def list_notifications(user_id: str) -> list[dict]:
             )
         }
         names = catalogue.load_names(s)
-        by_signature: dict[tuple, list[Event]] = defaultdict(list)
-        for ev in own.values():
-            for signature in _signatures(ev, names):
-                by_signature[signature].append(ev)
+        by_signature = _signature_index(own.values(), names)
 
         result = []
         for n in rows:
             req = requests.get(n.request_id)
             ev = events.get(n.event_id)
-            duplicates: dict[str, dict] = {}
+            duplicates: list[dict] = []
             # Only worth suggesting where the account has, or is offered, the event.
             if (
                 ev
                 and n.type in ("share", "ticket_request")
                 and (ev.id in own or (req and req.status == "pending"))
             ):
-                for signature in _signatures(ev, names):
-                    for other in by_signature.get(signature, []):
-                        if other.id != ev.id:
-                            duplicates[other.id] = {"id": other.id, "title": event_title(other)}
+                duplicates = _duplicates(ev, by_signature, names)
             item = {
                 "id": n.id,
                 "type": n.type,
@@ -754,7 +805,7 @@ def list_notifications(user_id: str) -> list[dict]:
                 }
                 if req
                 else None,
-                "duplicates": list(duplicates.values()),
+                "duplicates": duplicates,
             }
             if n.type == "friend_request":
                 item["friend_status"] = friends.get(n.actor_id)

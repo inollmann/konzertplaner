@@ -21,7 +21,7 @@ import { state, getEvent } from './state.js';
 import { esc, localIso, parseDate, fmtDateShort, fmtDateLong, fmtPrice, wallLayout, eventLatestDate, eventEarliestDate, venueMapHtml, nextUpcomingDate, daysBetween, fmtCountdown, fmtMonthHeader, concertLineup, chipsThatFit, favouriteCheck, favouritesFirst, jsArg, safeUrl, imgUrl } from './utils.js';
 import { isMe, nameList, otherMembers, sharingEnabled } from './access.js';
 import { avatarStackHtml, concertPeople, eventPeople, peopleText, showsPeople } from './avatar.js';
-import { ownRequestsHtml } from './sharing.js';
+import { ownRequestsHtml, duplicateHintHtml } from './sharing.js';
 import { posterEl, openLightbox } from './ui.js';
 import { icon } from './icons.js';
 import { getRating, ratingBarHtml, renderDetailRatings } from './ratings.js';
@@ -584,6 +584,7 @@ export function buildDetailHTML(ev) {
         </div>
       </div>
       ${detailShareHtml(ev)}
+      ${duplicateHintHtml(ev)}
       <div class="detail-concerts">
         <div class="detail-concert-item">
           <div class="date-block festival-date">
@@ -677,6 +678,7 @@ export function buildDetailHTML(ev) {
       </div>
     </div>
     ${detailShareHtml(ev)}
+      ${duplicateHintHtml(ev)}
     <div class="detail-concerts">${concHtml}</div>
     ${commentBlock}`;
 }

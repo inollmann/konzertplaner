@@ -98,6 +98,7 @@ class Tour(Event):
         tags: list | None = None,
         support_present: list | None = None,
         ticket_link: str | None = None,
+        eventim_id: str | None = None,
     ) -> "Concert":
         """
         support_present: subset of self.support that plays this specific date.
@@ -118,6 +119,7 @@ class Tour(Event):
             artist=main_artist,
             support_present=support_present if support_present is not None else list(self.support),
             ticket_link=ticket_link,
+            eventim_id=eventim_id,
         )
         self.concerts.append(concert)
         return concert
@@ -220,9 +222,12 @@ class Festival(Event):
         poster: str | None = None,
         logo: str | None = None,
         comment: str = "",
+        eventim_ids: list | None = None,
     ):
         super().__init__(name=name, poster=poster, comment=comment)
         self.logo: str | None = logo
+        # Eventim-productIds; ein Festival kann aus mehreren Produkten importiert sein.
+        self.eventim_ids: list = eventim_ids or []
         self.city: str = city
         self.venue: str = venue
         self.date: str = date
@@ -247,6 +252,7 @@ class Festival(Event):
                 "bands_to_watch": self.bands_to_watch,
                 "tags": self.tags,
                 "logo": self.logo,
+                "eventim_ids": self.eventim_ids,
             }
         )
         return d
@@ -267,6 +273,7 @@ class Festival(Event):
             poster=data.get("poster"),
             logo=data.get("logo"),
             comment=data.get("comment", ""),
+            eventim_ids=data.get("eventim_ids") or [],
         )
         fest.id = data["id"]
         return fest
@@ -310,6 +317,7 @@ class Concert:
         artist: str | None = None,
         support_present: list | None = None,
         ticket_link: str | None = None,
+        eventim_id: str | None = None,
     ):
         self.id: str = str(uuid.uuid4())
         self.date = date
@@ -325,6 +333,7 @@ class Concert:
         # which support acts are present at this specific date
         self.support_present: list = support_present if support_present is not None else []
         self.ticket_link: str | None = ticket_link
+        self.eventim_id: str | None = eventim_id  # Eventim-productId des Termins
 
     def to_dict(self) -> dict:
         return {
@@ -341,6 +350,7 @@ class Concert:
             "artist": self.artist,
             "support_present": self.support_present,
             "ticket_link": self.ticket_link,
+            "eventim_id": self.eventim_id,
         }
 
     @classmethod
@@ -358,6 +368,7 @@ class Concert:
             artist=data.get("artist"),
             support_present=data.get("support_present", []),
             ticket_link=data.get("ticket_link"),
+            eventim_id=data.get("eventim_id"),
         )
         c.id = data["id"]
         return c

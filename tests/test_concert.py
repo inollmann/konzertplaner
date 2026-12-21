@@ -560,7 +560,9 @@ def test_concert_to_dict_keys_and_values():
         "artist",
         "support_present",
         "ticket_link",
+        "eventim_id",
     }
+    assert d["eventim_id"] is None
     assert d["date"] == "2026-09-01"
     assert d["end_date"] == "2026-09-02"
     assert d["time"] == "20:00"

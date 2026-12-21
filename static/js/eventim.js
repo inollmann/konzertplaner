@@ -18,7 +18,7 @@ import { openModal, closeModal, switchTab, showAlert } from './ui.js';
 import { fetchAll, apiCall } from './api.js';
 import { getLocationCity, getPreferredCities } from './tools.js';
 import { icon } from './icons.js';
-import { festivalFromEventim } from './event-convert.js';
+import { festivalFromEventim, tourFromEventim } from './event-convert.js';
 
 let _searchTimeout = null;
 let _currentSearchPage = 1;
@@ -272,25 +272,7 @@ export async function importEventimTour() {
   if (_selectedConcerts.size === 0) { showAlert('Bitte mindestens einen Termin auswählen.'); return; }
 
   const selected = _currentTour.concerts.filter((_, i) => _selectedConcerts.has(i));
-  const payload = _currentTour.is_festival ? festivalFromEventim(selected) : {
-    event_type: 'tour',
-    artist:     _currentTour.artist,
-    tour_name:  _currentTour.tour_name || _currentTour.artist,
-    support:    [],
-    poster:     null,
-    comment:    '',
-    concerts:   selected.map(c => ({
-      date:           c.date || '',
-      time:           c.time || null,
-      end_date:       null,
-      city:           c.city || '',
-      venue:          c.venue || '',
-      price:          null,
-      ticket_link:    c.link || null,
-      tags:           [],
-      support_present: [],
-    })),
-  };
+  const payload = _currentTour.is_festival ? festivalFromEventim(selected) : tourFromEventim(_currentTour, selected);
 
   try {
     await apiCall('/api/events', 'POST', payload);

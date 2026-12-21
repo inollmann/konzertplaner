@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cleanFestivalName, festivalFromEventim, tourToFestival, festivalToTour } from './event-convert.js';
+import { cleanFestivalName, festivalFromEventim, tourFromEventim, eventimId, tourToFestival, festivalToTour } from './event-convert.js';
 
 describe('cleanFestivalName', () => {
   it('strips ticket suffix and title-cases uppercase', () => {
@@ -52,6 +52,36 @@ describe('festivalToTour', () => {
   it('maps fields', () => {
     const t = festivalToTour({ name: 'F', date: '2026-07-01', end_date: '2026-07-03', time: '10:00', city: 'C', venue: 'V', price: 5, ticket_link: 'l', tags: ['t'], poster: 'p', comment: 'c', note: 'n' });
     expect(t).toMatchObject({ event_type: 'tour', artist: ['F'], tour_name: 'F', support: [], poster: 'p', comment: 'c', note: 'n' });
-    expect(t.concerts).toEqual([{ date: '2026-07-01', end_date: '2026-07-03', time: '10:00', city: 'C', venue: 'V', price: 5, ticket_link: 'l', tags: ['t'], support_present: [] }]);
+    expect(t.concerts).toEqual([{ date: '2026-07-01', end_date: '2026-07-03', time: '10:00', city: 'C', venue: 'V', price: 5, ticket_link: 'l', eventim_id: null, tags: ['t'], support_present: [] }]);
+  });
+});
+
+describe('Eventim-IDs', () => {
+  it('accepts only digits', () => {
+    expect(eventimId('20145678')).toBe('20145678');
+    expect(eventimId(20145678)).toBe('20145678');
+    expect(eventimId('p1')).toBeNull();
+    expect(eventimId('')).toBeNull();
+    expect(eventimId(undefined)).toBeNull();
+    expect(eventimId('1'.repeat(21))).toBeNull();
+  });
+  it('festival import sends all product ids', () => {
+    const c = { name: 'VAINSTREAM', date: '2027-06-26', city: 'Münster', venue: 'Hawerkamp', link: '/b', attractions: [] };
+    const f = festivalFromEventim([{ ...c, productId: '222' }, { ...c, date: '2027-06-25', productId: '111' }, { ...c, productId: 'x' }, { ...c, productId: '111' }]);
+    expect(f.eventim_ids).toEqual(['111', '222']);
+  });
+  it('tour import sends one id per concert', () => {
+    const t = tourFromEventim({ artist: 'Band', tour_name: '' }, [
+      { productId: '123456', date: '2026-09-01', time: '20:00', city: 'Köln', venue: 'Palladium', link: 'https://www.eventim.de/event/x-123456/' },
+      { productId: null, date: '2026-09-02', city: 'Berlin', venue: 'Arena' },
+    ]);
+    expect(t).toMatchObject({ event_type: 'tour', artist: 'Band', tour_name: 'Band' });
+    expect(t.concerts.map(c => c.eventim_id)).toEqual(['123456', null]);
+    expect(t.concerts[0]).toMatchObject({ date: '2026-09-01', time: '20:00', ticket_link: 'https://www.eventim.de/event/x-123456/', tags: [] });
+  });
+  it('survive conversion', () => {
+    const f = tourToFestival({ artist: ['A'], concerts: [{ date: '2026-08-01', eventim_id: '1' }, { date: '2026-08-02', eventim_id: '2' }, { date: '2026-08-03' }] });
+    expect(f.eventim_ids).toEqual(['1', '2']);
+    expect(festivalToTour({ name: 'F', eventim_ids: ['1', '2'] }).concerts[0].eventim_id).toBe('1');
   });
 });

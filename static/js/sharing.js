@@ -6,7 +6,7 @@
 // ══════════════════════════════════════════════════════════════════════
 
 import { state, getEvent } from './state.js';
-import { esc, fmtDateShort } from './utils.js';
+import { esc, fmtDateShort, jsArg } from './utils.js';
 import { openModal, closeModal, showAlert, showConfirm } from './ui.js';
 import { apiCall, deleteEvent, reloadEvents, replaceEvent, withServerRatings, handleEventError } from './api.js';
 import { isAdmin, isMe, leaveConsequence } from './access.js';
@@ -199,6 +199,53 @@ export function openMergeModal(notifId) {
   askMerge(notif, from => {
     if (from) run(() => withServerRatings(() => apiCall(`/api/events/${encodeURIComponent(notif.event.id)}/merge`, 'POST', { from })));
   });
+}
+
+/**
+ * Richtung beim Zusammenlegen zweier eigener Duplikate: in das Event mit mehr
+ * Beteiligten (das geteilte), bei Gleichstand in das ältere.
+ * @param {any} a
+ * @param {any} b
+ * @param {any[]} events eigene Events in der Reihenfolge des Servers (älteste zuerst)
+ * @returns {{target: any, source: any}}
+ */
+export function mergeDirection(a, b, events) {
+  const count = ev => (ev.members || []).length;
+  if (count(a) !== count(b)) return count(a) > count(b) ? { target: a, source: b } : { target: b, source: a };
+  const age = ev => { const i = events.findIndex(e => e.id === ev.id); return i < 0 ? Infinity : i; };
+  return age(a) <= age(b) ? { target: a, source: b } : { target: b, source: a };
+}
+
+/**
+ * Hinweis in der Detailansicht, wenn das Event doppelt in der eigenen Liste steht.
+ * @param {any} ev
+ * @returns {string}
+ */
+export function duplicateHintHtml(ev) {
+  const dups = (ev.duplicates || []).filter(d => getEvent(d.id));
+  if (!dups.length) return '';
+  return dups.map(d => `<div class="detail-share-row detail-duplicate">
+    <span class="detail-share-info">Dieses Event steht doppelt in deiner Liste: ${esc(d.title)}</span>
+    <button class="btn-sm" onclick="mergeDuplicate(${jsArg(ev.id)},${jsArg(d.id)})">Zusammenlegen</button>
+  </div>`).join('');
+}
+
+/**
+ * Zwei eigene Duplikate nach Rückfrage zusammenlegen.
+ * @param {string} eventId
+ * @param {string} otherId
+ */
+export function mergeDuplicate(eventId, otherId) {
+  const ev = getEvent(eventId), other = getEvent(otherId);
+  if (!ev || !other) return;
+  const { target, source } = mergeDirection(ev, other, state.allEvents);
+  const shared = (target.members || []).length > 1 ? ' geteilte' : '';
+  showConfirm(`„${eventTitle(source)}“ in das${shared} Event „${eventTitle(target)}“ zusammenlegen? `
+    + 'Deine Tags, Bewertungen und persönlichen Notizen ziehen um, der andere Eintrag verschwindet aus deiner Liste.',
+  async () => {
+    const ok = await run(() => withServerRatings(() => apiCall(`/api/events/${encodeURIComponent(target.id)}/merge`, 'POST', { from: source.id })));
+    if (ok && state.openDetailId === source.id) window.openDetail?.(target.id);
+  }, 'Zusammenlegen');
 }
 
 // ── Verlassen ─────────────────────────────────────────────────────────

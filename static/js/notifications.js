@@ -19,6 +19,7 @@ import { loadNotifications } from './notif-sync.js';
 import { openMergeModal } from './sharing.js';
 import { openDetail } from './list.js';
 import { friendAction, openFriendsTab } from './friends.js';
+import { eventimId } from './event-convert.js';
 
 let _notifImportData = null;
 let _lastEventimCheck = {};
@@ -258,7 +259,8 @@ export async function importNotifEvent() {
   try {
     await apiCall('/api/events', 'POST', {event_type:'tour',artist:artistName,tour_name:c.name||artistName,
       support:[],poster:null,comment:'',concerts:[{date:c.date||'',time:c.time||null,end_date:null,
-      city:c.city||'',venue:c.venue||c.name||'',price:null,ticket_link:c.link||null,tags:[],support_present:[]}]});
+      city:c.city||'',venue:c.venue||c.name||'',price:null,ticket_link:c.link||null,eventim_id:eventimId(c.productId),
+      tags:[],support_present:[]}]});
   } catch (err) { showAlert(err.message, 'Fehler'); return; }
   closeModal('notif-event-modal');
   await fetchAll();

@@ -20,6 +20,11 @@ _ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _PRICE_RE = re.compile(r"[0-9]{1,9}([.,][0-9]{1,2})?")
 _USERNAME_RE = re.compile(r"[a-z0-9._-]{2,32}")
+_EVENTIM_ID_RE = re.compile(r"[0-9]{1,20}")
+MAX_EVENTIM_IDS = 50  # Eventim-Produkte pro Festival
+# Ticketlink eines Eventim-Termins: …/event/<name>-<productId>/ (eventim.de/.at/.ch).
+_EVENTIM_HOST_RE = re.compile(r"(www\.)?eventim\.(de|at|ch)")
+_EVENTIM_PATH_RE = re.compile(r"(/[a-z]{2})?/event/[^/]*-([0-9]{6,20})/?")
 # Control characters and lone surrogates (which no database can store).
 _BAD_CHARS_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\ud800-\udfff]")
 
@@ -100,6 +105,42 @@ def clean_link(value) -> str | None:
         return None
 
 
+def clean_eventim_id(value) -> str | None:
+    """Eine Eventim-productId (nur Ziffern) oder None; alles andere wird abgelehnt."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, int) and not isinstance(value, bool):
+        value = str(value)
+    if isinstance(value, str) and _EVENTIM_ID_RE.fullmatch(value):
+        return value
+    raise ApiError(400, "Ungültige Anfrage")
+
+
+def clean_eventim_ids(value) -> list[str]:
+    if value is None:
+        return []
+    if not isinstance(value, list) or len(value) > MAX_EVENTIM_IDS:
+        raise ApiError(400, "Ungültige Anfrage")
+    return list(dict.fromkeys(i for i in map(clean_eventim_id, value) if i))
+
+
+def eventim_id_from_link(link) -> str | None:
+    """Die productId am Ende eines Eventim-Ticketlinks, sonst None. Für Events,
+    die angelegt wurden, bevor die ID gespeichert wurde."""
+    if not isinstance(link, str):
+        return None
+    try:
+        parts = urlsplit(link.strip())
+    except ValueError:
+        return None
+    if parts.scheme not in ("http", "https") or not _EVENTIM_HOST_RE.fullmatch(
+        parts.hostname or ""
+    ):
+        return None
+    match = _EVENTIM_PATH_RE.fullmatch(parts.path.lower())
+    return match.group(2) if match else None
+
+
 def clean_image_id(value) -> str | None:
     try:
         return str(uuid.UUID(value)) if isinstance(value, str) else None
@@ -164,6 +205,11 @@ def event_from_payload(data: dict, current: Event | None = None) -> Event:
         ev = Festival(name="") if event_type == "festival" else Tour()
         if current:
             ev.id, ev.poster, ev.comment = current.id, current.poster, current.comment
+            # Die Eventim-IDs gehen beim Umwandeln nicht verloren.
+            if isinstance(ev, Festival) and isinstance(current, Tour):
+                ev.eventim_ids = list(
+                    dict.fromkeys(c.eventim_id for c in current.concerts if c.eventim_id)
+                )
             # Fallback when the client does not send a new name.
             if isinstance(ev, Tour):
                 ev.artist = [current.name]
@@ -177,6 +223,8 @@ def event_from_payload(data: dict, current: Event | None = None) -> Event:
         _apply_festival(ev, data)
     elif isinstance(ev, Tour):
         _apply_tour(ev, data)
+        if isinstance(current, Festival) and current.eventim_ids and len(ev.concerts) == 1:
+            ev.concerts[0].eventim_id = ev.concerts[0].eventim_id or current.eventim_ids[0]
     return ev
 
 
@@ -196,6 +244,7 @@ def _apply_festival(ev: Festival, data: dict) -> None:
         ("bands_to_watch", clean_names),
         ("tags", clean_tags),
         ("logo", clean_image_id),
+        ("eventim_ids", clean_eventim_ids),
     ):
         if key in data:
             setattr(ev, key, clean(data[key]))
@@ -216,6 +265,7 @@ def _apply_tour(ev: Tour, data: dict) -> None:
     if not isinstance(concerts, list) or len(concerts) > MAX_ITEMS:
         raise ApiError(400, "Ungültige Konzertliste")
     old_tags = {c.id: c.tags for c in ev.concerts}
+    old_eventim = {c.id: c.eventim_id for c in ev.concerts}
     seen: set[str] = set()
     ev.concerts = []
     for c in concerts:
@@ -237,3 +287,7 @@ def _apply_tour(ev: Tour, data: dict) -> None:
             concert.id = cid
         seen.add(concert.id)
         concert.tags = clean_tags(c["tags"]) if "tags" in c else old_tags.get(concert.id, [])
+        # Der Editor kennt die Eventim-ID nicht: fehlt sie, bleibt die gespeicherte.
+        concert.eventim_id = (
+            clean_eventim_id(c["eventim_id"]) if "eventim_id" in c else old_eventim.get(concert.id)
+        )

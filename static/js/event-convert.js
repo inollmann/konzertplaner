@@ -24,6 +24,47 @@ export function cleanFestivalName(name) {
 }
 
 /**
+ * Eventim-productId als String, wenn sie nur aus Ziffern besteht, sonst null.
+ * Der Server lehnt alles andere ab.
+ * @param {any} value
+ * @returns {string|null}
+ */
+export function eventimId(value) {
+  const id = String(value ?? '');
+  return /^[0-9]{1,20}$/.test(id) ? id : null;
+}
+
+/**
+ * Baut aus ausgewählten Eventim-Terminen ein Tour-Payload; jedes Konzert
+ * merkt sich seine Eventim-ID, damit Duplikate erkannt werden.
+ * @param {{artist: string, tour_name?: string}} tour Eintrag aus /api/eventim/search
+ * @param {any[]} selected Concert-Einträge daraus
+ * @returns {any}
+ */
+export function tourFromEventim(tour, selected) {
+  return {
+    event_type: 'tour',
+    artist:     tour.artist,
+    tour_name:  tour.tour_name || tour.artist,
+    support:    [],
+    poster:     null,
+    comment:    '',
+    concerts:   selected.map(c => ({
+      date:           c.date || '',
+      time:           c.time || null,
+      end_date:       null,
+      city:           c.city || '',
+      venue:          c.venue || '',
+      price:          null,
+      ticket_link:    c.link || null,
+      eventim_id:     eventimId(c.productId),
+      tags:           [],
+      support_present: [],
+    })),
+  };
+}
+
+/**
  * Baut aus ausgewählten Eventim-Terminen EIN Festival-Payload.
  * @param {any[]} selected Concert-Einträge aus /api/eventim/search
  * @returns {any}
@@ -61,6 +102,7 @@ export function festivalFromEventim(selected) {
     poster: null,
     logo: null,
     comment: '',
+    eventim_ids: dedupe(sorted.map(c => eventimId(c.productId))),
   };
 }
 
@@ -95,6 +137,7 @@ export function tourToFestival(tour) {
     tags: dedupe(tour.tags || [], ...concerts.map(c => c.tags || [])),
     poster: tour.poster || null,
     logo: null,
+    eventim_ids: dedupe(concerts.map(c => c.eventim_id)),
     comment: tour.comment || '',
     note: tour.note || '',
     friends_hidden: !!tour.friends_hidden,
@@ -120,6 +163,7 @@ export function festivalToTour(fest) {
       venue: fest.venue || '',
       price: fest.price ?? null,
       ticket_link: fest.ticket_link || null,
+      eventim_id: (fest.eventim_ids || [])[0] || null,
       tags: [...(fest.tags || [])],
       support_present: [],
     }],
