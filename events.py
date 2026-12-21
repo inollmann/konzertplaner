@@ -24,6 +24,7 @@ from models import (
     EventMember,
     EventRow,
     EventTag,
+    Friendship,
     Image,
     Notification,
     TicketRequest,
@@ -32,7 +33,14 @@ from models import (
     UserKv,
     UserSession,
 )
-from validation import MAX_ITEMS, ApiError, clean_note, clean_text, event_from_payload
+from validation import (
+    MAX_ITEMS,
+    ApiError,
+    clean_flag,
+    clean_note,
+    clean_text,
+    event_from_payload,
+)
 
 NOT_FOUND = "Event nicht gefunden"
 MAX_NOTIFICATIONS = 100
@@ -46,7 +54,7 @@ def _load_events(s: Session, user_id: str, eid: str | None = None) -> list[Event
     """Events `user_id` is a member of, with the account's own tags and, in
     `meta`, what it may know about the other members."""
     query = (
-        select(EventRow, EventMember.note)
+        select(EventRow, EventMember.note, EventMember.friends_hidden)
         .join(EventMember, EventMember.event_id == EventRow.id)
         .where(EventMember.user_id == user_id)
         .order_by(EventRow.created_at, EventRow.id)
@@ -82,7 +90,7 @@ def _load_events(s: Session, user_id: str, eid: str | None = None) -> list[Event
             requests[req.event_id].append(_request_json(req, people, user_id))
 
     events = []
-    for row, note in rows:
+    for row, note, friends_hidden in rows:
         ev = db.row_to_event(row, tags[row.id, user_id])
         attendees: dict[str, list[dict]] = defaultdict(list)
         for uid in members[row.id]:
@@ -93,6 +101,7 @@ def _load_events(s: Session, user_id: str, eid: str | None = None) -> list[Event
         ev.meta = {
             "rev": row.updated_at.replace(tzinfo=None).isoformat(timespec="microseconds"),
             "note": note,
+            "friends_hidden": friends_hidden,
             "members": [people[uid] for uid in members[row.id]],
             "attendees": attendees,
             "requests": requests[row.id],
@@ -189,29 +198,46 @@ def _delete_requests(s: Session, *conditions) -> None:
 
 
 def _set_note(s: Session, eid: str, user_id: str, note: str) -> None:
+    _set_personal(s, eid, user_id, note=note)
+
+
+def _set_personal(s: Session, eid: str, user_id: str, **values) -> None:
+    """Set personal fields of the account's membership (note, friends_hidden)."""
     s.execute(
         update(EventMember)
         .where(EventMember.event_id == eid, EventMember.user_id == user_id)
-        .values(note=note)
+        .values(**values)
     )
+
+
+def _personal_fields(data: dict) -> dict:
+    """The personal fields contained in a payload; they do not change `rev`."""
+    fields = {}
+    if "note" in data:
+        fields["note"] = clean_note(data["note"])
+    if "friends_hidden" in data:
+        fields["friends_hidden"] = clean_flag(data["friends_hidden"])
+    return fields
 
 
 def create_event(data: dict, user_id: str) -> Event:
     """Create an event in the list of `user_id`. The id is always generated here."""
     ev = event_from_payload(data)
+    personal = _personal_fields(data)
     with db.write_session() as s:
         db.require_images(s, user_id, db.event_images(ev))
         catalogue.canonicalise(s, ev)
         s.add(db.event_to_row(ev))
-        note = clean_note(data.get("note"))
-        s.add(EventMember(event_id=ev.id, user_id=user_id, added_by=user_id, note=note))
+        s.add(EventMember(event_id=ev.id, user_id=user_id, added_by=user_id, **personal))
         _save_tags(s, ev, user_id)
         return _reload_event(s, ev.id, user_id)
 
 
 def update_event(eid: str, user_id: str, data: dict) -> Event:
     """Apply a (partial) update. If `data` contains a `rev` that is no longer
-    current, nothing is written (409). Own tags and note do not change `rev`."""
+    current, nothing is written (409). Own tags, note and `friends_hidden` do
+    not change `rev`."""
+    personal = _personal_fields(data)
     with db.write_session() as s:
         ev = _require_event(s, eid, user_id)
         if data.get("rev") is not None and data["rev"] != ev.meta["rev"]:
@@ -223,8 +249,8 @@ def update_event(eid: str, user_id: str, data: dict) -> Event:
         names = catalogue.canonicalise(s, ev)
         _keep_ratings(s, eid, old_acts, names)
         db.store_event(s.get_one(EventRow, eid), ev)
-        if "note" in data:
-            _set_note(s, eid, user_id, clean_note(data["note"]))
+        if personal:
+            _set_personal(s, eid, user_id, **personal)
         _save_tags(s, ev, user_id)
         _drop_removed_concerts(s, ev)
         return _reload_event(s, eid, user_id)
@@ -328,6 +354,17 @@ def delete_user(user_id: str, acting_id: str) -> None:
         user = db.require_manageable(s, user_id, acting_id)
         for eid in s.exec(select(EventMember.event_id).where(EventMember.user_id == user_id)).all():
             _leave(s, eid, user_id)
+        s.execute(
+            delete(Friendship).where(
+                or_(Friendship.user_a == user_id, Friendship.user_b == user_id)
+            )
+        )
+        s.execute(
+            delete(Notification).where(
+                Notification.actor_id == user_id,
+                Notification.type.in_(("friend_request", "friend_accepted")),
+            )
+        )
         _delete_requests(
             s, or_(TicketRequest.from_user == user_id, TicketRequest.to_user == user_id)
         )
@@ -586,7 +623,7 @@ def _notify(
     user_id: str,
     kind: str,
     actor_id: str,
-    event_id: str,
+    event_id: str | None,
     request_id: str | None = None,
 ) -> None:
     s.add(
@@ -669,6 +706,16 @@ def list_notifications(user_id: str) -> list[dict]:
                 .order_by(EventRow.created_at, EventRow.id)
             )
         }
+        # Open requests to the account, by who asked, and accepted friendships.
+        friends = {
+            (f.user_b if f.user_a == user_id else f.user_a): f.status
+            for f in s.exec(
+                select(Friendship).where(
+                    or_(Friendship.user_a == user_id, Friendship.user_b == user_id),
+                    or_(Friendship.status == "accepted", Friendship.requested_by != user_id),
+                )
+            )
+        }
         names = catalogue.load_names(s)
         by_signature: dict[tuple, list[Event]] = defaultdict(list)
         for ev in own.values():
@@ -690,27 +737,28 @@ def list_notifications(user_id: str) -> list[dict]:
                     for other in by_signature.get(signature, []):
                         if other.id != ev.id:
                             duplicates[other.id] = {"id": other.id, "title": event_title(other)}
-            result.append(
-                {
-                    "id": n.id,
-                    "type": n.type,
-                    "read": n.read,
-                    "created_at": db.as_utc(n.created_at).isoformat(timespec="seconds"),
-                    "actor": people.get(n.actor_id),
-                    "event": _event_summary(ev, req.concert_id if req else "", ev.id in own)
-                    if ev
-                    else None,
-                    "request": {
-                        "id": req.id,
-                        "status": req.status,
-                        "message": req.message,
-                        "concert_id": req.concert_id or None,
-                    }
-                    if req
-                    else None,
-                    "duplicates": list(duplicates.values()),
+            item = {
+                "id": n.id,
+                "type": n.type,
+                "read": n.read,
+                "created_at": db.as_utc(n.created_at).isoformat(timespec="seconds"),
+                "actor": people.get(n.actor_id),
+                "event": _event_summary(ev, req.concert_id if req else "", ev.id in own)
+                if ev
+                else None,
+                "request": {
+                    "id": req.id,
+                    "status": req.status,
+                    "message": req.message,
+                    "concert_id": req.concert_id or None,
                 }
-            )
+                if req
+                else None,
+                "duplicates": list(duplicates.values()),
+            }
+            if n.type == "friend_request":
+                item["friend_status"] = friends.get(n.actor_id)
+            result.append(item)
         return result
 
 

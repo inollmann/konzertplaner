@@ -97,6 +97,7 @@ export function tourToFestival(tour) {
     logo: null,
     comment: tour.comment || '',
     note: tour.note || '',
+    friends_hidden: !!tour.friends_hidden,
   };
 }
 
@@ -125,5 +126,6 @@ export function festivalToTour(fest) {
     poster: fest.poster || null,
     comment: fest.comment || '',
     note: fest.note || '',
+    friends_hidden: !!fest.friends_hidden,
   };
 }

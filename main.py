@@ -51,6 +51,14 @@ from events import (
     update_event,
     withdraw_ticket_request,
 )
+from friends import (
+    accept_friend,
+    decline_friend,
+    friend_feed,
+    list_friends,
+    remove_friend,
+    request_friend,
+)
 from upgrade import init_db
 from validation import ApiError, clean_note, clean_tags
 
@@ -538,6 +546,43 @@ def get_directory():
     if not auth_enabled(app):
         return jsonify([])
     return jsonify(list_directory(current_user().id))
+
+
+# ── Friends ───────────────────────────────────────────────────────────────────
+
+
+@app.route("/api/friends", methods=["GET"])
+def get_friends():
+    return jsonify(list_friends(current_user().id))
+
+
+@app.route("/api/friends/requests", methods=["POST"])
+def request_friend_route():
+    status = request_friend(current_user().id, _text_field(json_body(), "user_id"))
+    return jsonify({"status": status})
+
+
+@app.route("/api/friends/<uid>/accept", methods=["POST"])
+def accept_friend_route(uid):
+    accept_friend(current_user().id, uid)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/friends/<uid>/decline", methods=["POST"])
+def decline_friend_route(uid):
+    decline_friend(current_user().id, uid)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/friends/<uid>", methods=["DELETE"])
+def remove_friend_route(uid):
+    remove_friend(current_user().id, uid)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/friends/feed", methods=["GET"])
+def get_friend_feed():
+    return jsonify(friend_feed(current_user().id))
 
 
 # ── Catalogue: Artists ────────────────────────────────────────────────────────

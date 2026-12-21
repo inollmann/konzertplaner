@@ -147,6 +147,7 @@ class EventMember(SQLModel, table=True):
     added_by: str | None = None
     created_at: datetime = _tz_datetime(default_factory=_utcnow)
     note: str = ""  # personal, never shown to anybody else
+    friends_hidden: bool = False  # personal: not shown to the own friends
 
 
 class TicketRequest(SQLModel, table=True):
@@ -181,12 +182,28 @@ class Notification(SQLModel, table=True):
 
     id: str = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
     user_id: str = Field(index=True)
-    type: str = ""  # 'share' | 'ticket_request' | 'ticket_accepted' | 'ticket_declined'
+    # 'share' | 'ticket_request' | 'ticket_accepted' | 'ticket_declined'
+    # | 'friend_request' | 'friend_accepted'
+    type: str = ""
     actor_id: str | None = None
     event_id: str | None = None
     request_id: str | None = None
     read: bool = False
     created_at: datetime = _tz_datetime(default_factory=_utcnow)
+
+
+class Friendship(SQLModel, table=True):
+    """Two accounts that see each other's events. The pair is stored sorted
+    (`user_a < user_b`), so there is one row per pair."""
+
+    __tablename__ = "friendships"
+
+    user_a: str = Field(primary_key=True)
+    user_b: str = Field(primary_key=True, index=True)
+    requested_by: str = ""
+    status: str = "pending"  # 'pending' | 'accepted'
+    created_at: datetime = _tz_datetime(default_factory=_utcnow)
+    accepted_at: datetime | None = _tz_datetime(default=None, nullable=True)
 
 
 class CatalogueAlias(SQLModel, table=True):
@@ -255,6 +272,7 @@ def add_missing_columns(connection) -> None:
         ("users", "last_name", "VARCHAR DEFAULT '' NOT NULL"),
         ("users", "avatar_id", uuid_type),
         ("user_invites", "created_by", "VARCHAR"),
+        ("event_members", "friends_hidden", "BOOLEAN DEFAULT FALSE NOT NULL"),
     ):
         if column not in {c["name"] for c in inspector.get_columns(table)}:
             connection.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}")

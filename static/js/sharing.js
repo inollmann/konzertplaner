@@ -13,6 +13,7 @@ import { isAdmin, isMe, leaveConsequence } from './access.js';
 import { avatarHtml, concertPeople } from './avatar.js';
 import { loadNotifications } from './notif-sync.js';
 import { icon } from './icons.js';
+import { friendsFirst } from './friends.js';
 
 const $ = id => document.getElementById(id);
 const NOTE_MAX = 10000;
@@ -63,6 +64,19 @@ function personRowHtml(person, { type, name, checked = false, disabled = false, 
   </label>`;
 }
 
+/**
+ * Personen in zwei Abschnitten: Freunde zuerst, dann alle anderen. Ohne
+ * Freunde entfällt die Überschrift.
+ * @param {any[]} people
+ * @param {(p: any) => string} row
+ */
+function personGroupsHtml(people, row) {
+  const { friends, others } = friendsFirst(people);
+  if (!friends.length) return others.map(row).join('');
+  const group = (title, list) => (list.length ? `<div class="sec-label person-group">${title}</div>${list.map(row).join('')}` : '');
+  return group('Freunde', friends) + group('Weitere Personen', others);
+}
+
 const checkedValues = id => [...$(id).querySelectorAll('input:checked:not(:disabled)')].map(i => i.value);
 
 // ── Teilen ────────────────────────────────────────────────────────────
@@ -75,10 +89,11 @@ export async function openShareModal(eventId) {
     if (!ev) return;
     const members = new Set((ev.members || []).map(p => p.id));
     _shareEventId = eventId;
-    $('share-list').innerHTML = directory.length ? directory.map(p => personRowHtml(p, {
+    const row = p => personRowHtml(p, {
       type: 'checkbox', name: 'share-user', checked: members.has(p.id), disabled: members.has(p.id),
       info: members.has(p.id) ? 'Hat das Event bereits' : '',
-    })).join('') : noAccountsHtml();
+    });
+    $('share-list').innerHTML = directory.length ? personGroupsHtml(directory, row) : noAccountsHtml();
     $('share-save').hidden = directory.every(p => members.has(p.id));
     openModal('share-modal');
   } catch (err) { showAlert(err.message, 'Fehler'); }
@@ -111,11 +126,11 @@ export async function openTicketModal(eventId, concertId = '') {
     _ticket = { eventId, concertId };
     $('ticket-event').textContent = [eventTitle(ev), where.date ? fmtDateShort(where.date, { weekday: true }) : '', where.venue, where.city]
       .filter(Boolean).join(' · ');
-    $('ticket-list').innerHTML = directory.length ? directory.map(p => {
+    $('ticket-list').innerHTML = directory.length ? personGroupsHtml(directory, p => {
       const a = people.get(p.id);
       const info = a?.status === 'tickets' ? 'Hat schon Tickets' : a?.pending ? 'Schon angefragt' : '';
       return personRowHtml(p, { type: 'radio', name: 'ticket-user', disabled: !!info, info });
-    }).join('') : noAccountsHtml();
+    }) : noAccountsHtml();
     $('ticket-message').value = '';
     $('ticket-form').hidden = !directory.length;
     openModal('ticket-modal');

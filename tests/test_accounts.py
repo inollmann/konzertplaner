@@ -348,7 +348,7 @@ def test_nameless_admin(accounts):
 def test_usernames_are_only_shown_to_admins(accounts):
     bob = accounts.join("bob")
     (admin,) = bob.get("/api/directory").get_json()
-    assert set(admin) == {"id", "name", "avatar"}
+    assert set(admin) == {"id", "name", "avatar", "friend"}
 
 
 IMAGES = {

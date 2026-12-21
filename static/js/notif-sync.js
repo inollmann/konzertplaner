@@ -22,7 +22,7 @@ let _lastPoll = 0;
 let _hiddenSince = 0;
 
 /** Woran eine Neuigkeit zu erkennen ist: neue Einträge und entschiedene Anfragen. */
-const signature = n => `${n.id}|${n.request?.status || ''}`;
+const signature = n => `${n.id}|${n.request?.status || ''}|${n.friend_status || ''}`;
 
 async function fetchNotifications() {
   const uid = state.user?.id;

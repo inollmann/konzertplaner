@@ -27,6 +27,7 @@ import { openModal, closeModal, closeDrawer, showAlert, showConfirm, chooseImage
 import { fetchAll, apiCall, handleEventError } from './api.js';
 import { openDetail, closeDetail } from './list.js';
 import { icon } from './icons.js';
+import { sharingEnabled } from './access.js';
 import { tourToFestival, festivalToTour } from './event-convert.js';
 
 let pendingBlob = { tour: null, festival: null };
@@ -81,6 +82,8 @@ export function openEventModal(ev) {
   const convBtn = document.getElementById('btn-convert');
   convBtn.style.display = ev ? '' : 'none';
   if (ev) convBtn.textContent = ev.event_type === 'festival' ? 'In Tour umwandeln' : 'In Festival umwandeln';
+  // Freunde gibt es nur mit Anmeldung.
+  document.querySelectorAll('.friends-hidden-row').forEach(row => { row.hidden = !sharingEnabled(); });
 
   if (!ev || ev.event_type === 'tour') {
     const artistData = ev?.artist;
@@ -95,6 +98,7 @@ export function openEventModal(ev) {
     document.getElementById('f-tourname').value = ev?.tour_name || '';
     document.getElementById('f-tour-comment').value = ev?.comment || '';
     document.getElementById('f-tour-note').value = ev?.note || '';
+    document.getElementById('f-tour-friends-hidden').checked = !!ev?.friends_hidden;
     pillState.support.tags = [...(ev?.support||[])];
     renderPills('support');
     document.getElementById('concert-blocks').innerHTML = '';
@@ -117,6 +121,7 @@ export function openEventModal(ev) {
     document.getElementById('f-fest-tag-watchlist').checked = (ev?.tags||[]).includes('watchlist');
     document.getElementById('f-fest-comment').value = ev?.comment || '';
     document.getElementById('f-fest-note').value = ev?.note || '';
+    document.getElementById('f-fest-friends-hidden').checked = !!ev?.friends_hidden;
     pillState.bands.tags = [...(ev?.bands_to_watch||[])];
     renderPills('bands');
     setPosterPreview('festival', ev?.poster||null);
@@ -317,7 +322,7 @@ export function addConcertBlock(prefill) {
       <div class="form-group">
         <label>Tags</label>
         <div class="tag-checks">
-          <label class="tag-check"><input type="checkbox" class="cb-tag-tickets" ${prefill?.tags?.includes('tickets')?'checked':''}><div class="check-box">${icon('check')}</div><span>${icon('ticket')} Tickets</span></label>
+          <label class="tag-check"><input type="checkbox" class="cb-tag-tickets" ${prefill?.tags?.includes('tickets')?'checked':''}><div class="check-box">${icon('check')}</div><span>${icon('ticket')} Tickets gekauft</span></label>
           <label class="tag-check"><input type="checkbox" class="cb-tag-watchlist" ${prefill?.tags?.includes('watchlist')?'checked':''}><div class="check-box">${icon('check')}</div><span>${icon('bookmark')} Merkliste</span></label>
         </div>
       </div>
@@ -501,6 +506,7 @@ export async function saveEvent() {
         logo: festivalLogo,
         comment: document.getElementById('f-fest-comment').value.trim(),
         note: document.getElementById('f-fest-note').value.trim(),
+        friends_hidden: document.getElementById('f-fest-friends-hidden').checked,
       };
     } else {
       const artistList = [...pillState.artist.tags];
@@ -534,6 +540,7 @@ export async function saveEvent() {
         concerts, poster,
         comment: document.getElementById('f-tour-comment').value.trim(),
         note: document.getElementById('f-tour-note').value.trim(),
+        friends_hidden: document.getElementById('f-tour-friends-hidden').checked,
       };
     }
     if (state.editingId) await apiCall(`/api/events/${encodeURIComponent(state.editingId)}`, 'PUT', { ...payload, rev: editingRev });

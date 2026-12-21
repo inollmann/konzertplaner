@@ -39,6 +39,16 @@
   Datenbank im Container, die bei Updates verloren geht. In diesem Fall vor dem
   Update in der App unter **Backup** exportieren und danach importieren.
 
+## 0.6.3
+
+- Neuer Tab „Freunde“: Freundschaften anfragen, annehmen und beenden, auch direkt aus
+  den Benachrichtigungen. Freunde sehen gegenseitig ihre Events in einer gemeinsamen
+  Liste, mit Avataren der Freunde, die das Event in ihrer Liste haben.
+- Mit „In Freundschafts-Feed unsichtbar“ im Event-Editor lässt sich ein Event vor den
+  eigenen Freunden verbergen. Die Einstellung gilt nur für dich.
+- Beim Teilen stehen Freunde vor den übrigen Personen.
+- Eventkarten zeigen „Tickets gekauft“ statt nur „Tickets“.
+
 ## 0.6.2
 
 - Bewertungen von mehreren Geräten überschreiben sich nicht mehr gegenseitig. Klappt

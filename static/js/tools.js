@@ -606,7 +606,7 @@ export function exportHTML(upcoming, past, todayIso) {
     if (ev.event_type === 'festival') {
       const d = parseDate(ev.date);
       const endStr = ev.end_date ? ` – ${fmtDateShort(ev.end_date)}` : '';
-      const tagTxt = (ev.tags || []).map(t => t === 'tickets' ? icon('check') + ' Tickets' : icon('star') + ' Merkliste').join(' · ');
+      const tagTxt = (ev.tags || []).map(t => t === 'tickets' ? icon('check') + ' Tickets gekauft' : icon('star') + ' Merkliste').join(' · ');
       const bands  = (ev.bands_to_watch || []).join(', ');
       return `<div class="ev-card">
         <div class="ev-header">
@@ -619,7 +619,7 @@ export function exportHTML(upcoming, past, todayIso) {
             <div class="ev-badge" style="color:${festCol};border-color:${festCol}">Festival</div>
             <div class="ev-title">${esc(ev.name)}</div>
             <div class="ev-sub">${icon('map-pin')} ${esc(ev.venue)}${ev.city ? ', ' + esc(ev.city) : ''}${ev.time ? ' · ' + icon('clock') + ' ' + esc(ev.time) + ' Uhr' : ''}</div>
-            ${ev.price || safeUrl(ev.ticket_link) ? `<div class="ev-detail">${ev.price ? '€ ' + fmtPrice(ev.price) : ''}${safeUrl(ev.ticket_link) ? ` <a href="${esc(safeUrl(ev.ticket_link))}">${icon('check')} Tickets</a>` : ''}${tagTxt ? ' · ' + tagTxt : ''}</div>` : (tagTxt ? `<div class="ev-detail">${tagTxt}</div>` : '')}
+            ${ev.price || safeUrl(ev.ticket_link) ? `<div class="ev-detail">${ev.price ? '€ ' + fmtPrice(ev.price) : ''}${safeUrl(ev.ticket_link) ? ` <a href="${esc(safeUrl(ev.ticket_link))}">${icon('ticket')} Ticketlink</a>` : ''}${tagTxt ? ' · ' + tagTxt : ''}</div>` : (tagTxt ? `<div class="ev-detail">${tagTxt}</div>` : '')}
             ${bands ? `<div class="ev-detail" style="color:#999">Bands: ${esc(bands)}</div>` : ''}
           </div>
         </div>
@@ -629,7 +629,7 @@ export function exportHTML(upcoming, past, todayIso) {
       const d = parseDate(c.date);
       const endStr = c.end_date ? `–${new Date(c.end_date + 'T12:00:00').getDate()}` : '';
       const acts = (c.support_present || []).join(', ');
-      const tagIcons = (c.tags || []).map(t => t === 'tickets' ? icon('check') : icon('star')).join(' ');
+      const tagIcons = (c.tags || []).map(t => t === 'tickets' ? `<span title="Tickets gekauft">${icon('check')}</span>` : `<span title="Merkliste">${icon('star')}</span>`).join(' ');
       return `<div class="conc-row">
         <div class="conc-date" style="color:${tourCol}">
           <span class="cd-day">${d.day}${endStr}</span>
@@ -640,7 +640,7 @@ export function exportHTML(upcoming, past, todayIso) {
           <strong>${esc(c.venue)}</strong>, ${esc(c.city)}
           ${c.time ? ' · ' + icon('clock') + ' ' + esc(c.time) + ' Uhr' : ''}
           ${c.price ? ' · € ' + fmtPrice(c.price) : ''}
-          ${safeUrl(c.ticket_link) ? ` · <a href="${esc(safeUrl(c.ticket_link))}">${icon('check')} Tickets</a>` : ''}
+          ${safeUrl(c.ticket_link) ? ` · <a href="${esc(safeUrl(c.ticket_link))}">${icon('ticket')} Ticketlink</a>` : ''}
           ${acts ? `<br><span style="color:#777">${esc(acts)}</span>` : ''}
         </div>
         <div class="conc-tags">${tagIcons}</div>

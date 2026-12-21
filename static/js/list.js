@@ -262,14 +262,14 @@ export function renderWallCard(ev, isPast) {
 /** Einheitliche Status-Pills (Tickets gekauft / Merkliste) für Konzertblöcke. */
 function statusPillsHtml(tags) {
   return [...(tags || [])].sort((a, b) => Number(b === 'tickets') - Number(a === 'tickets')).map(t => t === 'tickets'
-    ? `<span class="cb-pill tag-tickets">${icon('check')} Tickets<span class="cb-pill-more"> gekauft</span></span>`
+    ? `<span class="cb-pill tag-tickets">${icon('check')} Tickets gekauft</span>`
     : `<span class="cb-pill tag-watchlist">${icon('star')} Merkliste</span>`).join('');
 }
 
 /** Kleine Icon-Marker (Tickets ✓ / Merkliste ★) für Datumskacheln. */
 function tagMarksHtml(tags) {
   return (tags || []).map(t => t === 'tickets'
-    ? `<span class="tile-mark tag-tickets" title="Tickets">${icon('check')}</span>`
+    ? `<span class="tile-mark tag-tickets" title="Tickets gekauft">${icon('check')}</span>`
     : `<span class="tile-mark tag-watchlist" title="Merkliste">${icon('star')}</span>`).join('');
 }
 
@@ -559,7 +559,7 @@ export function buildDetailHTML(ev) {
     const allBandsF = ev.bands_to_watch||[];
     const d = parseDate(ev.date);
     const endLabel = ev.end_date ? `<div class="date-end">${icon('arrow-right')} ${fmtDateShort(ev.end_date)}</div>` : '';
-    const tagHtml = (ev.tags||[]).map(t => `<span class="tag ${t==='tickets'?'tag-tickets':'tag-watchlist'}">${t==='tickets'?icon('check')+' Tickets':icon('star')+' Merkliste'}</span>`).join('');
+    const tagHtml = (ev.tags||[]).map(t => `<span class="tag ${t==='tickets'?'tag-tickets':'tag-watchlist'}">${t==='tickets'?icon('check')+' Tickets gekauft':icon('star')+' Merkliste'}</span>`).join('');
     const bandsHtml = favouritesFirst(allBandsF, isFav).map(b => actChip(b, 'band-chip', isFav)).join('');
     const festLogoHtml = ev.logo
       ? `<img class="detail-festival-logo" src="${imgUrl(ev.logo)}" alt=""
@@ -628,7 +628,7 @@ export function buildDetailHTML(ev) {
   const concHtml = concerts.map(c => {
     const d = parseDate(c.date);
     const endLabel = c.end_date ? `<div class="date-end">${icon('arrow-right')} ${fmtDateShort(c.end_date)}</div>` : '';
-    const tagHtml = (c.tags||[]).map(t=>`<span class="tag ${t==='tickets'?'tag-tickets':'tag-watchlist'}">${t==='tickets'?icon('check')+' Tickets':icon('star')+' Merkliste'}</span>`).join('');
+    const tagHtml = (c.tags||[]).map(t=>`<span class="tag ${t==='tickets'?'tag-tickets':'tag-watchlist'}">${t==='tickets'?icon('check')+' Tickets gekauft':icon('star')+' Merkliste'}</span>`).join('');
     const actsHtml = (c.support_present||[]).map(a => actChip(a, 'act-chip', isFav)).join('');
     const allActs = [c.artist, ...(c.support_present||[])].filter(Boolean);
     const detailRatingsHtml = evIsPast2 ? renderDetailRatings(ev.id, allActs) : '';
@@ -650,7 +650,7 @@ export function buildDetailHTML(ev) {
         <div class="tags">
           <button class="tag-toggle ${(c.tags||[]).includes('tickets')?'active-tickets':''}"
             onclick="event.stopPropagation();setConcertTag(${jsArg(ev.id)},${jsArg(c.id)},'tickets',${!(c.tags||[]).includes('tickets')});void 0">
-            ${icon('ticket')} Tickets
+            ${icon('ticket')} Tickets gekauft
           </button>
           <button class="tag-toggle ${(c.tags||[]).includes('watchlist')?'active-watchlist':''}"
             onclick="event.stopPropagation();setConcertTag(${jsArg(ev.id)},${jsArg(c.id)},'watchlist',${!(c.tags||[]).includes('watchlist')});void 0">

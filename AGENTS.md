@@ -42,6 +42,7 @@ The available project skills are stored in `.agents/skills`.
 - `concert.py` — data models: `Event` base → `Tour` (N concerts) and `Festival` (single date/venue); `Concert`, `Artist`, `Venue` catalogue models. All have `to_dict`/`from_dict`. Used as API DTOs.
 - `db.py` — Database layer: SQLModel engine (`_make_engine()` adapts to SQLite vs. server DBs; SQLite gets `check_same_thread=False` + WAL/foreign-keys pragmas), sessions, row↔domain mappers, images, kv/ratings, accounts and their display names. `write_session()` wraps every check-then-write (all of them run one after another).
 - `events.py` — everything that depends on being a member of an event: CRUD, tags, notes, members, ticket requests, notifications, merging duplicate events, deleting accounts.
+- `friends.py` — mutual friendships (request/accept/decline/remove) and the friends' feed `GET /api/friends/feed`.
 - `artist_images.py` — logo/photo suggestions from TheAudioDB and Deezer; also proxies the images (allowlisted addresses only, no redirects).
 - `catalogue.py` — artists and venues without duplicates. `Names` is the pure matching part; `canonicalise()` runs on every event write.
 - `upgrade.py` — `init_db()`: backup, schema and data upgrade, import of legacy JSON.
@@ -74,6 +75,7 @@ The available project skills are stored in `.agents/skills`.
 | `ratings.js` | Rating storage, rating bars, artist rating summaries |
 | `calendar.js` | Month-grid calendar view |
 | `timeline.js` | Epoch-based virtualized horizontal timeline |
+| `friends.js` | "Freunde" tab: people and requests, merged feed of the friends' events, read-only event view |
 | `year-strip.js` | Year timeline below calendar and road, drawn by `renderCalendar()` |
 | `map.js` | Leaflet map, geocoding, `resetMap()` (extracted from duplicated code) |
 | `shows.js` | Shows tab: rated events grouped/sorted, histograms |
@@ -111,6 +113,7 @@ Specs: `plans/benutzerkonten.md`, overridden in part by `plans/multi-user-0.5.md
 - `DELETE /api/events/<id>` only ends the own membership; the last member deletes the event.
 - Personal: tags (`event_tags`), `note` (`event_members`), ratings and other kv values, `followed`. `comment` is shared.
 - Others see a person only as `{id, name, avatar}`. `name` is computed by `db.display_names()`; usernames are for admins only. Messages of ticket requests go only to sender and recipient.
+- **Friends** (`plans/freunde.md`): friends see each other's events in the feed, except those a member hid with the personal `event_members.friends_hidden`. Of a shared event a friend only sees the friends among its members, never notes, `comment`, other members, requests or tags of non-friends. `_readable_image` also allows posters/logos of such visible events.
 - Single ratings are saved with `PATCH /api/kv/ratings` (changes only); a `PUT` replaces everything (backup restore).
 - Ratings are keyed by act name, so renames and merges must go through `db.edit_ratings()`.
 - Images are readable only if uploaded by the account, used in the artist catalogue or in an own event, or a profile picture. New image references are checked the same way.
@@ -164,9 +167,9 @@ Proxies `https://public-api.eventim.com` to dodge browser CORS. `_eventim_get()`
 
 CI (`.github/workflows/ci.yml`) runs on every push to `main` and on PRs across six jobs:
 - **Lint (ruff)**: `uv run ruff check` + `uv run ruff format --check`
-- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 540 tests; 7 e2e tests deselected by default via `-m "not e2e"`
+- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 559 tests; 7 e2e tests deselected by default via `-m "not e2e"`
 - **Typecheck (tsc)**: `npx tsc --noEmit` (uses `tsconfig.json`, `checkJs: true`)
-- **Tests (vitest)**: `npm test` — 255 tests across `static/js/*.test.js`
+- **Tests (vitest)**: `npm test` — 265 tests across `static/js/*.test.js`
 - **E2E (Playwright)**: `uv run pytest -m e2e` (chromium)
 - **Docker build**: `docker build .`
 

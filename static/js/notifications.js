@@ -18,6 +18,7 @@ import { avatarHtml } from './avatar.js';
 import { loadNotifications } from './notif-sync.js';
 import { openMergeModal } from './sharing.js';
 import { openDetail } from './list.js';
+import { friendAction, openFriendsTab } from './friends.js';
 
 let _notifImportData = null;
 let _lastEventimCheck = {};
@@ -88,12 +89,33 @@ export function notifTitle(n) {
     case 'ticket_request': return `${who} hat Tickets für dich eingetragen`;
     case 'ticket_accepted': return `${who} hat deine Ticket-Anfrage angenommen`;
     case 'ticket_declined': return `${who} hat deine Ticket-Anfrage abgelehnt`;
+    case 'friend_request': return `${who} möchte mit dir befreundet sein`;
+    case 'friend_accepted': return `${who} hat deine Freundschaftsanfrage angenommen`;
     default: return `Neuigkeit von ${who}`;
   }
 }
 
+const isFriendNotif = n => n.type === 'friend_request' || n.type === 'friend_accepted';
+
+/** Zeile unter dem Titel einer Freundschafts-Benachrichtigung, bei offener Anfrage mit Knöpfen. */
+function friendNotifHtml(n) {
+  if (n.type === 'friend_accepted') return '<span class="notif-event">Ihr seht jetzt gegenseitig eure Events.</span>';
+  if (n.friend_status === 'accepted') return '<span class="notif-event">Ihr seid befreundet.</span>';
+  if (n.friend_status !== 'pending' || !n.actor) return '<span class="notif-event">Die Anfrage ist nicht mehr offen.</span>';
+  return '';
+}
+
+function friendActionsHtml(n) {
+  if (n.type !== 'friend_request' || n.friend_status !== 'pending' || !n.actor) return '';
+  return `<div class="notif-actions">
+    <button type="button" class="btn-sm primary" data-friend-action="accept" data-user="${esc(n.actor.id)}">${icon('check')} Annehmen</button>
+    <button type="button" class="btn-sm" data-friend-action="decline" data-user="${esc(n.actor.id)}">Ablehnen</button>
+  </div>`;
+}
+
 function serverRowHtml(n) {
   const ev = n.event;
+  const friend = isFriendNotif(n);
   const where = ev ? [[ev.date, ev.end_date].filter(Boolean).map(fmtDateLong).join(' – '), [ev.venue, ev.city].filter(Boolean).join(', ')].filter(Boolean).join(' · ') : '';
   const status = n.request?.status;
   let actions = '';
@@ -116,10 +138,10 @@ function serverRowHtml(n) {
     <div class="notif-body">
       <button class="unstyled notif-open" type="button">
         <span class="notif-artist">${esc(notifTitle(n))}</span>
-        <span class="notif-event">${ev ? `<strong>${esc(ev.title)}</strong>${where ? ` · ${esc(where)}` : ''}` : 'Das Event gibt es nicht mehr.'}</span>
+        ${friend ? friendNotifHtml(n) : `<span class="notif-event">${ev ? `<strong>${esc(ev.title)}</strong>${where ? ` · ${esc(where)}` : ''}` : 'Das Event gibt es nicht mehr.'}</span>`}
       </button>
       ${n.request?.message ? `<div class="request-message">${esc(n.request.message)}</div>` : ''}
-      ${actions}
+      ${friend ? friendActionsHtml(n) : actions}
     </div>
   </div>`;
 }
@@ -137,7 +159,7 @@ export function renderNotifPanel() {
   const rows = mergeNotifs(state.serverNotifs, state.notifications);
   el.innerHTML = rows.length
     ? rows.map(({ source, n }) => (source === 'server' ? serverRowHtml(n) : favRowHtml(n))).join('')
-    : `<div class="empty-state"><div class="icon">${icon('bell')}</div><h3>Keine Benachrichtigungen</h3><p>Geteilte Events, Ticket-Anfragen und neue Termine gefolgter Artists erscheinen hier.</p></div>`;
+    : `<div class="empty-state"><div class="icon">${icon('bell')}</div><h3>Keine Benachrichtigungen</h3><p>Geteilte Events, Ticket-Anfragen, Freundschaftsanfragen und neue Termine gefolgter Artists erscheinen hier.</p></div>`;
 }
 
 function onPanelClick(e) {
@@ -148,7 +170,10 @@ function onPanelClick(e) {
   const n = state.serverNotifs.find(x => x.id === id);
   if (!n) return;
   markServerRead([id]);
-  if (e.target.closest('[data-notif-merge]')) openMergeModal(id);
+  const friendBtn = e.target.closest('[data-friend-action]');
+  if (friendBtn) friendAction(friendBtn.dataset.friendAction, friendBtn.dataset.user);
+  else if (isFriendNotif(n) && e.target.closest('.notif-open')) openFriendsTab();
+  else if (e.target.closest('[data-notif-merge]')) openMergeModal(id);
   else if (e.target.closest('.notif-open')) openNotifEvent(n);
 }
 

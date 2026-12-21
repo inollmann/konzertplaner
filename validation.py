@@ -47,6 +47,13 @@ def clean_note(value) -> str:
     return clean_text(value, 10_000)
 
 
+def clean_flag(value) -> bool:
+    """A yes/no setting: only true or false are accepted."""
+    if not isinstance(value, bool):
+        raise ApiError(400, "Ungültige Anfrage")
+    return value
+
+
 def clean_names(value) -> list[str]:
     """Normalise a list of names. A single string counts as a one-item list."""
     if isinstance(value, str):

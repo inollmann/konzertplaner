@@ -17,7 +17,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import delete, func, or_, text, update
+from sqlalchemy import and_, delete, func, or_, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, create_engine, select
 
@@ -27,6 +27,7 @@ from models import (
     ArtistRow,
     EventMember,
     EventRow,
+    Friendship,
     Image,
     User,
     UserInvite,
@@ -325,13 +326,20 @@ def event_images(ev: Event) -> set[str]:
 
 def _readable_image(s: Session, uid: uuid.UUID, user_id: str) -> Image | None:
     """The image if `user_id` uploaded it, or it is a profile picture, used in
-    the artist catalogue or in an event the account is a member of."""
+    the artist catalogue, in an event the account is a member of or in an event
+    that a friend shows in the friends' feed."""
     in_event = (
         select(EventRow.id)
         .join(EventMember, EventMember.event_id == EventRow.id)
         .where(
             or_(EventRow.poster_id == uid, EventRow.logo_id == uid),
-            EventMember.user_id == user_id,
+            or_(
+                EventMember.user_id == user_id,
+                and_(
+                    EventMember.user_id.in_(friends_of(user_id)),
+                    EventMember.friends_hidden.is_(False),
+                ),
+            ),
         )
         .exists()
     )
@@ -535,11 +543,30 @@ def get_people() -> dict[str, dict]:
 
 
 def list_directory(user_id: str) -> list[dict]:
-    """All other active accounts as people."""
+    """All other active accounts as people, with whether they are friends."""
     with session() as s:
         people = load_people(s)
+        friends = set(s.exec(friends_of(user_id)))
         active = s.exec(select(User.id).where(User.id != user_id, User.disabled.is_(False)))
-        return sorted((people[uid] for uid in active), key=lambda p: p["name"].casefold())
+        return sorted(
+            ({**people[uid], "friend": uid in friends} for uid in active),
+            key=lambda p: p["name"].casefold(),
+        )
+
+
+def friends_of(user_id: str):
+    """Query for the ids of the active accounts that are friends of `user_id`."""
+    return (
+        select(User.id)
+        .join(
+            Friendship,
+            or_(
+                and_(Friendship.user_a == user_id, Friendship.user_b == User.id),
+                and_(Friendship.user_b == user_id, Friendship.user_a == User.id),
+            ),
+        )
+        .where(Friendship.status == "accepted", User.disabled.is_(False))
+    )
 
 
 def list_users() -> list[tuple[User, dict, datetime | None, int]]:

@@ -51,6 +51,7 @@ from models import (  # noqa: E402
     EventRow,
     EventShare,
     EventTag,
+    Friendship,
     Image,
     KvRow,
     Notification,
@@ -76,6 +77,7 @@ ACCOUNT_MODELS = [
     UserKv,
     TicketRequest,
     Notification,
+    Friendship,
 ]
 
 
@@ -117,7 +119,12 @@ def _replace_accounts(target_session: Session, users: list[User]) -> None:
         target_session.delete(member)
         if admin_id and not target_session.get(EventMember, (member.event_id, admin_id)):
             target_session.add(
-                EventMember(event_id=member.event_id, user_id=admin_id, note=member.note)
+                EventMember(
+                    event_id=member.event_id,
+                    user_id=admin_id,
+                    note=member.note,
+                    friends_hidden=member.friends_hidden,
+                )
             )
     for model in (
         EventShare,
@@ -132,6 +139,11 @@ def _replace_accounts(target_session: Session, users: list[User]) -> None:
     target_session.execute(
         delete(TicketRequest).where(
             or_(TicketRequest.from_user.not_in(known), TicketRequest.to_user.not_in(known))
+        )
+    )
+    target_session.execute(
+        delete(Friendship).where(
+            or_(Friendship.user_a.not_in(known), Friendship.user_b.not_in(known))
         )
     )
     target_session.execute(delete(User).where(User.id.not_in(known)))

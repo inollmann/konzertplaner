@@ -117,6 +117,7 @@
   <button class="tab" onclick="switchTab('map',this)">Karte</button>
   <button class="tab" onclick="switchTab('shows',this)">Shows</button>
   <button class="tab" onclick="switchTab('favourites',this)">Favoriten</button>
+  <button class="tab" id="tab-btn-friends" onclick="switchTab('friends',this)">Freunde</button>
 </div>
 
 <!-- ── Filter bar ─────────────────────────────────────────────────── -->
@@ -348,6 +349,10 @@
         <div class="acc-row-sub" id="f-tour-note-hint">Nur für dich sichtbar.</div>
       </div>
     </div>
+    <div class="sec friends-hidden-row">
+      <label class="tag-check is-focusable"><input type="checkbox" id="f-tour-friends-hidden" aria-describedby="f-tour-friends-hidden-hint"><div class="check-box"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></div><span>In Freundschafts-Feed unsichtbar</span></label>
+      <div class="acc-row-sub" id="f-tour-friends-hidden-hint">Deine Freunde sehen dieses Event dann nicht über dich. Gilt nur für dich.</div>
+    </div>
   </div><!-- /tour-form -->
 
   <!-- FESTIVAL FORM -->
@@ -424,7 +429,7 @@
         <div class="form-group full">
           <label>Tags</label>
           <div class="tag-checks">
-            <label class="tag-check"><input type="checkbox" id="f-fest-tag-tickets"><div class="check-box"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></div><span><svg class="ic" aria-hidden="true"><use href="#i-ticket"/></svg> Tickets</span></label>
+            <label class="tag-check"><input type="checkbox" id="f-fest-tag-tickets"><div class="check-box"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></div><span><svg class="ic" aria-hidden="true"><use href="#i-ticket"/></svg> Tickets gekauft</span></label>
             <label class="tag-check"><input type="checkbox" id="f-fest-tag-watchlist"><div class="check-box"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></div><span><svg class="ic" aria-hidden="true"><use href="#i-bookmark"/></svg> Merkliste</span></label>
           </div>
         </div>
@@ -454,6 +459,10 @@
         <textarea id="f-fest-note" maxlength="10000" aria-describedby="f-fest-note-hint"></textarea>
         <div class="acc-row-sub" id="f-fest-note-hint">Nur für dich sichtbar.</div>
       </div>
+    </div>
+    <div class="sec friends-hidden-row">
+      <label class="tag-check is-focusable"><input type="checkbox" id="f-fest-friends-hidden" aria-describedby="f-fest-friends-hidden-hint"><div class="check-box"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></div><span>In Freundschafts-Feed unsichtbar</span></label>
+      <div class="acc-row-sub" id="f-fest-friends-hidden-hint">Deine Freunde sehen dieses Event dann nicht über dich. Gilt nur für dich.</div>
     </div>
   </div><!-- /festival-form -->
 
@@ -938,6 +947,24 @@
     <aside id="fav-detail"></aside>
   </div>
 </main>
+
+<!-- Friends tab -->
+<main id="tab-friends" style="display:none">
+  <div class="friends-layout">
+    <aside id="friends-people" aria-label="Personen"></aside>
+    <section id="friends-feed" aria-label="Events deiner Freunde"></section>
+  </div>
+</main>
+
+<div class="modal-backdrop" id="friend-event-modal" onclick="closeMbg('friend-event-modal',event)">
+ <div class="modal" style="max-width:560px" role="dialog" aria-modal="true" aria-labelledby="friend-event-title">
+  <div class="modal-title">
+    <span id="friend-event-title">Event</span>
+    <button class="btn-close" onclick="closeModal('friend-event-modal')" aria-label="Schließen"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
+  </div>
+  <div id="friend-event-body"></div>
+ </div>
+</div>
 
 <!-- Notification panel -->
 <div class="notif-panel" id="notif-panel">

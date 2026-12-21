@@ -26,6 +26,8 @@ import { initRoad, renderRoad, roadToday } from './road.js';
 import { initMap, resetMap } from './map.js';
 import { renderShows } from './shows.js';
 import { renderFavourites } from './favourites.js';
+import { renderFriends } from './friends.js';
+import { sharingEnabled } from './access.js';
 import { updateNotifBadge, refreshNotifs, checkFavArtistEvents, startFavPolling } from './notifications.js';
 import { loadNotifications, startNotifPolling } from './notif-sync.js';
 import { updateAllFilterVisuals } from './filters.js';
@@ -44,6 +46,8 @@ async function boot() {
     state.authEnabled = status.enabled;
     updateAccountMenu();
     askForProfile();
+    // Freunde gibt es nur mit Anmeldung.
+    document.getElementById('tab-btn-friends').hidden = !sharingEnabled();
     await fetchAll();
   } catch (err) {
     console.error('Start fehlgeschlagen:', err);
@@ -89,6 +93,7 @@ window.addEventListener('tabchange', (/** @type {CustomEvent} */ e) => {
     case 'map':       setTimeout(() => { initMap(); }, 100); break;
     case 'shows':     renderShows(); break;
     case 'favourites': renderFavourites(); break;
+    case 'friends':   renderFriends(); break;
   }
 });
 
@@ -109,6 +114,7 @@ window.addEventListener('datachange', () => {
   renderRoad();
   if (state.currentTab === 'shows') renderShows();
   if (state.currentTab === 'favourites') renderFavourites();
+  if (state.currentTab === 'friends') renderFriends(); // „In deiner Liste“
   const bd = document.getElementById('detail-bd');
   if (bd && bd.classList.contains('open') && state.openDetailId) {
     const ev = state.allEvents.find(x => x.id === state.openDetailId);
@@ -117,7 +123,11 @@ window.addEventListener('datachange', () => {
   }
 });
 
-window.addEventListener('notifchange', refreshNotifs);
+window.addEventListener('notifchange', () => {
+  refreshNotifs();
+  // Angenommene oder neue Freundschaftsanfragen ändern Personen und Feed.
+  if (state.currentTab === 'friends') renderFriends();
+});
 
 window.addEventListener('showsfilterchange', () => {
   renderShows();
@@ -153,7 +163,7 @@ document.addEventListener('keydown', e => {
    'notif-event-modal', 'stats-modal', 'backup-modal', 'location-modal',
    // 'profile-modal' fehlt absichtlich: der Name ist Pflicht.
    'account-modal', 'users-modal', 'storage-modal', 'share-modal', 'ticket-modal', 'note-modal',
-   'merge-modal', 'alert-dialog', 'confirm-dialog',
+   'merge-modal', 'friend-event-modal', 'alert-dialog', 'confirm-dialog',
   ].forEach(id => window.closeModal?.(id));
   window.closeSearchPanel?.();
   const np = document.getElementById('notif-panel');

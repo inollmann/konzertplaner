@@ -26,13 +26,16 @@ export function switchTab(tab, el) {
   state.currentTab = tab;
   document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
   el.classList.add('active');
+  // Am Handy scrollt die Leiste: der gewählte Tab soll sichtbar sein.
+  el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   document.getElementById('tab-list').style.display       = tab === 'list'       ? 'block' : 'none';
   document.getElementById('tab-calendar').style.display  = tab === 'calendar'   ? 'block' : 'none';
   document.getElementById('tab-map').style.display        = tab === 'map'        ? 'block' : 'none';
   document.getElementById('tab-shows').style.display      = tab === 'shows'      ? 'block' : 'none';
   document.getElementById('tab-favourites').style.display = tab === 'favourites' ? 'block' : 'none';
+  document.getElementById('tab-friends').style.display    = tab === 'friends'    ? 'block' : 'none';
   document.getElementById('filter-bar').style.display =
-    (tab === 'favourites' || tab === 'shows') ? 'none' : 'flex';
+    (tab === 'favourites' || tab === 'shows' || tab === 'friends') ? 'none' : 'flex';
   document.getElementById('shows-filter-bar').style.display =
     tab === 'shows' ? 'flex' : 'none';
   const dateGroup = document.getElementById('date-filter-group');
