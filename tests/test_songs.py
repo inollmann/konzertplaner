@@ -1,6 +1,7 @@
 """Song of the month: finding the right video, and who sees which pick."""
 
 import json
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from io import BytesIO
 from urllib.error import HTTPError
@@ -11,6 +12,7 @@ from sqlmodel import select
 from test_friends import People, inbox
 
 import db
+import events
 import services
 import songs
 from models import Notification, SetlistCache, SongPick
@@ -18,6 +20,8 @@ from models import Notification, SetlistCache, SongPick
 KEY = "geheimer-schluessel"
 NOW = datetime(2026, 12, 15, 12, tzinfo=UTC)
 MONTH = "2026-12"
+NEXT = "2027-01"
+JANUARY = datetime(2026, 12, 31, 23, tzinfo=UTC)  # midnight in Berlin
 VIDEO = "abcdefghijk"
 
 
@@ -312,15 +316,31 @@ def test_foreign_links(link):
     assert songs.video_id_from_link(link) is None
 
 
-def test_month_boundaries():
-    def is_open(month, *time):
-        return songs.month_is_open(month, datetime(*time, tzinfo=UTC))
+@pytest.mark.parametrize(
+    ("time", "month"),
+    [
+        ((2026, 12, 31, 22, 59), "2026-12"),
+        ((2026, 12, 31, 23), "2027-01"),
+        ((2026, 6, 30, 21, 59), "2026-06"),  # summer time
+        ((2026, 6, 30, 22), "2026-07"),
+    ],
+)
+def test_the_month_changes_in_berlin(time, month):
+    assert songs.month_of(datetime(*time, tzinfo=UTC)) == month
 
-    assert is_open("2027-01", 2026, 12, 31, 10) and is_open("2026-12", 2026, 12, 31, 10)
-    assert not is_open("2027-01", 2026, 12, 31, 9, 59)
-    assert is_open("2026-12", 2027, 1, 1, 11, 59)
-    assert not is_open("2026-12", 2027, 1, 1, 12)
-    assert not is_open("2026-11", 2026, 12, 15)
+
+def test_next_month():
+    assert songs.next_month("2026-12") == "2027-01"
+    assert [songs.next_month(m) for m in ("2026-01", "2026-09")] == ["2026-02", "2026-10"]
+
+
+def test_the_last_five_days():
+    def soon(*time):
+        return songs.month_ends_soon(datetime(*time, tzinfo=UTC))
+
+    assert not soon(2026, 12, 26, 22, 59) and soon(2026, 12, 26, 23) and soon(2026, 12, 31, 22)
+    assert not soon(2026, 12, 31, 23)
+    assert not soon(2026, 2, 23, 12) and soon(2026, 2, 24, 12)
 
 
 # ── API ───────────────────────────────────────────────────────────────────────
@@ -389,7 +409,7 @@ def search(client, artist="Band", title="Song", status=200):
     return response.get_json()
 
 
-def pick(client, month=MONTH, status=200, **fields):
+def pick(client, month=NEXT, status=200, **fields):
     body = {"artist": "Band", "title": "Song"} | fields
     response = client.put(f"/api/songs/{month}", json=body)
     assert response.status_code == status, response.text
@@ -400,8 +420,12 @@ def listed(client, month=None):
     return client.get("/api/songs", query_string={"month": month} if month else {}).get_json()
 
 
-def picks_in_inbox(client):
-    return [n for n in inbox(client) if n["type"] == "song_pick"]
+def news(client):
+    return [(n["type"], n["month"]) for n in inbox(client) if "month" in n]
+
+
+READY = ("songs_ready", MONTH)
+REMINDER = ("song_reminder", NEXT)
 
 
 def test_search(web, people):
@@ -482,9 +506,10 @@ def test_searches_per_day(web, people, clock):
     assert search(people["ann"], title="New")["status"] == "none"
 
 
-def test_pick_is_visible_for_friends_only(web, people):
+def test_pick_becomes_visible_with_the_month(web, people, clock):
     web.videos = [video("Band - Song")]
-    mine = pick(people["ann"], comment=" Hör rein! ", video_id=VIDEO)
+    ann, bob = people["ann"], people["bob"]
+    mine = pick(ann, comment=" Hör rein! ", video_id=VIDEO)
     assert mine == {
         "person": {"id": people.ids["ann"], "name": "Ann", "avatar": None},
         "artist": "Band",
@@ -492,71 +517,207 @@ def test_pick_is_visible_for_friends_only(web, people):
         "comment": "Hör rein!",
         "video_id": VIDEO,
         "search_url": "https://www.youtube.com/results?search_query=Band+Song",
-        "editable": True,
     }
-    theirs = {k: v for k, v in mine.items() if k != "editable"}
-    assert listed(people["ann"]) == {
+    before = {
         "month": MONTH,
-        "mine": mine,
+        "current": MONTH,
+        "next": {"month": NEXT, "song": mine},
+        "can_start": True,
+        "mine": None,
         "friends": [],
         "months": [MONTH],
     }
-    assert listed(people["bob"], MONTH)["friends"] == [theirs]
+    assert listed(ann) == before
+    # Nothing tells Bob that there is a song.
+    assert listed(bob) == before | {"next": {"month": NEXT, "song": None}}
+    for client in (ann, bob):
+        assert client.get(f"/api/songs?month={NEXT}").status_code == 400
+    assert news(bob) == []
+
+    clock[0] = JANUARY
+    after = {"month": NEXT, "current": NEXT, "next": {"month": "2027-02", "song": None}}
+    after |= {"months": [NEXT]}
+    assert listed(ann) == after | {"can_start": False, "mine": mine, "friends": []}
+    assert listed(bob) == after | {"can_start": True, "mine": None, "friends": [mine]}
     people.ask("ann", "cat")  # not accepted yet
     for stranger in ("cat", "admin"):
-        assert listed(people[stranger], MONTH)["friends"] == []
-        assert picks_in_inbox(people[stranger]) == []
-        assert people[stranger].delete(f"/api/songs/{MONTH}").status_code == 404
+        assert listed(people[stranger])["friends"] == [] and news(people[stranger]) == []
+        assert people[stranger].delete(f"/api/songs/{NEXT}").status_code == 404
+
+
+def test_replace_and_delete_until_the_deadline(people, clock):
+    ann = people["ann"]
+    pick(ann)
+    pick(ann, title="Other")
+    assert listed(ann)["next"]["song"]["title"] == "Other"
+    assert ann.delete(f"/api/songs/{NEXT}").get_json() == {"ok": True}
+    assert ann.delete(f"/api/songs/{NEXT}").status_code == 404
+    assert (listed(ann)["next"]["song"], listed(ann)["can_start"]) == (None, True)
+    pick(ann)
+    clock[0] = JANUARY
+    assert "nächsten Monat" in pick(ann, NEXT, status=400)["error"]
+    for month in (MONTH, "2027-03"):
+        pick(ann, month, status=400)
+    pick(ann, "2027-02", title="February")
+    assert listed(ann)["mine"]["title"] == "Song"
+
+
+def test_start_in_the_current_month_only_once(people):
+    ann, bob = people["ann"], people["bob"]
+    pick(ann)  # the next month does not count
+    pick(ann, MONTH)
+    assert (listed(ann)["can_start"], listed(ann)["mine"]["title"]) == (False, "Song")
+    assert len(listed(bob)["friends"]) == 1
+    pick(ann, MONTH, status=400, title="Other")
+    # Deleting does not open the start again, and leaves nothing to see.
+    assert ann.delete(f"/api/songs/{MONTH}").get_json() == {"ok": True}
+    assert ann.delete(f"/api/songs/{MONTH}").status_code == 404
+    assert (listed(ann)["can_start"], listed(ann)["mine"]) == (False, None)
+    assert listed(bob)["friends"] == []
+    pick(ann, MONTH, status=400)
+    with db.session() as s:
+        row = s.get(SongPick, (people.ids["ann"], MONTH))
+        assert (row.artist, row.title, row.comment, row.video_id) == ("", "", "", None)
 
 
 def test_archive(people, clock):
-    pick(people["bob"])
-    clock[0] = datetime(2027, 1, 20, tzinfo=UTC)
-    pick(people["cat"], "2027-01")
-    assert listed(people["ann"])["months"] == ["2027-01", MONTH]
-    assert listed(people["ann"])["friends"] == []
-    assert len(listed(people["ann"], MONTH)["friends"]) == 1
-    assert listed(people["bob"], MONTH)["mine"]["editable"] is False
-    assert "laufenden" in pick(people["bob"], status=400)["error"]
-    pick(people["bob"], "2027-02", status=400)
+    pick(people["bob"], MONTH)
+    clock[0] = datetime(2027, 2, 20, tzinfo=UTC)
+    assert listed(people["ann"])["months"] == ["2027-02", MONTH]
+    old = listed(people["ann"], MONTH)
+    assert (old["month"], old["current"], len(old["friends"])) == (MONTH, "2027-02", 1)
+    assert (old["next"]["month"], old["can_start"]) == ("2027-03", True)
+    assert listed(people["bob"])["can_start"] is False
     assert people["bob"].delete(f"/api/songs/{MONTH}").get_json() == {"ok": True}
-    assert people["bob"].delete(f"/api/songs/{MONTH}").status_code == 404
-    assert listed(people["ann"])["months"] == ["2027-01"]
+    assert listed(people["ann"])["months"] == listed(people["bob"])["months"] == ["2027-02"]
+    assert listed(people["ann"], MONTH)["friends"] == []
+
+
+@pytest.mark.parametrize("month", [NEXT, MONTH])
+def test_the_month_changes_during_the_video_check(web, people, clock, monkeypatch, month):
+    monkeypatch.setattr(songs, "_require_playable", lambda _: clock.__setitem__(0, JANUARY))
+    pick(people["ann"], month, status=400 if month == MONTH else 200, video_id=VIDEO)
+
+
+def test_late_pick_is_refused_inside_the_write_session(web, people, clock, monkeypatch):
+    pick(people["ann"], MONTH)
+    monkeypatch.setattr(songs, "_require_playable", lambda _: clock.__setitem__(0, JANUARY))
+    pick(people["ann"], NEXT, status=400, video_id=VIDEO)
+    assert listed(people["ann"])["mine"] is None
 
 
 def test_end_of_the_friendship(people):
-    pick(people["ann"])
-    pick(people["bob"])
-    assert len(picks_in_inbox(people["ann"])) == len(picks_in_inbox(people["bob"])) == 1
+    for name in ("ann", "bob"):
+        pick(people[name], MONTH)
+    assert news(people["ann"]) == news(people["bob"]) == [READY]
     people["bob"].delete(f"/api/friends/{people.ids['ann']}")
     for name in ("ann", "bob"):
-        assert listed(people[name], MONTH)["friends"] == []
-        assert picks_in_inbox(people[name]) == []
+        assert listed(people[name])["friends"] == [] and news(people[name]) == []
         assert listed(people[name])["mine"]
 
 
 def test_disabled_friend(people):
-    pick(people["ann"])
+    pick(people["ann"], MONTH)
+    assert news(people["bob"]) == [READY]
     people["admin"].put(f"/api/users/{people.ids['ann']}", json={"disabled": True})
-    assert listed(people["bob"], MONTH)["friends"] == []
+    assert listed(people["bob"])["friends"] == [] and news(people["bob"]) == []
 
 
-def test_friends_are_notified_once_per_month(people, clock):
+# ── Notifications ─────────────────────────────────────────────────────────────
+
+
+def rows(user_id):
+    with db.session() as s:
+        query = select(Notification).where(
+            Notification.user_id == user_id, Notification.month.is_not(None)
+        )
+        return s.exec(query).all()
+
+
+def test_songs_are_ready(people, clock):
+    ann, bob = people["ann"], people["bob"]
+    people.befriend("cat", "bob")
+    pick(ann)
+    pick(people["cat"])
+    assert news(bob) == []
+    clock[0] = JANUARY
+    ready = ("songs_ready", NEXT)
+    assert news(bob) == news(bob) == [ready]
+    [note] = [n for n in inbox(bob) if "month" in n]
+    assert (note["actor"], note["event"], note["request"], note["read"]) == (None,) * 3 + (False,)
+    assert news(ann) == []  # Bob has no song
+
+    bob.post("/api/notifications/read", json={"ids": None})
+    assert [n["read"] for n in inbox(bob) if "month" in n] == [True]
+    ann.delete(f"/api/songs/{NEXT}")
+    assert news(bob) == [ready]
+    people["cat"].delete(f"/api/songs/{NEXT}")
+    assert news(bob) == []
+    assert len(rows(people.ids["bob"])) == 1  # only hidden
+
+
+def test_newer_songs_replace_the_older_news(people, clock):
+    pick(people["ann"], MONTH)
     pick(people["ann"])
-    pick(people["ann"], title="Other")
-    people["ann"].delete(f"/api/songs/{MONTH}")
-    pick(people["ann"])
-    [note] = picks_in_inbox(people["bob"])
-    assert (note["actor"]["id"], note["month"], note["event"], note["read"]) == (
-        people.ids["ann"],
-        MONTH,
-        None,
-        False,
-    )
-    assert picks_in_inbox(people["ann"]) == []
-    clock[0] = datetime(2027, 1, 1, tzinfo=UTC)  # both months are current somewhere
-    pick(people["ann"], "2027-01")
-    assert len(picks_in_inbox(people["bob"])) == 2
+    assert news(people["bob"]) == [READY]
+    clock[0] = JANUARY
+    assert news(people["bob"]) == [("songs_ready", NEXT)]
+    assert len(rows(people.ids["bob"])) == 1
+    clock[0] = datetime(2027, 2, 2, tzinfo=UTC)  # no songs in February
+    assert news(people["bob"]) == [("songs_ready", NEXT)]
+
+
+def test_reminder(people, clock):
+    ann, bob = people["ann"], people["bob"]
+    clock[0] = datetime(2026, 12, 26, 12, tzinfo=UTC)
+    assert news(ann) == []
+    clock[0] = datetime(2026, 12, 27, 12, tzinfo=UTC)
+    assert news(ann) == news(ann) == [REMINDER]
+    assert news(people["cat"]) == []  # no friends
+    pick(ann)
+    assert news(ann) == []
+    ann.delete(f"/api/songs/{NEXT}")
+    assert news(ann) == [REMINDER]
+    pick(bob)
+    assert news(bob) == []
+    clock[0] = JANUARY
+    assert news(ann) == [("songs_ready", NEXT)] and news(bob) == []
+
+
+def test_the_limit_does_not_recreate_news(people, monkeypatch):
+    pick(people["ann"], MONTH)
+    bob = people.ids["bob"]
+    assert news(people["bob"]) == [READY]
+    people["bob"].post("/api/notifications/read", json={"ids": None})
+    [before] = rows(bob)
+    monkeypatch.setattr(events, "MAX_NOTIFICATIONS", 2)
+    with db.write_session() as s:
+        for _ in range(4):
+            events._notify(s, bob, "friend_accepted", people.ids["ann"], None)
+    assert news(people["bob"]) == [READY] and len(inbox(people["bob"])) == 3
+    assert [n.id for n in rows(bob)] == [before.id]
+
+
+def test_parallel_requests_and_no_needless_writes(people, monkeypatch):
+    pick(people["ann"], MONTH)
+    bob, real, writes = people.ids["bob"], db.write_session, []
+
+    @contextmanager
+    def second_request_first():
+        writes.append(1)
+        if len(writes) == 1:
+            songs.song_news(bob)
+        with real() as s:
+            yield s
+
+    monkeypatch.setattr(db, "write_session", second_request_first)
+    assert songs.song_news(bob) == {READY}
+    assert (len(writes), len(rows(bob))) == (2, 1)
+    songs.song_news(bob)
+    assert len(writes) == 2
+
+
+# ── Input, accounts ───────────────────────────────────────────────────────────
 
 
 def test_video_is_checked(web, people):
@@ -588,7 +749,7 @@ def test_video_is_checked(web, people):
 )
 def test_invalid_picks(people, fields):
     pick(people["ann"], status=400, **fields)
-    assert listed(people["ann"])["mine"] is None
+    assert listed(people["ann"])["next"]["song"] is None
 
 
 def test_texts_are_cleaned_and_months_checked(people):
@@ -601,14 +762,15 @@ def test_texts_are_cleaned_and_months_checked(people):
 
 
 def test_deleted_account(people):
-    pick(people["ann"])
-    pick(people["bob"])
+    pick(people["ann"], MONTH)
+    pick(people["bob"], MONTH)
     ann = people.ids["ann"]
+    assert news(people["ann"]) == news(people["bob"]) == [READY]
     assert people["admin"].delete(f"/api/users/{ann}").status_code == 200
-    assert listed(people["bob"], MONTH)["friends"] == [] and picks_in_inbox(people["bob"]) == []
+    assert listed(people["bob"])["friends"] == [] and news(people["bob"]) == []
     with db.session() as s:
         assert [p.user_id for p in s.exec(select(SongPick))] == [people.ids["bob"]]
-        assert not s.exec(select(Notification).where(Notification.type == "song_pick")).all()
+    assert rows(ann) == []
 
 
 def test_local_mode(client):

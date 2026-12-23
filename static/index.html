@@ -984,12 +984,13 @@
 </main>
 
 <div class="modal-backdrop" id="song-modal" onclick="if(event.target===this)closeSongModal()">
- <div class="modal" style="max-width:560px" role="dialog" aria-modal="true" aria-labelledby="song-modal-title">
+ <div class="modal" style="max-width:560px" role="dialog" aria-modal="true" aria-labelledby="song-modal-title" aria-describedby="song-question">
   <div class="modal-title">
     <span id="song-modal-title">Song des Monats</span>
     <button class="btn-close" onclick="closeSongModal()" aria-label="Schließen"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
   </div>
   <div class="acc-form">
+    <p class="song-question" id="song-question">Welchen Song müssen deine Freunde unbedingt gehört haben? Teile deinen Geheimtipp.</p>
     <form class="acc-form" onsubmit="searchSong(event)">
       <div class="form-grid">
         <div class="form-group">
@@ -1011,9 +1012,10 @@
       <textarea id="song-comment" maxlength="300" placeholder="Warum sollte man den Song kennen?"></textarea>
     </div>
     <p class="form-error" id="song-error" role="alert" hidden></p>
+    <p class="song-note" id="song-note"></p>
     <div class="form-actions">
       <button type="button" class="btn-cancel" onclick="closeSongModal()">Abbrechen</button>
-      <button type="button" class="btn-save" id="song-save" onclick="saveSong()">Das ist der richtige Song</button>
+      <button type="button" class="btn-save" id="song-save" aria-describedby="song-note" onclick="saveSong()">Das ist der richtige Song</button>
     </div>
     <p class="song-legal">Videos von YouTube: <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener">Nutzungsbedingungen</a> · <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Datenschutzerklärung von Google</a></p>
   </div>

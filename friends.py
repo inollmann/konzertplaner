@@ -201,13 +201,4 @@ def remove_friend(user_id: str, other_id: str) -> None:
             raise ApiError(404, "Nicht befreundet")
         if f.status == "pending":
             _drop_request_notifications(s, f)
-        else:
-            pair = (user_id, other_id)
-            s.execute(
-                delete(Notification).where(
-                    Notification.user_id.in_(pair),
-                    Notification.actor_id.in_(pair),
-                    Notification.type == "song_pick",
-                )
-            )
         s.delete(f)

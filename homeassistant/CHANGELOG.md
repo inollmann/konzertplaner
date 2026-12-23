@@ -7,9 +7,10 @@
   passend zur Spielzeit: Haupt-Support 45 min, weitere Bands 30 min. Dafür zählt die Reihenfolge
   der Support Acts im Event.
   Voraussetzung ist ein kostenloser Key von setlist.fm in der neuen Option `setlistfm_api_key`.
-- Song des Monats im Tab „Freunde“: Jeden Monat einen Song empfehlen, den deine Freunde gehört
-  haben sollten. Interpret und Titel genügen, die App sucht das YouTube-Video und sortiert Live-,
-  Cover- und andere Versionen aus. Vor dem Speichern hörst du kurz rein und bestätigst.
+- Song des Monats im Tab „Freunde“: Wähle bis Monatsende einen Song, den deine Freunde gehört
+  haben sollten. Ab dem 1. ist er für den ganzen Monat dein Song des Monats. Interpret und Titel
+  genügen, die App sucht das YouTube-Video und sortiert Live-, Cover- und andere Versionen aus.
+  Vor dem Speichern hörst du kurz rein und bestätigst.
   Für die Videosuche ist ein kostenloser YouTube-Key in der neuen Option `youtube_api_key` nötig,
   ohne ihn lässt sich ein eigener Link einfügen.
 - Der Docker-Container startet wieder (im Image fehlte seit 0.6.3 eine Datei).

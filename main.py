@@ -61,7 +61,7 @@ from friends import (
     request_friend,
 )
 from setlists import FESTIVAL_MINUTES, choose_band, event_setlists
-from songs import delete_song, list_songs, save_song, search_song
+from songs import delete_song, list_songs, save_song, search_song, song_news
 from upgrade import init_db
 from validation import ApiError, clean_note, clean_tags
 
@@ -542,7 +542,15 @@ def withdraw_ticket_request_route(rid):
 
 @app.route("/api/notifications", methods=["GET"])
 def get_notifications():
-    return jsonify(list_notifications(current_user().id))
+    user_id = current_user().id
+    news = song_news(user_id) if auth_enabled(app) else set()
+    return jsonify(
+        [
+            n
+            for n in list_notifications(user_id)
+            if "month" not in n or (n["type"], n["month"]) in news
+        ]
+    )
 
 
 @app.route("/api/notifications/read", methods=["POST"])
@@ -612,7 +620,7 @@ def _song_user() -> str:
 
 @app.route("/api/songs", methods=["GET"])
 def get_songs_route():
-    """Query param: month (YYYY-MM), by default the latest one with a song."""
+    """Query param: month (YYYY-MM), by default the current one."""
     return jsonify(list_songs(_song_user(), request.args.get("month")))
 
 

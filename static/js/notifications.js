@@ -19,7 +19,7 @@ import { loadNotifications } from './notif-sync.js';
 import { openMergeModal } from './sharing.js';
 import { openDetail } from './list.js';
 import { friendAction, openFriendsTab } from './friends.js';
-import { openSongs } from './songs.js';
+import { openSongs, openNextSong, monthOnly, songDeadline } from './songs.js';
 import { eventimId } from './event-convert.js';
 
 let _notifImportData = null;
@@ -93,16 +93,19 @@ export function notifTitle(n) {
     case 'ticket_declined': return `${who} hat deine Ticket-Anfrage abgelehnt`;
     case 'friend_request': return `${who} möchte mit dir befreundet sein`;
     case 'friend_accepted': return `${who} hat deine Freundschaftsanfrage angenommen`;
-    case 'song_pick': return `${who} hat den Song des Monats gewählt`;
+    case 'songs_ready': return `Die Songs des Monats ${monthOnly(n.month)} sind da`;
+    case 'song_reminder': return `Wähle deinen Song für ${monthOnly(n.month)}`;
     default: return `Neuigkeit von ${who}`;
   }
 }
 
-const isFriendNotif = n => ['friend_request', 'friend_accepted', 'song_pick'].includes(n.type);
+/** Kommt von der App, nicht von einer Person: `actor` ist leer. */
+const isSongNotif = n => n.type === 'songs_ready' || n.type === 'song_reminder';
+const isFriendNotif = n => n.type === 'friend_request' || n.type === 'friend_accepted' || isSongNotif(n);
 
 /** Zeile unter dem Titel einer Benachrichtigung zum Tab „Freunde“. */
 function friendNotifHtml(n) {
-  if (n.type === 'song_pick') return '<span class="notif-event">Hör ihn dir im Tab „Freunde“ an.</span>';
+  if (isSongNotif(n)) return `<span class="notif-event">${n.type === 'song_reminder' ? `Noch bis ${songDeadline(n.month)}` : 'Hör rein, was deine Freunde empfehlen.'}</span>`;
   if (n.type === 'friend_accepted') return '<span class="notif-event">Ihr seht jetzt gegenseitig eure Events.</span>';
   if (n.friend_status === 'accepted') return '<span class="notif-event">Ihr seid befreundet.</span>';
   if (n.friend_status !== 'pending' || !n.actor) return '<span class="notif-event">Die Anfrage ist nicht mehr offen.</span>';
@@ -138,7 +141,7 @@ function serverRowHtml(n) {
       <div class="notif-actions"><button type="button" class="btn-sm" data-notif-merge>Zusammenlegen</button></div>`;
   }
   return `<div class="notif-item notif-server ${n.read?'':'unread'}" data-notif-id="${esc(n.id)}" data-source="server">
-    ${avatarHtml(n.actor, { size: 32, decorative: true })}
+    ${isSongNotif(n) ? `<span class="notif-icon">${icon('music')}</span>` : avatarHtml(n.actor, { size: 32, decorative: true })}
     <div class="notif-body">
       <button class="unstyled notif-open" type="button">
         <span class="notif-artist">${esc(notifTitle(n))}</span>
@@ -178,7 +181,8 @@ function onPanelClick(e) {
   if (friendBtn) friendAction(friendBtn.dataset.friendAction, friendBtn.dataset.user);
   else if (isFriendNotif(n) && e.target.closest('.notif-open')) {
     openFriendsTab();
-    if (n.type === 'song_pick') openSongs(n.month);
+    if (n.type === 'songs_ready') openSongs(n.month);
+    else if (n.type === 'song_reminder') openNextSong();
   }
   else if (e.target.closest('[data-notif-merge]')) openMergeModal(id);
   else if (e.target.closest('.notif-open')) openNotifEvent(n);

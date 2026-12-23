@@ -23,6 +23,12 @@ beforeEach(() => {
 afterEach(() => { closeNews(); NEWS.splice(0, NEWS.length, ...original); vi.unstubAllGlobals(); });
 
 describe('news', () => {
+  it('explains the deadline of the song of the month', () => {
+    const news = original.filter(n => n.id === 'songs');
+    expect(news).toHaveLength(1);
+    expect(news[0].text).toMatch(/nächsten Monat.*Bis Monatsende.*ab dem 1\./);
+  });
+
   it('shows all new entries together, once per account', async () => {
     await showNews();
     expect(isOpen()).toBe(true);

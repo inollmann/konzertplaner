@@ -155,6 +155,7 @@ Packages the app as a HAOS add-on while keeping standalone hosting intact. Acces
 | sqlmodel | yes | yes | yes (database layer) |
 | psycopg[binary] | yes | yes | only for PostgreSQL — optional with the default SQLite DB; also used by `scripts/migrate_pg_to_sqlite.py` |
 | requests | yes | **no** | optional — lazy-imported in `main.py` with `try/except`; falls back to `urllib` |
+| tzdata | yes | yes | time zones for `songs.py` where the system has none (Windows, slim images) |
 | pillow | yes | **no** | only by `static/generate_favicons.py` (one-off script), not the app |
 | beautifulsoup4 | no | yes | **never imported** (dead) |
 
@@ -172,7 +173,9 @@ Spec: `plans/setlists.md`. Needs `SETLISTFM_API_KEY`; without it the feature is 
 
 Spec: `plans/song-des-monats.md`. Only with an active login (`features.songs`, else 404). `YOUTUBE_API_KEY` is optional: without it there is only the link to the YouTube search and the field for an own link.
 - The upper part is pure: `rank_videos()` drops other versions (`_HINTS`, only outside of artist and title) and scores the rest. After changing it, compare the results for well-known songs.
-- Visible only to the account and `db.friends_of()`. Only the current month (anywhere in the world) can be changed, older ones only deleted.
+- Visible only to the account and `db.friends_of()`. An empty `artist` marks a deleted pick, which must appear nowhere.
+- You choose for the next month (`Europe/Berlin`, server time). Until then no answer to others may reveal the pick, not even that it exists. Only somebody without any row up to the current month may once choose for the current one (`can_start`), which is why deleting leaves an empty row.
+- `song_news()` creates `songs_ready` and `song_reminder` when `/api/notifications` is fetched (one per account, type and month) and tells which stored ones still apply. The limit in `_notify()` never deletes them.
 - YouTube allows 100 searches per day for the whole key: 24 h cache, 20 per account and day. Store only the video id. The key goes into the header `X-goog-api-key`, never into a URL or log.
 
 ## Eventim proxy (`/api/eventim/*`)
@@ -189,9 +192,9 @@ Proxies `https://public-api.eventim.com` to dodge browser CORS. `_eventim_get()`
 
 CI (`.github/workflows/ci.yml`) runs on every push to `main` and on PRs across six jobs:
 - **Lint (ruff)**: `uv run ruff check` + `uv run ruff format --check`
-- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 738 tests; 7 e2e tests deselected by default via `-m "not e2e"`
+- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 752 tests; 7 e2e tests deselected by default via `-m "not e2e"`
 - **Typecheck (tsc)**: `npx tsc --noEmit` (uses `tsconfig.json`, `checkJs: true`)
-- **Tests (vitest)**: `npm test` — 311 tests across `static/js/*.test.js`
+- **Tests (vitest)**: `npm test` — 320 tests across `static/js/*.test.js`
 - **E2E (Playwright)**: `uv run pytest -m e2e` (chromium)
 - **Docker build**: `docker build .`
 

@@ -116,7 +116,7 @@ Docker Compose übernimmt die Variable aus der Shell oder einer `.env`-Datei, da
 
 ## Song des Monats (`YOUTUBE_API_KEY`)
 
-Jedes Konto kann seinen Freunden pro Monat einen Song empfehlen. Mit einem kostenlosen YouTube-Key sucht die App das passende Video, ohne Key lässt sich ein Link einfügen. Die Funktion gibt es nur mit aktiver Anmeldung.
+Jedes Konto kann seinen Freunden pro Monat einen Song empfehlen. Man wählt ihn für den nächsten Monat und kann ihn bis Monatsende ersetzen; am Ersten (deutsche Zeit) steht er fest und wird für die Freunde sichtbar. Wer neu anfängt, darf einmal auch für den laufenden Monat wählen. Mit einem kostenlosen YouTube-Key sucht die App das passende Video, ohne Key lässt sich ein Link einfügen. Die Funktion gibt es nur mit aktiver Anmeldung.
 
 1. In der [Google Cloud Console](https://console.cloud.google.com/) ein Projekt anlegen.
 2. Unter **APIs & Dienste → Bibliothek** die **YouTube Data API v3** aktivieren.

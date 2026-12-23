@@ -1,5 +1,6 @@
 """Song of the month (spec: `plans/song-des-monats.md`): one song per account and
-month that only the friends see, with the matching YouTube video.
+month that only the friends see, with the matching YouTube video. It is chosen for
+the next month and secret until that month begins.
 
 The upper part is pure and holds all rules: which videos show another version or
 another song, and which of the others is most likely the right one. The lower part
@@ -19,7 +20,9 @@ from collections.abc import Iterable
 from datetime import datetime, timedelta
 from http.client import HTTPException
 from typing import NamedTuple
+from zoneinfo import ZoneInfo
 
+from sqlalchemy import delete
 from sqlmodel import Session, select
 
 import db
@@ -309,6 +312,8 @@ _VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 _VIDEO_PATH = re.compile(r"/(?:shorts|embed|live)/([^/]+)/?")
 _YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"}
 _MONTH = re.compile(r"20[0-9]{2}-(?:0[1-9]|1[0-2])")
+_BERLIN = ZoneInfo("Europe/Berlin")
+_REMINDER = timedelta(days=5)  # before the end of the month
 
 
 def video_id_from_link(link: str) -> str | None:
@@ -332,9 +337,18 @@ def video_id_from_link(link: str) -> str | None:
     return found if found and _VIDEO_ID.fullmatch(found) else None
 
 
-def month_is_open(month: str, now: datetime) -> bool:
-    """Whether it is this month anywhere in the world (UTC −12 h to +14 h)."""
-    return month in {f"{now + timedelta(hours=h):%Y-%m}" for h in (-12, 14)}
+def month_of(now: datetime) -> str:
+    """The month changes for everybody at the same time."""
+    return f"{now.astimezone(_BERLIN):%Y-%m}"
+
+
+def next_month(month: str) -> str:
+    year, number = map(int, month.split("-"))
+    return f"{year + number // 12}-{number % 12 + 1:02}"
+
+
+def month_ends_soon(now: datetime) -> bool:
+    return month_of(now + _REMINDER) != month_of(now)
 
 
 # ── YouTube ───────────────────────────────────────────────────────────────────
@@ -490,29 +504,42 @@ def _pick_json(pick: SongPick, people: dict[str, dict]) -> dict:
     }
 
 
-def _own_json(s: Session, pick: SongPick) -> dict:
-    editable = month_is_open(pick.month, db.utcnow())
-    return _pick_json(pick, db.load_people(s)) | {"editable": editable}
+def _can_start(s: Session, user_id: str, current: str) -> bool:
+    """Whoever never had a song may once choose one for the current month too."""
+    query = select(SongPick.month).where(SongPick.user_id == user_id, SongPick.month <= current)
+    return s.exec(query.limit(1)).first() is None
 
 
 def list_songs(user_id: str, month: str | None) -> dict:
-    """The own pick and those of the friends in one month, by default the latest."""
-    if month is not None:
-        _require_month(month)
+    """The own pick and those of the friends in one month, by default the current
+    one, and the own pick for the next month, which nobody else may know of."""
+    current = month_of(db.utcnow())
+    month = month or current
+    _require_month(month)
+    if month > current:
+        raise ApiError(400, "Die Songs dieses Monats sind noch geheim.")
+    upcoming = next_month(current)
     with db.session() as s:
-        visible = SongPick.user_id.in_({user_id, *s.exec(db.friends_of(user_id))})
-        months = {f"{db.utcnow():%Y-%m}", *s.exec(select(SongPick.month).where(visible))}
-        month = month or max(months)
+        visible = (
+            SongPick.user_id.in_({user_id, *s.exec(db.friends_of(user_id))}),
+            SongPick.month <= current,
+            SongPick.artist != "",
+        )
+        months = {current, *s.exec(select(SongPick.month).where(*visible))}
         people = db.load_people(s)
         mine, friends = None, []
-        for pick in s.exec(select(SongPick).where(visible, SongPick.month == month)):
+        for pick in s.exec(select(SongPick).where(*visible, SongPick.month == month)):
             if pick.user_id == user_id:
-                mine = _own_json(s, pick)
+                mine = _pick_json(pick, people)
             else:
                 friends.append(_pick_json(pick, people))
         friends.sort(key=lambda p: (p["person"]["name"].casefold(), p["person"]["id"]))
+        planned = s.get(SongPick, (user_id, upcoming))
         return {
             "month": month,
+            "current": current,
+            "next": {"month": upcoming, "song": _pick_json(planned, people) if planned else None},
+            "can_start": _can_start(s, user_id, current),
             "mine": mine,
             "friends": friends,
             "months": sorted(months, reverse=True),
@@ -530,45 +557,87 @@ def _chosen_video(data: dict) -> str | None:
     return video_id
 
 
+def _require_choosable(s: Session, user_id: str, month: str) -> None:
+    current = month_of(db.utcnow())
+    if month != next_month(current) and not (month == current and _can_start(s, user_id, current)):
+        raise ApiError(400, "Du kannst nur den Song für den nächsten Monat wählen.")
+
+
 def save_song(user_id: str, month: str, data: dict) -> dict:
-    """Choose or change the own song of the current month."""
+    """Choose or replace the own song for the next month, or the first one of all
+    for the current month."""
     _require_month(month)
-    if not month_is_open(month, db.utcnow()):
-        raise ApiError(400, "Nur der Song des laufenden Monats lässt sich ändern.")
     artist, title = _artist_and_title(data)
     comment = clean_text(data.get("comment"), 300)
     video_id = _chosen_video(data)
     with db.session() as s:
+        _require_choosable(s, user_id, month)
         stored = s.get(SongPick, (user_id, month))
     if video_id and not (stored and stored.video_id == video_id):
         _require_playable(video_id)
 
     with db.write_session() as s:
-        pick = s.get(SongPick, (user_id, month))
-        if not pick:
-            pick = SongPick(user_id=user_id, month=month)
-            _notify_friends(s, user_id, month)
+        _require_choosable(s, user_id, month)  # the month may have changed meanwhile
+        pick = s.get(SongPick, (user_id, month)) or SongPick(user_id=user_id, month=month)
         pick.artist, pick.title, pick.comment, pick.video_id = artist, title, comment, video_id
         pick.updated_at = db.utcnow()
         s.add(pick)
-        return _own_json(s, pick)
-
-
-def _notify_friends(s: Session, user_id: str, month: str) -> None:
-    """Tell the friends once per month, even if the pick is deleted and made again."""
-    told = select(Notification.user_id).where(
-        Notification.type == "song_pick",
-        Notification.actor_id == user_id,
-        Notification.month == month,
-    )
-    for friend in set(s.exec(db.friends_of(user_id))) - set(s.exec(told)):
-        events._notify(s, friend, "song_pick", user_id, None, month=month)
+        return _pick_json(pick, db.load_people(s))
 
 
 def delete_song(user_id: str, month: str) -> None:
+    """Once its month has begun, an empty row stays, so that `_can_start` stays false."""
     _require_month(month)
     with db.write_session() as s:
         pick = s.get(SongPick, (user_id, month))
-        if not pick:
+        if not pick or not pick.artist:
             raise ApiError(404, "Für diesen Monat hast du keinen Song gewählt.")
-        s.delete(pick)
+        if month > month_of(db.utcnow()):
+            s.delete(pick)
+        else:
+            pick.artist = pick.title = pick.comment = ""
+            pick.video_id = None
+            pick.updated_at = db.utcnow()
+
+
+# ── Notifications ─────────────────────────────────────────────────────────────
+
+
+def song_news(user_id: str) -> set[tuple[str, str]]:
+    """Type and month of the news about songs that apply now. Missing ones are
+    created here, as there is no background job. Stored ones that no longer apply
+    are only hidden: deleting them would create them again."""
+    now = db.utcnow()
+    current = month_of(now)
+    upcoming = next_month(current)
+    with db.session() as s:
+        friends = s.exec(db.friends_of(user_id)).all()
+        if not friends:
+            return set()
+        shown = select(SongPick.month).where(
+            SongPick.user_id.in_(friends), SongPick.month <= current, SongPick.artist != ""
+        )
+        news = {("songs_ready", month) for month in s.exec(shown)}
+        if month_ends_soon(now) and not s.get(SongPick, (user_id, upcoming)):
+            news.add(("song_reminder", upcoming))
+        due = {(kind, month) for kind, month in news if month >= current}
+        due -= _stored_news(s, user_id)
+    if due:
+        with db.write_session() as s:
+            for kind, month in due - _stored_news(s, user_id):
+                s.execute(
+                    delete(Notification).where(
+                        Notification.user_id == user_id,
+                        Notification.type == kind,
+                        Notification.month < month,
+                    )
+                )
+                events._notify(s, user_id, kind, None, None, month=month)
+    return news
+
+
+def _stored_news(s: Session, user_id: str) -> set[tuple[str, str]]:
+    query = select(Notification.type, Notification.month).where(
+        Notification.user_id == user_id, Notification.month.is_not(None)
+    )
+    return {(kind, month) for kind, month in s.exec(query)}

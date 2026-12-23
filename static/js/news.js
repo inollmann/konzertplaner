@@ -31,9 +31,10 @@ export const NEWS = [
     feature: 'songs',
     icon: 'disc',
     title: 'Song des Monats',
-    text: 'Wähle im Tab „Freunde“ jeden Monat einen Song, den deine Freunde einmal gehört haben sollten. '
-      + 'Interpret und Titel genügen, das YouTube-Video sucht die App.\n'
-      + 'Dort hörst du auch, was deine Freunde empfehlen.',
+    text: 'Teile Geheimtipps mit deinen Freunden: Welchen Song müssen sie unbedingt gehört haben?\n'
+      + 'Wähle ihn im Tab „Freunde“ für den nächsten Monat. Bis Monatsende kannst du ihn jederzeit ersetzen, '
+      + 'ab dem 1. hören ihn deine Freunde.\n'
+      + 'Interpret und Titel genügen, das YouTube-Video sucht die App.',
   },
 ];
 

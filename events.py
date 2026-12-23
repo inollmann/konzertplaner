@@ -380,7 +380,7 @@ def delete_user(user_id: str, acting_id: str) -> None:
         s.execute(
             delete(Notification).where(
                 Notification.actor_id == user_id,
-                Notification.type.in_(("friend_request", "friend_accepted", "song_pick")),
+                Notification.type.in_(("friend_request", "friend_accepted")),
             )
         )
         _delete_requests(
@@ -688,7 +688,7 @@ def _notify(
     s: Session,
     user_id: str,
     kind: str,
-    actor_id: str,
+    actor_id: str | None,
     event_id: str | None,
     request_id: str | None = None,
     month: str | None = None,
@@ -704,11 +704,12 @@ def _notify(
         )
     )
     s.flush()
-    # Keep the list short: oldest read ones go first, open requests never.
+    # Keep the list short: oldest read ones go first, open requests never. Those
+    # about songs do not count: `songs.py` would create them again.
     rows = s.exec(
         select(Notification.id, Notification.read, TicketRequest.status, Notification.type)
         .outerjoin(TicketRequest, TicketRequest.id == Notification.request_id)
-        .where(Notification.user_id == user_id)
+        .where(Notification.user_id == user_id, Notification.month.is_(None))
         .order_by(Notification.created_at, Notification.id)
     ).all()
     excess = len(rows) - MAX_NOTIFICATIONS
@@ -824,7 +825,7 @@ def list_notifications(user_id: str) -> list[dict]:
             }
             if n.type == "friend_request":
                 item["friend_status"] = friends.get(n.actor_id)
-            if n.type == "song_pick":
+            if n.month:
                 item["month"] = n.month
             result.append(item)
         return result

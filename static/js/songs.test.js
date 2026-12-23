@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { state } from './state.js';
-import { localIso } from './utils.js';
 import * as songs from './songs.js';
 import { renderNotifPanel } from './notifications.js';
 
@@ -11,22 +10,25 @@ const flush = () => new Promise(r => setTimeout(r));
 const $ = id => document.getElementById(id);
 const evil = '"><img src=x onerror=1>';
 const ID = 'abcdefghij1', ID2 = 'abcdefghij2', ID3 = 'abcdefghij3';
-const NOW = localIso(new Date()).slice(0, 7);
+const NOW = '2030-12', NEXT = '2031-01'; // laut Server, nicht laut Uhr
 
 const anna = { id: 'a', name: 'Anna', avatar: null };
 const pick = (extra = {}) => ({ person: anna, artist: 'Polaris', title: 'Lucid', comment: '', video_id: ID, search_url: 'https://www.youtube.com/results?search_query=x', ...extra });
-const mine = (extra = {}) => pick({ person: { id: 'me', name: 'Me', avatar: null }, editable: true, ...extra });
+const mine = (extra = {}) => pick({ person: { id: 'me', name: 'Me', avatar: null }, ...extra });
 const cand = (video_id, extra = {}) => ({ video_id, title: `Video ${video_id}`, channel: 'Kanal', duration: 245, official: false, ...extra });
+
+/** Antwort von `/api/songs`. */
+const list = (extra = {}) => ({ month: NOW, current: NOW, next: { month: NEXT, song: null }, can_start: false, mine: null, friends: [], months: [NOW], ...extra });
 
 /** Kleiner Server; `answers` überschreibt Antworten je „METHODE Pfad“. */
 let calls, answers;
 beforeEach(() => {
-  calls = []; answers = { list: { mine: null, friends: [], months: [] } };
+  calls = []; answers = { list: list() };
   vi.stubGlobal('fetch', vi.fn(async (url, init) => {
     const method = init?.method || 'GET';
     calls.push([method, url, init?.body && JSON.parse(init.body)]);
     if (url === '/api/songs/search') return answers.search instanceof Function ? answers.search() : json(answers.search);
-    if (method === 'GET' && url.startsWith('/api/songs?')) return answers.list instanceof Function ? answers.list(url) : json(answers.list);
+    if (method === 'GET' && /^\/api\/songs(\?|$)/.test(url)) return answers.list instanceof Function ? answers.list(url) : json(answers.list);
     if (url.startsWith('/api/songs/')) return answers.save?.() || json({ ok: true });
     return json(url === '/api/friends' ? {} : []);
   }));
@@ -40,7 +42,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const show = async list => { answers.list = { mine: null, friends: [], months: [], ...list }; await songs.renderSongs(); return $('songs-grid'); };
+const show = async extra => { answers.list = list(extra); await songs.renderSongs(); return $('songs-grid'); };
 const click = (sel, root = document) => root.querySelector(sel).click();
 const type = (id, value) => { $(id).value = value; $(id).dispatchEvent(new Event('input', { bubbles: true })); };
 const save = () => $('song-save');
@@ -64,12 +66,14 @@ describe('section', () => {
 
   it('shows the own song first, then the friends, without contacting Google', async () => {
     const grid = await show({ mine: mine({ comment: 'Laut hören' }), friends: [pick({ title: 'Nightmare' })] });
+    expect(grid.querySelector('.is-mine').textContent).toContain('Dein Song im Dezember');
+    expect(grid.querySelector('.is-mine [data-song-action="pick"]')).toBeNull();
     expect([...grid.querySelectorAll('.song-title')].map(t => t.textContent)).toEqual(['Polaris – Lucid', 'Polaris – Nightmare']);
     expect(grid.textContent).toContain('Laut hören');
     expect(grid.querySelector('a').getAttribute('href')).toBe(`https://www.youtube.com/watch?v=${ID}`);
     expect(document.querySelector('iframe, img, [src]')).toBeNull();
     expect($('friends-songs').hidden).toBe(false);
-    expect(calls[0][1]).toBe(`/api/songs?month=${NOW}`);
+    expect(calls[0][1]).toBe('/api/songs');
   });
 
   it('escapes foreign content and drops invalid ids and unsafe links', async () => {
@@ -77,7 +81,7 @@ describe('section', () => {
       pick({ person: { ...anna, name: evil }, artist: evil, title: evil, comment: evil }),
       pick({ person: { ...anna, id: evil }, video_id: `${ID}?x="`, search_url: 'javascript:alert(1)' }),
     ] });
-    const [first, second] = grid.querySelectorAll('.is-mine ~ .song-card');
+    const [first, second] = grid.querySelectorAll('.is-next ~ .song-card');
     expect(first.querySelector('.song-title').textContent).toBe(`${evil} – ${evil}`);
     click('[data-song-action="play"]', first);
     expect(grid.querySelector('iframe').title).toBe(`${evil} – ${evil}`);
@@ -89,24 +93,25 @@ describe('section', () => {
   it('has friendly empty states and offers a retry after errors', async () => {
     const grid = await show({});
     expect(grid.querySelector('[data-song-action="pick"]')).not.toBeNull();
-    expect(grid.textContent).toContain('noch nichts dabei');
+    expect(grid.textContent).toContain('für Dezember keinen Song');
+    answers.list = list({ month: '2020-01' });
     await songs.openSongs('2020-01');
     expect(grid.querySelector('[data-song-action="pick"]')).toBeNull();
     expect(grid.textContent).toContain('niemand einen Song');
     answers.list = () => json({ error: 'Kaputt' }, 500);
     await songs.openSongs('2020-02');
     expect(grid.textContent).toContain('Kaputt');
-    answers.list = { mine: null, friends: [pick()], months: [] };
+    answers.list = list({ month: '2020-02', friends: [pick()] });
     click('[data-song-action="retry"]');
     await flush();
     expect(grid.textContent).toContain('Lucid');
   });
 
-  it('edits only the current month and deletes after confirmation', async () => {
-    await show({ mine: mine({ editable: false }) });
-    expect(document.querySelector('[data-edit]')).toBeNull();
-    click('[data-song-action="delete"]');
+  it('deletes a fixed song only after a warning', async () => {
+    await show({ mine: mine() });
+    click('.is-mine [data-song-action="delete"]');
     expect(calls).toHaveLength(1);
+    expect($('confirm-dialog-msg').textContent).toContain('für Dezember 2030 kannst du keinen neuen wählen');
     $('confirm-dialog-yes').click();
     await flush();
     expect(calls[1].slice(0, 2)).toEqual(['DELETE', `/api/songs/${NOW}`]);
@@ -114,22 +119,84 @@ describe('section', () => {
   });
 });
 
+describe('next month', () => {
+  it('comes first and names the deadline across the turn of the year', async () => {
+    const grid = await show({ mine: mine({ title: 'Jetzt' }) });
+    const card = grid.firstElementChild;
+    expect(card.querySelector('h3').textContent).toBe('Dein Song für Januar');
+    expect(card.textContent).toContain('Bis 31. Dezember änderbar. Deine Freunde sehen ihn ab 1. Januar.');
+    expect(card.textContent).toContain('Song auswählen');
+    expect($('songs-month').textContent).toBe('Dezember 2030');
+    expect(songs.songDeadline('2028-03')).toBe('29. Februar');
+  });
+
+  it('can be replaced and deleted', async () => {
+    const grid = await show({ next: { month: NEXT, song: mine({ comment: evil, title: 'Geheim' }) } });
+    const card = grid.firstElementChild;
+    expect(card.textContent).toContain('Polaris – Geheim');
+    expect(card.textContent).toContain('Nur für dich sichtbar');
+    expect(card.querySelector('.song-comment').textContent).toBe(evil);
+    click('[data-song-action="pick"]', card);
+    expect($('song-modal-title').textContent).toBe('Song für Januar 2031');
+    expect($('song-title').value).toBe('Geheim');
+    expect($('song-note').textContent).toContain('Bis 31. Dezember änderbar');
+    songs.closeSongModal();
+    click('[data-song-action="delete-next"]', card);
+    expect($('confirm-dialog-msg').textContent).toContain('Bis 31. Dezember kannst du einen neuen wählen');
+    $('confirm-dialog-yes').click();
+    await flush();
+    expect(calls[1].slice(0, 2)).toEqual(['DELETE', `/api/songs/${NEXT}`]);
+  });
+
+  it('offers the current month only once, with a warning', async () => {
+    let grid = await show({});
+    expect(grid.querySelector('[data-song-action="start"]')).toBeNull();
+    grid = await show({ can_start: true, next: { month: NEXT, song: mine() } });
+    expect(grid.children[1].textContent).toContain('sofort sichtbar');
+    click('[data-song-action="start"]');
+    expect($('song-modal-title').textContent).toBe('Song für Dezember 2030');
+    expect($('song-title').value).toBe('');
+    expect($('song-note').textContent).toContain('nicht mehr ändern');
+    type('song-artist', 'A'); type('song-title', 'B');
+    answers.search = { status: 'none' };
+    $('song-search').click();
+    await flush();
+    save().click();
+    await flush();
+    expect(calls.find(c => c[0] === 'PUT')[1]).toBe(`/api/songs/${NOW}`);
+  });
+
+  it('keeps the input when the month changed meanwhile', async () => {
+    await search({ confident: true, status: 'ok', candidates: [cand(ID)] });
+    type('song-comment', 'bleibt');
+    answers.save = () => json({ error: 'Der Song steht schon fest.' }, 400);
+    answers.list = list({ month: NEXT, current: NEXT, next: { month: '2031-02', song: null } });
+    save().click();
+    await flush();
+    expect($('song-error').textContent).toBe('Der Song steht schon fest.');
+    expect([$('song-title').value, $('song-comment').value]).toEqual(['Lucid', 'bleibt']);
+    expect($('song-modal').classList.contains('open')).toBe(true);
+    expect($('songs-month').textContent).toBe('Januar 2031');
+    expect($('songs-grid').querySelector('h3').textContent).toBe('Dein Song für Februar');
+  });
+});
+
 describe('months', () => {
-  it('finds the neighbours and always includes the current month', () => {
+  it('finds the neighbours, always includes the current month and never a future one', () => {
     const months = ['2020-05', '2020-02', 'kaputt'];
-    expect(songs.neighbourMonth(months, NOW, -1)).toBe('2020-05');
-    expect(songs.neighbourMonth(months, '2020-05', -1)).toBe('2020-02');
-    expect(songs.neighbourMonth(months, '2020-02', -1)).toBe('');
-    expect(songs.neighbourMonth(months, '2020-05', 1)).toBe(NOW);
-    expect(songs.neighbourMonth(months, NOW, 1)).toBe('');
+    expect(songs.neighbourMonth(months, NOW, NOW, -1)).toBe('2020-05');
+    expect(songs.neighbourMonth(months, NOW, '2020-05', -1)).toBe('2020-02');
+    expect(songs.neighbourMonth(months, NOW, '2020-02', -1)).toBe('');
+    expect(songs.neighbourMonth(months, NOW, '2020-05', 1)).toBe(NOW);
+    expect(songs.neighbourMonth([...months, NEXT], NOW, NOW, 1)).toBe('');
   });
 
   it('pages through the archive; a late answer does not win', async () => {
     await show({ months: ['2020-05', '2020-02'] });
     expect($('songs-next').getAttribute('aria-disabled')).toBe('true');
     let release;
-    answers.list = url => (url.endsWith('2020-05') ? new Promise(r => { release = () => r(json({ mine: null, friends: [pick({ title: 'Spät' })], months: [] })); })
-      : json({ mine: null, friends: [pick({ title: 'Februar-Song' })], months: ['2020-05', '2020-02'] }));
+    answers.list = url => (url.endsWith('2020-05') ? new Promise(r => { release = () => r(json(list({ month: '2020-05', friends: [pick({ title: 'Spät' })] }))); })
+      : json(list({ month: '2020-02', next: { month: NEXT, song: mine() }, friends: [pick({ title: 'Februar-Song' })], months: ['2020-05', '2020-02'] })));
     click('#songs-prev');
     expect($('songs-month').textContent).toBe('Mai 2020');
     click('#songs-prev');
@@ -139,6 +206,7 @@ describe('months', () => {
     expect($('songs-month').textContent).toBe('Februar 2020');
     expect($('songs-grid').textContent).toContain('Februar-Song');
     expect($('songs-grid').textContent).not.toContain('Spät');
+    expect($('songs-grid').querySelector('.is-next')).toBeNull();
   });
 });
 
@@ -171,10 +239,26 @@ describe('player', () => {
     await show({ mine: mine({ video_id: ID3 }), friends: [pick({ person: { ...anna, id: 'b' }, title: 'Neu' }), pick({ comment: 'x' })] });
     await flush();
     expect(removed.mock.calls.flat()).not.toContain(card);
-    expect([...grid.children].indexOf(card)).toBe(2);
+    expect([...grid.children].indexOf(card)).toBe(3);
+    expect(card.querySelector('.song-comment').textContent).toBe('x');
     expect(grid.textContent).toContain('Neu');
     await show({});
     expect(grid.querySelector('iframe')).toBeNull();
+  });
+
+  it('keeps the own video playing when the month changes', async () => {
+    const grid = await show({ next: { month: NEXT, song: mine() } });
+    plays()[0].click();
+    const frame = grid.querySelector('iframe');
+    const card = frame.closest('.song-card');
+    await show({ month: NEXT, current: NEXT, next: { month: '2031-02', song: null }, mine: mine() });
+    expect(grid.querySelector('iframe')).toBe(frame);
+    expect(grid.children[1]).toBe(card);
+    expect(card.className).toBe('song-card is-mine');
+    expect(card.textContent).toContain('Dein Song im Januar');
+    expect(card.textContent).not.toContain('änderbar');
+    songs.stopSong();
+    expect(card.querySelectorAll('[data-song-action="play"]')).toHaveLength(1);
   });
 });
 
@@ -193,7 +277,7 @@ describe('picker', () => {
     expect(save().textContent).toBe('Das ist der richtige Song');
     save().click();
     await flush();
-    expect(calls.find(c => c[0] === 'PUT')).toEqual(['PUT', `/api/songs/${NOW}`, { artist: 'Polaris', title: 'Lucid', comment: 'Hört das', video_id: ID }]);
+    expect(calls.find(c => c[0] === 'PUT')).toEqual(['PUT', `/api/songs/${NEXT}`, { artist: 'Polaris', title: 'Lucid', comment: 'Hört das', video_id: ID }]);
     expect($('song-modal').classList.contains('open')).toBe(false);
   });
 
@@ -266,8 +350,8 @@ describe('picker', () => {
   });
 
   it('changes the comment without a new search', async () => {
-    await show({ mine: mine({ comment: 'alt' }) });
-    click('[data-edit]');
+    await show({ next: { month: NEXT, song: mine({ comment: 'alt' }) } });
+    click('[data-song-action="pick"]');
     expect($('song-artist').value).toBe('Polaris');
     expect($('song-artists').querySelector('option').value).toBe(evil);
     type('song-comment', 'neu');
@@ -278,19 +362,45 @@ describe('picker', () => {
   });
 });
 
-it('opens the month of a notification', async () => {
-  state.user = { id: 'me', username: 'me', name: 'Me', is_admin: false }; state.authEnabled = true; state.notifications = [];
-  state.serverNotifs = [{ id: 'n', type: 'song_pick', read: true, actor: { ...anna, name: evil }, event: null, request: null, month: '2020-05', created_at: '2020-06-01T12:00:00' }];
-  document.body.insertAdjacentHTML('beforeend', `<button class="tab" id="tab-btn-friends"></button><div id="notif-panel" class="open"><div id="notif-list"></div></div>
-    ${['list', 'calendar', 'map', 'shows', 'favourites'].map(t => `<div id="tab-${t}"></div>`).join('')}<div id="filter-bar"></div><div id="shows-filter-bar"></div>`);
-  renderNotifPanel();
-  expect($('notif-list').textContent).toContain(`${evil} hat den Song des Monats gewählt`);
-  expect($('notif-list').querySelector('img')).toBeNull();
-  click('.notif-open');
-  await flush();
-  expect(state.currentTab).toBe('friends');
-  expect($('notif-panel').classList.contains('open')).toBe(false);
-  expect($('songs-month').textContent).toBe('Mai 2020');
+describe('notifications', () => {
+  const open = async (type, month) => {
+    state.user = { id: 'me', username: 'me', name: 'Me', is_admin: false }; state.authEnabled = true; state.notifications = [];
+    state.serverNotifs = [{ id: 'n', type, read: true, actor: null, event: null, request: null, duplicates: [], month, created_at: '2030-12-27T12:00:00' }];
+    document.body.insertAdjacentHTML('beforeend', `<button class="tab" id="tab-btn-friends"></button><div id="notif-panel" class="open"><div id="notif-list"></div></div>
+      ${['list', 'calendar', 'map', 'shows', 'favourites'].map(t => `<div id="tab-${t}"></div>`).join('')}<div id="filter-bar"></div><div id="shows-filter-bar"></div>`);
+    renderNotifPanel();
+    const text = $('notif-list').textContent;
+    click('.notif-open');
+    await flush();
+    expect(state.currentTab).toBe('friends');
+    expect($('notif-panel').classList.contains('open')).toBe(false);
+    return text;
+  };
+
+  it('opens the songs of a month', async () => {
+    answers.list = list({ month: '2020-05', months: [NOW, '2020-05'] });
+    const text = await open('songs_ready', '2020-05');
+    expect(text).toContain('Die Songs des Monats Mai sind da');
+    expect(text).not.toMatch(/gelöschtes Konto|Event gibt es nicht/);
+    expect($('songs-month').textContent).toBe('Mai 2020');
+    expect($('song-modal').classList.contains('open')).toBe(false);
+  });
+
+  it.each([[null, ''], [mine({ title: 'Schon da' }), 'Schon da']])('opens the picker from the reminder', async (song, title) => {
+    answers.list = list({ next: { month: NEXT, song } });
+    const text = await open('song_reminder', NEXT);
+    expect(text).toContain('Wähle deinen Song für Januar');
+    expect(text).toContain('Noch bis 31. Dezember');
+    expect($('song-modal').classList.contains('open')).toBe(true);
+    expect($('song-modal-title').textContent).toBe('Song für Januar 2031');
+    expect($('song-title').value).toBe(title);
+  });
+
+  it('does not open the picker when loading fails', async () => {
+    answers.list = () => json({ error: 'Kaputt' }, 500);
+    await open('song_reminder', NEXT);
+    expect($('song-modal').classList.contains('open')).toBe(false);
+  });
 });
 
 it('formats durations', () => {

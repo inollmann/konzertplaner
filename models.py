@@ -184,12 +184,12 @@ class Notification(SQLModel, table=True):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
     user_id: str = Field(index=True)
     # 'share' | 'ticket_request' | 'ticket_accepted' | 'ticket_declined'
-    # | 'friend_request' | 'friend_accepted' | 'song_pick'
+    # | 'friend_request' | 'friend_accepted' | 'songs_ready' | 'song_reminder'
     type: str = ""
-    actor_id: str | None = None
+    actor_id: str | None = None  # None for the news about songs
     event_id: str | None = None
     request_id: str | None = None
-    month: str | None = None  # 'YYYY-MM', only for 'song_pick'
+    month: str | None = None  # 'YYYY-MM', only for the news about songs
     read: bool = False
     created_at: datetime = _tz_datetime(default_factory=_utcnow)
 
@@ -259,13 +259,14 @@ class UserKv(SQLModel, table=True):
 
 
 class SongPick(SQLModel, table=True):
-    """The song an account recommends to its friends in one month (`songs.py`)."""
+    """The song an account recommends to its friends in one month (`songs.py`). A
+    deleted one of the current or an earlier month stays as an empty row."""
 
     __tablename__ = "song_picks"
 
     user_id: str = Field(primary_key=True)
     month: str = Field(primary_key=True)  # 'YYYY-MM'
-    artist: str = ""
+    artist: str = ""  # '' = deleted
     title: str = ""
     comment: str = ""
     video_id: str | None = None  # None: only the link to the YouTube search

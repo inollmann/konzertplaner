@@ -350,6 +350,7 @@ dependencies = [
     { name = "psycopg", extra = ["binary"] },
     { name = "requests" },
     { name = "sqlmodel" },
+    { name = "tzdata" },
     { name = "werkzeug" },
 ]
 
@@ -369,6 +370,7 @@ requires-dist = [
     { name = "psycopg", extras = ["binary"], specifier = ">=3.1" },
     { name = "requests", specifier = ">=2.33.1" },
     { name = "sqlmodel", specifier = ">=0.0.16" },
+    { name = "tzdata", specifier = ">=2025.2" },
     { name = "werkzeug", specifier = ">=3.1.6" },
 ]
 
