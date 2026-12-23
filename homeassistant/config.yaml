@@ -1,5 +1,5 @@
 name: Konzertplaner
-version: "0.6.4"
+version: "0.7.0"
 slug: konzertplaner
 description: Lokaler Konzert- und Tourplaner (Flask + SQLite)
 url: https://github.com/inollmann/konzertplaner
@@ -20,10 +20,14 @@ options:
   password: null
   log_level: info
   database_url: ""
+  setlistfm_api_key: ""
+  youtube_api_key: ""
 schema:
   password: password
   log_level: list(trace|debug|info|notice|warning|error|fatal)
   database_url: str?
+  setlistfm_api_key: password?
+  youtube_api_key: password?
 environment:
   KP_DEBUG: "0"
   PORT: "5000"

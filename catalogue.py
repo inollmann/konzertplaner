@@ -236,6 +236,7 @@ def _same_venue(name: str, city: str) -> tuple[str, str]:
 
 _IMAGE_FIELDS = ("logo", "photo", "logo_mono")
 _EVENTIM_FIELDS = ("eventim_name", "eventim_id")
+_MERGED_COLUMNS = ("logo_id", "photo_id", "logo_mono_id", "setlistfm_mbid")
 
 
 def _artist_query(user_id: str):
@@ -488,7 +489,7 @@ def merge_entries(kind: str, keep: str, remove: list[str]) -> None:
             s.execute(delete(ArtistFollow).where(ArtistFollow.artist_id.in_(group)))
             s.add_all(ArtistFollow(artist_id=keep_id, user_id=uid) for uid in followers)
             for row in removed:
-                for col in ("logo_id", "photo_id", "logo_mono_id", *_EVENTIM_FIELDS):
+                for col in (*_MERGED_COLUMNS, *_EVENTIM_FIELDS):
                     if not getattr(kept, col):
                         setattr(kept, col, getattr(row, col))
         else:

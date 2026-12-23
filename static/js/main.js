@@ -31,6 +31,7 @@ import { sharingEnabled } from './access.js';
 import { updateNotifBadge, refreshNotifs, checkFavArtistEvents, startFavPolling } from './notifications.js';
 import { loadNotifications, startNotifPolling } from './notif-sync.js';
 import { updateAllFilterVisuals } from './filters.js';
+import { showNews } from './news.js';
 import './globals.js';
 
 // ── Boot: theme + initial load ──────────────────────────────────────────
@@ -44,6 +45,7 @@ async function boot() {
     // Vor fetchAll: erst danach dürfen Browserwerte synchronisiert werden.
     adoptAccount(status.user);
     state.authEnabled = status.enabled;
+    state.features = status.features || {};
     updateAccountMenu();
     askForProfile();
     // Freunde gibt es nur mit Anmeldung.
@@ -61,6 +63,7 @@ async function boot() {
   renderRoad();
   loadNotifications();
   startNotifPolling();
+  showNews();
 }
 
 boot();
@@ -129,6 +132,9 @@ window.addEventListener('notifchange', () => {
   if (state.currentTab === 'friends') renderFriends();
 });
 
+// Beim Start hat die Pflichtabfrage des Namens das Popup verhindert.
+window.addEventListener('profilechange', () => { showNews(); });
+
 window.addEventListener('showsfilterchange', () => {
   renderShows();
 });
@@ -169,6 +175,8 @@ document.addEventListener('keydown', e => {
   const np = document.getElementById('notif-panel');
   if (np) np.classList.remove('open');
   window.closeAvatarModal?.();
+  window.closeSongModal?.();
+  window.closeNews?.();
   window.closeDrawer?.();
 });
 

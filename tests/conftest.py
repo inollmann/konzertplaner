@@ -29,6 +29,8 @@ os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 os.environ["KP_TESTING"] = "1"
 # Tests run without a login unless they enable it via `configure_auth`.
 os.environ.pop("KP_PASSWORD", None)
+os.environ.pop("SETLISTFM_API_KEY", None)
+os.environ.pop("YOUTUBE_API_KEY", None)
 
 import pytest  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402

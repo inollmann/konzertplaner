@@ -118,7 +118,8 @@ def test_event_routes_are_all_covered():
         if rule.rule.startswith(prefix)
         for method in rule.methods - {"OPTIONS", "HEAD"}
     }
-    assert routes == set(EVENT_ROUTES)
+    # Access to the setlists is covered in test_setlists.py.
+    assert routes == {*EVENT_ROUTES, ("GET", "/setlists")}
 
 
 def test_nothing_leaks_through_any_readable_route(shared):

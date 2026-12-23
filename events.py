@@ -27,6 +27,7 @@ from models import (
     Friendship,
     Image,
     Notification,
+    SongPick,
     TicketRequest,
     User,
     UserInvite,
@@ -385,7 +386,15 @@ def delete_user(user_id: str, acting_id: str) -> None:
         _delete_requests(
             s, or_(TicketRequest.from_user == user_id, TicketRequest.to_user == user_id)
         )
-        for model in (EventTag, Notification, ArtistFollow, UserKv, UserSession, UserInvite):
+        for model in (
+            EventTag,
+            Notification,
+            ArtistFollow,
+            SongPick,
+            UserKv,
+            UserSession,
+            UserInvite,
+        ):
             s.execute(delete(model).where(model.user_id == user_id))
         for model, column in (
             (Notification, "actor_id"),
@@ -679,21 +688,28 @@ def _notify(
     s: Session,
     user_id: str,
     kind: str,
-    actor_id: str,
+    actor_id: str | None,
     event_id: str | None,
     request_id: str | None = None,
+    month: str | None = None,
 ) -> None:
     s.add(
         Notification(
-            user_id=user_id, type=kind, actor_id=actor_id, event_id=event_id, request_id=request_id
+            user_id=user_id,
+            type=kind,
+            actor_id=actor_id,
+            event_id=event_id,
+            request_id=request_id,
+            month=month,
         )
     )
     s.flush()
-    # Keep the list short: oldest read ones go first, open requests never.
+    # Keep the list short: oldest read ones go first, open requests never. Those
+    # about songs do not count: `songs.py` would create them again.
     rows = s.exec(
         select(Notification.id, Notification.read, TicketRequest.status, Notification.type)
         .outerjoin(TicketRequest, TicketRequest.id == Notification.request_id)
-        .where(Notification.user_id == user_id)
+        .where(Notification.user_id == user_id, Notification.month.is_(None))
         .order_by(Notification.created_at, Notification.id)
     ).all()
     excess = len(rows) - MAX_NOTIFICATIONS
@@ -809,6 +825,8 @@ def list_notifications(user_id: str) -> list[dict]:
             }
             if n.type == "friend_request":
                 item["friend_status"] = friends.get(n.actor_id)
+            if n.month:
+                item["month"] = n.month
             result.append(item)
         return result
 

@@ -26,6 +26,7 @@ import { posterEl, openLightbox } from './ui.js';
 import { icon } from './icons.js';
 import { getRating, ratingBarHtml, renderDetailRatings } from './ratings.js';
 import { eventVisible, getListSort } from './filters.js';
+import { setlistsHtml, drawSetlists, clearSetlists } from './setlists.js';
 
 let _listClickWired = false;
 let _wallObserver = false;
@@ -463,14 +464,17 @@ export function openDetail(id) {
  */
 export function refreshDetail(ev) {
   const html = buildDetailHTML(ev);
-  if (html === _detailHtml) return;
-  _detailHtml = html;
-  document.getElementById('detail-panel').innerHTML = html;
+  if (html !== _detailHtml) {
+    _detailHtml = html;
+    document.getElementById('detail-panel').innerHTML = html;
+  }
+  drawSetlists(ev);
 }
 
 /** Close the detail panel and restore body scroll. */
 export function closeDetail() {
   state.openDetailId = null;
+  clearSetlists();
   document.getElementById('detail-bd').classList.remove('open');
   document.body.style.overflow = '';
 }
@@ -606,6 +610,7 @@ export function buildDetailHTML(ev) {
             <div class="tags">${tagHtml}</div>
           </div>
           ${detailPeopleHtml(ev)}
+          ${allBandsF.length ? setlistsHtml() : ''}
         </div>
       </div>
       ${evIsPastF && allBandsF.length ? `<div style="padding:12px 22px;border-top:1px solid var(--border)">${renderDetailRatings(ev.id, allBandsF)}</div>` : ''}
@@ -660,6 +665,7 @@ export function buildDetailHTML(ev) {
         </div>
       </div>
       ${detailPeopleHtml(ev, c)}
+      ${setlistsHtml(c.id)}
       ${detailRatingsHtml ? `<div class="detail-ratings-block">${detailRatingsHtml}</div>` : ''}
     </div>`;
   }).join('');

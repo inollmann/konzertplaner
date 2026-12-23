@@ -40,6 +40,7 @@ from events import (
     create_ticket_request,
     decline_ticket_request,
     event_json,
+    get_event,
     leave_event,
     list_events,
     list_notifications,
@@ -59,6 +60,8 @@ from friends import (
     remove_friend,
     request_friend,
 )
+from setlists import FESTIVAL_MINUTES, choose_band, event_setlists
+from songs import delete_song, list_songs, save_song, search_song, song_news
 from upgrade import init_db
 from validation import ApiError, clean_note, clean_tags
 
@@ -478,6 +481,18 @@ def set_note_route(eid):
     return jsonify(event_json(set_event_note(eid, current_user().id, clean_note(note))))
 
 
+@app.route("/api/events/<eid>/setlists", methods=["GET"])
+def get_setlists_route(eid):
+    """Played or expected setlists. Query params: concert_id (tours only) and
+    minutes, the assumed playing time at a festival."""
+    minutes = request.args.get("minutes")
+    if minutes is not None and minutes not in map(str, FESTIVAL_MINUTES):
+        raise ApiError(400, "Ungültige Anfrage")
+    ev = get_event(eid, current_user().id)
+    acts = event_setlists(ev, request.args.get("concert_id"), int(minutes) if minutes else None)
+    return jsonify({"acts": acts})
+
+
 @app.route("/api/events/<eid>/members", methods=["POST"])
 def add_members_route(eid):
     user_ids = _id_list(json_body().get("user_ids"))
@@ -527,7 +542,15 @@ def withdraw_ticket_request_route(rid):
 
 @app.route("/api/notifications", methods=["GET"])
 def get_notifications():
-    return jsonify(list_notifications(current_user().id))
+    user_id = current_user().id
+    news = song_news(user_id) if auth_enabled(app) else set()
+    return jsonify(
+        [
+            n
+            for n in list_notifications(user_id)
+            if "month" not in n or (n["type"], n["month"]) in news
+        ]
+    )
 
 
 @app.route("/api/notifications/read", methods=["POST"])
@@ -585,6 +608,38 @@ def get_friend_feed():
     return jsonify(friend_feed(current_user().id))
 
 
+# ── Song of the month ─────────────────────────────────────────────────────────
+
+
+def _song_user() -> str:
+    """The own account. Without a login there are no friends to share a song with."""
+    if not auth_enabled(app):
+        raise ApiError(404, "Den Song des Monats gibt es nur mit Anmeldung.")
+    return current_user().id
+
+
+@app.route("/api/songs", methods=["GET"])
+def get_songs_route():
+    """Query param: month (YYYY-MM), by default the current one."""
+    return jsonify(list_songs(_song_user(), request.args.get("month")))
+
+
+@app.route("/api/songs/search", methods=["POST"])
+def search_song_route():
+    return jsonify(search_song(_song_user(), json_body()))
+
+
+@app.route("/api/songs/<month>", methods=["PUT"])
+def save_song_route(month):
+    return jsonify(save_song(_song_user(), month, json_body()))
+
+
+@app.route("/api/songs/<month>", methods=["DELETE"])
+def delete_song_route(month):
+    delete_song(_song_user(), month)
+    return jsonify({"ok": True})
+
+
 # ── Catalogue: Artists ────────────────────────────────────────────────────────
 
 
@@ -631,6 +686,13 @@ def update_artist_route(aid):
 def delete_artist_route(aid):
     require_admin()
     delete_artist(aid)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/artists/<aid>/setlistfm", methods=["PUT"])
+def choose_band_route(aid):
+    """Which band on setlist.fm is meant, if several have the same name."""
+    choose_band(aid, _text_field(json_body(), "mbid"))
     return jsonify({"ok": True})
 
 

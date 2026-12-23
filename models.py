@@ -51,6 +51,7 @@ class ArtistRow(SQLModel, table=True):
     followed: bool = False  # legacy, replaced by `artist_follows`
     eventim_name: str | None = None
     eventim_id: str | None = None
+    setlistfm_mbid: str | None = None  # MusicBrainz id of the band on setlist.fm
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
@@ -183,11 +184,12 @@ class Notification(SQLModel, table=True):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
     user_id: str = Field(index=True)
     # 'share' | 'ticket_request' | 'ticket_accepted' | 'ticket_declined'
-    # | 'friend_request' | 'friend_accepted'
+    # | 'friend_request' | 'friend_accepted' | 'songs_ready' | 'song_reminder'
     type: str = ""
-    actor_id: str | None = None
+    actor_id: str | None = None  # None for the news about songs
     event_id: str | None = None
     request_id: str | None = None
+    month: str | None = None  # 'YYYY-MM', only for the news about songs
     read: bool = False
     created_at: datetime = _tz_datetime(default_factory=_utcnow)
 
@@ -256,6 +258,32 @@ class UserKv(SQLModel, table=True):
     updated_at: datetime = _tz_datetime(default_factory=_utcnow)
 
 
+class SongPick(SQLModel, table=True):
+    """The song an account recommends to its friends in one month (`songs.py`). A
+    deleted one of the current or an earlier month stays as an empty row."""
+
+    __tablename__ = "song_picks"
+
+    user_id: str = Field(primary_key=True)
+    month: str = Field(primary_key=True)  # 'YYYY-MM'
+    artist: str = ""  # '' = deleted
+    title: str = ""
+    comment: str = ""
+    video_id: str | None = None  # None: only the link to the YouTube search
+    created_at: datetime = _tz_datetime(default_factory=_utcnow)
+    updated_at: datetime = _tz_datetime(default_factory=_utcnow)
+
+
+class SetlistCache(SQLModel, table=True):
+    """Short-lived answers of web services (`services.py`)."""
+
+    __tablename__ = "setlist_cache"
+
+    key: str = Field(primary_key=True)
+    value: Any = Field(sa_column=Column(JSON().with_variant(JSONB, "postgresql")))
+    fetched_at: datetime = _tz_datetime(default_factory=_utcnow)
+
+
 # ── Column migration ──────────────────────────────────────────────────────────
 
 
@@ -266,8 +294,10 @@ def add_missing_columns(connection) -> None:
     uuid_type = "UUID" if connection.dialect.name == "postgresql" else "CHAR(32)"
     for table, column, sql_type in (
         ("artists", "logo_mono_id", uuid_type),
+        ("artists", "setlistfm_mbid", "VARCHAR"),
         ("events", "owner_id", "VARCHAR"),
         ("images", "owner_id", "VARCHAR"),
+        ("notifications", "month", "VARCHAR"),
         ("users", "first_name", "VARCHAR DEFAULT '' NOT NULL"),
         ("users", "last_name", "VARCHAR DEFAULT '' NOT NULL"),
         ("users", "avatar_id", uuid_type),

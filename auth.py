@@ -40,6 +40,7 @@ from flask.sessions import SecureCookieSessionInterface
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import db
+import setlists
 from models import User
 from validation import ApiError, check_new_password, check_person_name, check_username
 
@@ -442,6 +443,9 @@ def status():
                 "enabled": _state().enabled,
                 "authenticated": user is not None,
                 "user": user_json(user) if user else None,
+                "features": {"setlists": setlists.enabled(), "songs": _state().enabled}
+                if user
+                else {},
             }
         )
     )

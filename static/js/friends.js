@@ -14,6 +14,7 @@ import { apiCall } from './api.js';
 import { sharingEnabled, isAdmin } from './access.js';
 import { avatarHtml, avatarStackHtml, eventPeople, concertPeople, peopleText } from './avatar.js';
 import { loadNotifications } from './notif-sync.js';
+import { renderSongs } from './songs.js';
 import { icon } from './icons.js';
 
 /** @typedef {import('./access.js').Person} Person */
@@ -124,6 +125,7 @@ function load() {
 
 /** Tab „Freunde“ laden und zeichnen. */
 export async function renderFriends() {
+  renderSongs();
   if (!sharingEnabled()) {
     setHtml('friends-people', '');
     setHtml('friends-feed', `<div class="empty-state"><div class="icon">${icon('users')}</div><h3>Keine Freunde im Lokalmodus</h3><p>Freunde gibt es erst, wenn die Anmeldung aktiv ist.</p></div>`);

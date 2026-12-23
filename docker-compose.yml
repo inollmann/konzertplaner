@@ -15,6 +15,11 @@ services:
       # file next to this file. Never set = no login, anyone who can reach the
       # port has access. A new value resets that account's password.
       KP_PASSWORD: "${KP_PASSWORD:-}"
+      # Optional: shows played and expected setlists. Free key:
+      # https://www.setlist.fm/settings/api
+      SETLISTFM_API_KEY: "${SETLISTFM_API_KEY:-}"
+      # Optional: finds the video for the song of the month. Free key, see README.
+      YOUTUBE_API_KEY: "${YOUTUBE_API_KEY:-}"
     volumes:
       # Read-write: holds the SQLite database (konzertplaner.db) plus the
       # legacy JSON files used for first-boot auto-migration.

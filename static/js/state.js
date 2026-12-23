@@ -44,6 +44,7 @@ export const today = new Date();
  *   openDetailId: string|null,
  *   user: User|null,
  *   authEnabled: boolean,
+ *   features: Record<string, boolean>,
  * }}
  */
 export const state = {
@@ -75,6 +76,7 @@ export const state = {
   openDetailId: null,
   user: null,
   authEnabled: false,
+  features: {}, // was der Server anbietet, z. B. `setlists`
 };
 
 /**

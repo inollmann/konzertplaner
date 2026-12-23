@@ -358,7 +358,7 @@ def test_client_ip(remote, forwarded, expected):
 
 def test_status_and_logout(anon):
     url = "/api/auth/status"
-    logged_out = {"enabled": True, "authenticated": False, "user": None}
+    logged_out = {"enabled": True, "authenticated": False, "user": None, "features": {}}
     assert anon.get(url).get_json() == logged_out
     do_login(anon)
     value = anon.get_cookie("kp_session").value

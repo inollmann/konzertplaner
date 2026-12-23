@@ -43,6 +43,9 @@ The available project skills are stored in `.agents/skills`.
 - `db.py` — Database layer: SQLModel engine (`_make_engine()` adapts to SQLite vs. server DBs; SQLite gets `check_same_thread=False` + WAL/foreign-keys pragmas), sessions, row↔domain mappers, images, kv/ratings, accounts and their display names. `write_session()` wraps every check-then-write (all of them run one after another).
 - `events.py` — everything that depends on being a member of an event: CRUD, tags, notes, members, ticket requests, notifications, merging duplicate events, deleting accounts.
 - `friends.py` — mutual friendships (request/accept/decline/remove) and the friends' feed `GET /api/friends/feed`.
+- `setlists.py` — played and expected setlists from setlist.fm, song lengths from MusicBrainz (see "Setlists" below).
+- `songs.py` — song of the month: matching the YouTube video, picks, visibility for friends (see "Song of the month" below).
+- `services.py` — shared by `setlists.py` and `songs.py`: requests without redirects, pacing, short-lived cache, MusicBrainz.
 - `artist_images.py` — logo/photo suggestions from TheAudioDB and Deezer; also proxies the images (allowlisted addresses only, no redirects).
 - `catalogue.py` — artists and venues without duplicates. `Names` is the pure matching part; `canonicalise()` runs on every event write.
 - `upgrade.py` — `init_db()`: backup, schema and data upgrade, import of legacy JSON.
@@ -76,6 +79,9 @@ The available project skills are stored in `.agents/skills`.
 | `calendar.js` | Month-grid calendar view |
 | `timeline.js` | Epoch-based virtualized horizontal timeline |
 | `friends.js` | "Freunde" tab: people and requests, merged feed of the friends' events, read-only event view |
+| `setlists.js` | Setlists per concert in the detail panel; keeps its state across re-renders |
+| `songs.js` | Song of the month in the "Freunde" tab: cards, click-to-load player (redrawing never touches a playing video), picker |
+| `news.js` | One-time popup per account for new core features: append an entry to `NEWS`, never change an `id` |
 | `year-strip.js` | Year timeline below calendar and road, drawn by `renderCalendar()` |
 | `map.js` | Leaflet map, geocoding, `resetMap()` (extracted from duplicated code) |
 | `shows.js` | Shows tab: rated events grouped/sorted, histograms |
@@ -136,7 +142,7 @@ Specs: `plans/benutzerkonten.md`, overridden in part by `plans/multi-user-0.5.md
 
 Packages the app as a HAOS add-on while keeping standalone hosting intact. Access is **port-based** (`webui` link on host port **8069** → container 5000); ingress is intentionally not used yet (it would break the frontend's absolute `/static/...` paths + Service Worker).
 - `repository.yaml` (repo root) makes the GitHub repo an add-on repository.
-- `homeassistant/config.yaml` — add-on metadata: `ports: {5000/tcp: 8069}`, `webui`, options `password` (required, password of the `admin` account, min. 10 characters, enforced in `run.sh`), `log_level` + optional `database_url`, `environment` (`KP_DEBUG=0`, `PORT=5000`). `version` must be kept in sync with `pyproject.toml`.
+- `homeassistant/config.yaml` — add-on metadata: `ports: {5000/tcp: 8069}`, `webui`, options `password` (required, password of the `admin` account, min. 10 characters, enforced in `run.sh`), `log_level` + optional `database_url`, `setlistfm_api_key` and `youtube_api_key`, `environment` (`KP_DEBUG=0`, `PORT=5000`). `version` must be kept in sync with `pyproject.toml`.
 - `homeassistant/Dockerfile` — **the add-on build context is only this folder**, so the app source is `git clone`d from GitHub at build time (`--build-arg KP_REF=<tag>` pins a ref; `.git` is removed afterwards).
 - `homeassistant/run.sh` — reads `/data/options.json` via `jq`; defaults `DATABASE_URL=sqlite:////data/konzertplaner.db` (the add-on's persistent volume, included in HA backups) and starts `python3 /app/main.py`.
 - Icons: `icon.png` / `logo.png` (copied from `static/icon-192x192.png` / `icon-512x512.png`).
@@ -149,10 +155,28 @@ Packages the app as a HAOS add-on while keeping standalone hosting intact. Acces
 | sqlmodel | yes | yes | yes (database layer) |
 | psycopg[binary] | yes | yes | only for PostgreSQL — optional with the default SQLite DB; also used by `scripts/migrate_pg_to_sqlite.py` |
 | requests | yes | **no** | optional — lazy-imported in `main.py` with `try/except`; falls back to `urllib` |
+| tzdata | yes | yes | time zones for `songs.py` where the system has none (Windows, slim images) |
 | pillow | yes | **no** | only by `static/generate_favicons.py` (one-off script), not the app |
 | beautifulsoup4 | no | yes | **never imported** (dead) |
 
 `requests` is optional on purpose. The Eventim proxy (`/api/eventim/*`) needs it for proper cookie/session handling but degrades to `urllib`.
+
+## Setlists (`setlists.py`)
+
+Spec: `plans/setlists.md`. Needs `SETLISTFM_API_KEY`; without it the feature is hidden (`features.setlists` in `/api/auth/status`).
+- The upper part of the module is pure and holds all rules. The slot follows from the order of `Tour.artist` and `Tour.support` (main support 45 min, others 30 min).
+- setlist.fm has no playing times or slots, and support acts rarely have a tour name there: their tour is found through the headliner's date + venue.
+- Terms of setlist.fm: only short-term caching (`setlist_cache`), a visible link to the source. Limits: 2 requests/s, 1,440/day per key.
+- Never hold a DB session during the requests. Never log the key.
+
+## Song of the month (`songs.py`)
+
+Spec: `plans/song-des-monats.md`. Only with an active login (`features.songs`, else 404). `YOUTUBE_API_KEY` is optional: without it there is only the link to the YouTube search and the field for an own link.
+- The upper part is pure: `rank_videos()` drops other versions (`_HINTS`, only outside of artist and title) and scores the rest. After changing it, compare the results for well-known songs.
+- Visible only to the account and `db.friends_of()`. An empty `artist` marks a deleted pick, which must appear nowhere.
+- You choose for the next month (`Europe/Berlin`, server time). Until then no answer to others may reveal the pick, not even that it exists. Only somebody without any row up to the current month may once choose for the current one (`can_start`), which is why deleting leaves an empty row.
+- `song_news()` creates `songs_ready` and `song_reminder` when `/api/notifications` is fetched (one per account, type and month) and tells which stored ones still apply. The limit in `_notify()` never deletes them.
+- YouTube allows 100 searches per day for the whole key: 24 h cache, 20 per account and day. Store only the video id. The key goes into the header `X-goog-api-key`, never into a URL or log.
 
 ## Eventim proxy (`/api/eventim/*`)
 
@@ -168,9 +192,9 @@ Proxies `https://public-api.eventim.com` to dodge browser CORS. `_eventim_get()`
 
 CI (`.github/workflows/ci.yml`) runs on every push to `main` and on PRs across six jobs:
 - **Lint (ruff)**: `uv run ruff check` + `uv run ruff format --check`
-- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 587 tests; 7 e2e tests deselected by default via `-m "not e2e"`
+- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 752 tests; 7 e2e tests deselected by default via `-m "not e2e"`
 - **Typecheck (tsc)**: `npx tsc --noEmit` (uses `tsconfig.json`, `checkJs: true`)
-- **Tests (vitest)**: `npm test` — 275 tests across `static/js/*.test.js`
+- **Tests (vitest)**: `npm test` — 320 tests across `static/js/*.test.js`
 - **E2E (Playwright)**: `uv run pytest -m e2e` (chromium)
 - **Docker build**: `docker build .`
 

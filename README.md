@@ -11,6 +11,9 @@ konzertplaner/
 ├── accounts.py        API für Konten und Einladungen
 ├── events.py          Events, Beteiligte, Ticket-Anfragen, Benachrichtigungen
 ├── catalogue.py       Künstler- und Venue-Katalog ohne Duplikate
+├── setlists.py        Setlists von setlist.fm (Regeln und Abruf)
+├── songs.py           Song des Monats und Suche nach dem YouTube-Video
+├── services.py        Abrufe und Zwischenspeicher für externe Dienste
 ├── validation.py      Prüfung aller Eingaben
 ├── concert.py         Datenmodelle (Tour/Festival/Concert/Artist/Venue)
 ├── db.py              DB-Layer (SQLModel-Engine, Bilder, Konten)
@@ -96,6 +99,34 @@ KP_PASSWORD='ein-langes-passwort' docker compose up --build
 - Weitere Konten entstehen über Einladungslinks des Admins. Geteilte Events gehören allen Beteiligten gleichermaßen; Tags, Bewertungen und persönliche Notizen hat jedes Konto für sich.
 - Passwort vergessen: `KP_PASSWORD` auf einen neuen Wert setzen und neu starten. Das setzt das Passwort des ersten Admin-Kontos zurück. Die Variable zu entfernen, öffnet die App nicht wieder.
 - Über das Internet nur per HTTPS zugreifen (z. B. Tailscale Funnel).
+
+---
+
+## Setlists (`SETLISTFM_API_KEY`)
+
+Mit einem kostenlosen Key von [setlist.fm](https://www.setlist.fm/settings/api) zeigt die App zu jedem Konzert die gespielte oder die voraussichtliche Setlist jeder Band. Ohne Key ist die Funktion ausgeblendet.
+
+```bash
+SETLISTFM_API_KEY='…' python main.py
+```
+
+Docker Compose übernimmt die Variable aus der Shell oder einer `.env`-Datei, das Home-Assistant-Add-on hat dafür die Option `setlistfm_api_key`. An setlist.fm und MusicBrainz (Songlängen) gehen nur Bandnamen, Songtitel und Datum.
+
+---
+
+## Song des Monats (`YOUTUBE_API_KEY`)
+
+Jedes Konto kann seinen Freunden pro Monat einen Song empfehlen. Man wählt ihn für den nächsten Monat und kann ihn bis Monatsende ersetzen; am Ersten (deutsche Zeit) steht er fest und wird für die Freunde sichtbar. Wer neu anfängt, darf einmal auch für den laufenden Monat wählen. Mit einem kostenlosen YouTube-Key sucht die App das passende Video, ohne Key lässt sich ein Link einfügen. Die Funktion gibt es nur mit aktiver Anmeldung.
+
+1. In der [Google Cloud Console](https://console.cloud.google.com/) ein Projekt anlegen.
+2. Unter **APIs & Dienste → Bibliothek** die **YouTube Data API v3** aktivieren.
+3. Unter **Anmeldedaten** einen **API-Schlüssel** erstellen und ihn auf diese API beschränken.
+
+```bash
+YOUTUBE_API_KEY='…' python main.py
+```
+
+Ein Rechnungskonto ist nicht nötig, Kosten entstehen nicht: Sind die 100 Suchen pro Tag verbraucht, lehnt YouTube weitere ab. Das Home-Assistant-Add-on hat dafür die Option `youtube_api_key`. An YouTube und MusicBrainz gehen bei der Suche nur Interpret und Titel.
 
 ---
 

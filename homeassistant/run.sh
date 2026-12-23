@@ -32,6 +32,14 @@ if [ -z "$DATABASE_URL" ]; then
 fi
 export DATABASE_URL
 
+# Optional key for the setlists. Never log it.
+SETLISTFM_API_KEY="$(jq --raw-output '.setlistfm_api_key // ""' "$CONFIG_PATH")"
+export SETLISTFM_API_KEY
+
+# Optional key for the video search of the song of the month. Never log it.
+YOUTUBE_API_KEY="$(jq --raw-output '.youtube_api_key // ""' "$CONFIG_PATH")"
+export YOUTUBE_API_KEY
+
 echo "[konzertplaner] log_level=$LOG_LEVEL"
 echo "[konzertplaner] database=$DATABASE_URL"
 
