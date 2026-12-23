@@ -1,6 +1,6 @@
 # Song des Monats
 
-Implementierungsplan, Stand 2026-12-23. Noch nicht umgesetzt.
+Implementierungsplan, Stand 2026-12-23, Videosuche an 12 echten Songs geprüft.
 
 Jedes Konto wählt pro Monat einen Song, den die Freunde einmal hören sollten. Man gibt nur
 Interpret und Titel ein; das passende YouTube-Video sucht die App.
@@ -28,7 +28,8 @@ Originals. Findet es nichts, gelten die Eingaben, ohne Längenvergleich.
 ### 2. Kandidaten holen
 - `search.list`: `q="<Interpret> <Titel>"`, `type=video`, `videoEmbeddable=true`,
   `regionCode=DE`, `maxResults=15`.
-- `videos.list` für alle Treffer: `snippet,contentDetails,status`.
+- `videos.list` für alle Treffer: `snippet,contentDetails,status,statistics`.
+- MusicBrainz: `recording:"<Titel>" AND artist:"<Interpret>"` (Aufruf wie in `setlists.py`).
 
 ### 3. Aussortieren
 - nicht einbettbar, nicht öffentlich oder in Deutschland gesperrt
@@ -36,23 +37,33 @@ Originals. Findet es nichts, gelten die Eingaben, ohne Längenvergleich.
 - Interpret steht weder im Kanal noch im Videotitel
 - Hinweis auf eine andere Version, **der nicht in der Eingabe steht**: live, cover, remix,
   acoustic/akustik, unplugged, instrumental, karaoke, demo, sped up, slowed, reverb,
-  nightcore, 8D, reaction, tutorial, tribute, edit, session, „full album“.
+  nightcore, 8D, reaction/reacts, tutorial, tribute, edit, session, playthrough, „drum/guitar/bass cam“,
+  „first listen“, „one take“, „full album“, „best part“, „Taylor's Version“ o. ä. (`<Wort>'s version`).
   Als ganze Wörter und nur im Rest des Titels ohne Songtitel und Interpret prüfen: „Live
   Forever“ oder die Band „Live“ dürfen nicht herausfallen.
 - Wer „Titel (live)“ eingibt, will die Live-Version: Dann ist der Hinweis Pflicht.
 
 ### 4. Bewerten
 
+„Official“ im Titel beweist nichts: Fan-Kanäle schreiben es auch hin („Rammstein - Sonne
+(Official Video)“ auf „Marcel“). Umgekehrt stehen echte Videos oft beim Label (thrown bei
+„Arising Empire“). Der Kanal zählt deshalb am meisten.
+
 | Merkmal | Punkte |
 |---|---|
-| Kanal „<Interpret> - Topic“ oder Beschreibung „Provided to YouTube by“ (Studioversion vom Label) | +50 |
-| Kanal = Interpret oder `<Interpret>VEVO` | +45 |
-| Titel enthält „official“ | +10 |
-| Länge höchstens 3 s neben dem Original | +25 |
+| Kanal „<Interpret> - Topic“ mit „Provided to YouTube by“ in der Beschreibung (Studioversion vom Label) | +50 |
+| Kanal gehört zum Interpreten: Name gleich oder Name + VEVO, Official, Official Music, TV, Band, „the band“ (ohne Leer-/Satzzeichen verglichen) | +50 |
+| anderer Kanal, aber „official/offizielles“ im Titel **und** die meisten Aufrufe aller Kandidaten (Label) | +40 |
+| Titel enthält „official/offizielles“ (Kanal des Interpreten) | +10 |
+| Länge höchstens 3 s neben der Referenz | +20 |
 | Länge höchstens 15 s daneben | +10 |
-| Länge mehr als 25 % daneben | −40 (offizielle Videos mit Intro: −10) |
+| Länge mehr als 25 % daneben | −30 |
 
-- **Sicher** (≥ 60 Punkte): Video vorausgewählt, bis zu 3 Alternativen darunter.
+Referenzlänge: das passende Topic-Video; sonst die häufigste Länge (±3 s) bei MusicBrainz ohne
+Aufnahmen mit Versionshinweis in Titel oder `disambiguation`; sonst keine. Bei gleicher
+Punktzahl gewinnt das Video mit mehr Aufrufen.
+
+- **Sicher** (≥ 50 Punkte): Video vorausgewählt, bis zu 3 Alternativen darunter.
 - **Unsicher**: nichts vorausgewählt, Hinweis „Bitte auswählen“, bis zu 5 Kandidaten.
 - **Kein Treffer**: Link zur YouTube-Suche und Feld für einen eigenen Link als Notlösung.
   Aus dem Link wird nur die Video-ID übernommen (`[A-Za-z0-9_-]{11}`, nur YouTube-Hosts).
@@ -63,7 +74,12 @@ Originals. Findet es nichts, gelten die Eingaben, ohne Längenvergleich.
   Installation; `videos.list` kostet 1 von 10.000 Einheiten. Bei einem Song je Person und
   Monat reicht das weit. Gesucht wird nur per Knopf, nie beim Tippen; gleiche Suchen
   24 h zwischenspeichern; höchstens 20 Suchen je Konto und Tag.
-- Kontingent leer oder kein Key: wie „Kein Treffer“.
+- Kontingent leer (403 `quotaExceeded`) oder kein Key: wie „Kein Treffer“, mit passendem Hinweis.
+- **Kosten**: keine. Ist das Kontingent verbraucht, lehnt YouTube ab, statt abzurechnen.
+- Pflichtangaben der YouTube-Nutzungsbedingungen: in der Videosuche Links zu den
+  [YouTube-Nutzungsbedingungen](https://www.youtube.com/t/terms) und zur
+  [Google-Datenschutzerklärung](https://policies.google.com/privacy).
+- Der Key wird als Header `X-goog-api-key` gesendet, damit er nie in einer URL steht.
 - Gespeichert wird nur die Video-ID. Titel und Kanal von YouTube müssten nach 30 Tagen
   erneuert werden; angezeigt werden die eigenen Angaben zu Interpret und Titel.
 
@@ -71,7 +87,7 @@ Originals. Findet es nichts, gelten die Eingaben, ohne Längenvergleich.
 
 `song_picks` (`SongPick` in `models.py`): `user_id` + `month` (`YYYY-MM`) als
 Primärschlüssel, `artist`, `title`, `comment`, `video_id` (null = nur Such-Link),
-`created_at`, `updated_at`. `delete_user()` löscht die Einträge und die
+`created_at`, `updated_at`. In `song_search_cache` (oder derselben Tabelle wie die Setlists) nur 24 h. `delete_user()` löscht die Einträge und die
 `song_pick`-Benachrichtigungen des Kontos.
 
 Der Client sendet den Monat (Zeitzone des Geräts). Der Server akzeptiert ihn nur, wenn er
@@ -86,6 +102,10 @@ irgendwo auf der Welt gerade aktuell ist (UTC −12 h bis +14 h).
 - `PUT /api/songs/<month>` `{"artist", "title", "comment", "video_id"}`: prüft die Video-ID
   mit `videos.list` (existiert, einbettbar), wenn ein Key gesetzt ist.
 - `DELETE /api/songs/<month>`
+- `GET /api/auth/status`: `features.songs` = Anmeldung aktiv. Der YouTube-Key ist dafür nicht nötig.
+
+Kandidaten zusätzlich mit `"official": bool`. `search_url` =
+`https://www.youtube.com/results?search_query=…`. `PUT` nimmt statt `video_id` auch `"link"` an.
 
 ## Oberfläche
 
@@ -108,8 +128,3 @@ irgendwo auf der Welt gerade aktuell ist (UTC −12 h bis +14 h).
   gesperrt in DE), Sichtbarkeit nur für Freunde, Monatsgrenze, Kontingent leer, ohne Key,
   Konto löschen.
 - `static/js/songs.test.js`: Darstellung, Escaping, Player erst nach Klick.
-
-## Offen
-
-- API noch nicht live getestet. Vor der Umsetzung rund 20 echte Songs (auch kleine Bands)
-  durchprobieren und die Punkte anpassen.

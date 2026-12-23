@@ -1,0 +1,574 @@
+"""Song of the month (spec: `plans/song-des-monats.md`): one song per account and
+month that only the friends see, with the matching YouTube video.
+
+The upper part is pure and holds all rules: which videos show another version or
+another song, and which of the others is most likely the right one. The lower part
+asks YouTube and MusicBrainz (original length) and stores the picks. Only the id
+of a video is stored, never the title or channel YouTube returns.
+"""
+
+import json
+import logging
+import os
+import re
+import threading
+import unicodedata
+import urllib.parse
+from collections import Counter
+from collections.abc import Iterable
+from datetime import datetime, timedelta
+from http.client import HTTPException
+from typing import NamedTuple
+
+from sqlmodel import Session, select
+
+import db
+import events
+import services
+from models import Notification, SongPick
+from services import dicts, text
+from validation import ApiError, clean_text
+
+# ── Titles (pure) ─────────────────────────────────────────────────────────────
+
+# Hints at another version than the original recording, by kind.
+_HINTS = {
+    kind: re.compile(rf"\b(?:{words})\b")
+    for kind, words in {
+        "live": r"live|sessions?|one take|rehearsal",
+        "cover": r"cover(?:s|ed|ing)?|tribute|parody|parodie",
+        "remix": r"remix(?:ed)?|rmx|bootleg|mashup|medley|\w*mega ?mix|dj mix",
+        "acoustic": r"acoustic|akusti\w+|unplugged",
+        "instrumental": r"instrumentals?|karaoke|backing track|isolated",
+        "demo": r"demo",
+        "edit": r"edit",
+        "speed": r"sped up|speed up|slowed|reverb|nightcore|8d|bass boosted",
+        "version": r"\w{2,}s version|re ?recorded",
+        "reaction": r"react(?:s|ing|ions?)?|review|first listen|first time hearing",
+        "lesson": r"tutorial|lesson|how to play|chords|tabs?|play ?through"
+        r"|(?:drum|guitar|bass|vocal) cam",
+        "part": r"full album|best part|teaser|trailer|snippet|making of|behind the scenes",
+    }.items()
+}
+_FILLER = (
+    r"(?:official|offiziell\w*|original|music|musik\w*|video\w*|clip|audio|lyrics?|visuali[sz]er"
+    r"|full|hd|hq|uhd|4k|remaster(?:ed)?|explicit|uncensored|album|single|version|(?:19|20)\d\d)"
+)
+_OFFICIAL = re.compile(r"\b(?:official|offiziell\w*)\b")
+_NO_VIDEO = re.compile(r"\b(?:lyrics?|visuali[sz]er|audio)\b")
+_CHANNEL = r"(?:official|the)*{}(?:official|offiziell|the|band|music|musik|channel|tv|vevo)*"
+_APOSTROPHES = re.compile(r"['’‘`´ʼ]|(?<=\b\w)\.")  # also the dots of "R.E.M."
+_SEPARATORS = re.compile(
+    r"""[|:()\[\]{}"“”„«»「」『』【】•·,;!?]|\s[-‐-―/]+|[-‐-―/]+\s|\b(?:feat|ft|featuring)\b"""
+)
+_FEATURING = re.compile(
+    r"\s*[(\[]\s*(?:feat|ft|featuring)\b[^)\]]*[)\]]|\s+(?:feat|ft|featuring)\b.*", re.IGNORECASE
+)
+_ADDITION = re.compile(r"\s*[(\[]([^()\[\]]*)[)\]]|\s+[-–—]\s+(.*)")
+
+Words = tuple[str, ...]
+
+
+def _marked(value: str) -> str:
+    """The words without case, accents and "and", with " | " between the parts of
+    a title: "Gore. – Wrath (Live)" → "| gore | wrath | live |"."""
+    folded = unicodedata.normalize("NFKD", value.casefold())
+    folded = "".join(c for c in folded if not unicodedata.combining(c))
+    folded = _SEPARATORS.sub(" | ", _APOSTROPHES.sub("", folded))
+    words = [w for w in re.findall(r"\w+|\|", folded) if w not in ("and", "und")]
+    return re.sub(r"\|(?: \|)+", "|", f"| {' '.join(words)} |")
+
+
+def _words(value: str) -> Words:
+    return tuple(w for w in _marked(value).split() if w != "|")
+
+
+def _name(artist: str) -> Words:
+    words = _words(artist)
+    return words[1:] if words[:1] == ("the",) and len(words) > 1 else words
+
+
+def _replace(words: Words, new: str, marked: str) -> tuple[str, bool]:
+    """Replace the first occurrence of `words`; the second value tells if there is one."""
+    if not words:
+        return marked, False
+    pattern = r"(?<= )" + r" (?:\| )?".join(map(re.escape, words)) + r"(?= )"
+    result, count = re.subn(pattern, new, marked, count=1)
+    return result, bool(count)
+
+
+def _hints(marked: str) -> set[str]:
+    return {kind for kind, pattern in _HINTS.items() if pattern.search(marked)}
+
+
+class Song(NamedTuple):
+    names: frozenset[Words]  # of the artist; several for "A & B"
+    title: Words
+    wanted: frozenset[str]  # versions asked for, as in "Title (live)"
+
+
+def parse_song(artist: str, title: str) -> Song:
+    """Versions count only in brackets or after a dash: "Live Forever" is a title."""
+    wanted: set[str] = set()
+
+    def addition(match: re.Match) -> str:
+        part = _marked(match[1] if match[1] is not None else match[2])
+        wanted.update(_hints(part))
+        return "" if _hints(part) or re.fullmatch(rf"(?:\| |{_FILLER} )*\|", part) else match[0]
+
+    words = _words(_ADDITION.sub(addition, _FEATURING.sub("", title)))
+    if not words:
+        words, wanted = _words(title), set()
+    return Song(frozenset({_name(_FEATURING.sub("", artist))}), words, frozenset(wanted))
+
+
+class _Match(NamedTuple):
+    title: bool
+    artist: bool
+    exact: bool  # the title is not just a part of another one ("Love", "Love Story")
+    rest: str  # without artist and title
+
+
+def _match(song: Song, value: str, artist_expected: bool = True) -> _Match:
+    marked, has_title, has_artist = _marked(value), False, False
+    # The longer one first: the band "Live" is no part of "Live Forever".
+    names = [(name, "|") for name in song.names] if artist_expected else []
+    for words, new in sorted([(song.title, "TITLE"), *names], key=lambda w: -len(" ".join(w[0]))):
+        marked, found = _replace(words, new, marked)
+        if new == "TITLE":
+            has_title = found
+        else:
+            has_artist |= found
+    exact = re.search(rf"\| (?:{_FILLER} )*TITLE (?:{_FILLER} )*\|", marked)
+    return _Match(has_title, has_artist, bool(exact), marked.replace("TITLE", "|"))
+
+
+def _right_version(song: Song, marked: str) -> bool:
+    hints = _hints(marked)
+    allowed = song.wanted | {"live"} if song.wanted else set()  # unplugged is live as well
+    return song.wanted <= hints <= allowed
+
+
+# ── Videos (pure) ─────────────────────────────────────────────────────────────
+
+
+class Candidate(NamedTuple):
+    video_id: str
+    title: str
+    channel: str
+    duration: int  # seconds
+    official: bool
+    score: int
+    views: int
+
+    def to_dict(self) -> dict:
+        data = self._asdict()
+        del data["score"], data["views"]
+        return data
+
+
+def _seconds(duration: str) -> int:
+    match = re.fullmatch(r"P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?", duration)
+    days, hours, minutes, seconds = (int(n or 0) for n in match.groups()) if match else (0,) * 4
+    return ((days * 24 + hours) * 60 + minutes) * 60 + seconds
+
+
+def _views(video: dict) -> int:
+    count = text(video, "statistics", "viewCount")
+    return int(count) if count.isdecimal() else 0
+
+
+def playable(video: dict) -> bool:
+    """Whether friends in Germany can watch the video inside the app."""
+    status, details = video.get("status") or {}, video.get("contentDetails") or {}
+    region = details.get("regionRestriction") or {}
+    return (
+        bool(status.get("embeddable"))
+        and status.get("privacyStatus") in ("public", "unlisted")
+        and text(details, "contentRating", "ytRating") != "ytAgeRestricted"  # never embedded
+        and "DE" not in region.get("blocked", [])
+        and "DE" in region.get("allowed", ["DE"])
+    )
+
+
+def _is_topic(song: Song, video: dict) -> bool:
+    """The recording as the label delivered it to YouTube."""
+    channel = text(video, "snippet", "channelTitle")
+    return (
+        channel.endswith(" - Topic")
+        and _name(channel.removesuffix(" - Topic")) in song.names
+        and "Provided to YouTube by" in text(video, "snippet", "description")
+    )
+
+
+def _is_own_channel(song: Song, channel: str) -> bool:
+    compact = "".join(_words(channel))
+    return any(re.fullmatch(_CHANNEL.format(re.escape("".join(n))), compact) for n in song.names)
+
+
+def _topic_length(song: Song, videos: Iterable[dict]) -> int | None:
+    fitting = []
+    for video in videos:
+        match = _match(song, text(video, "snippet", "title"), artist_expected=False)
+        if _is_topic(song, video) and match.exact and _right_version(song, match.rest):
+            fitting.append(video)
+    best = max(fitting, key=_views, default=None)
+    return _seconds(text(best, "contentDetails", "duration")) if best else None
+
+
+def _credit(recording: dict) -> tuple[Words, set[Words]]:
+    """The artists of a recording: as one name and each of them."""
+    artists = dicts(recording.get("artist-credit"))
+    joined = "".join(text(a, "name") + str(a.get("joinphrase") or "") for a in artists)
+    return _name(joined), {_name(text(a, "name")) for a in artists}
+
+
+def _recorded_length(song: Song, recordings: Iterable[dict]) -> float | None:
+    """The most frequent length (±3 s) of the recordings of this version."""
+    lengths = []
+    for recording in recordings:
+        joined, single = _credit(recording)
+        match = _match(song, text(recording, "title"), artist_expected=False)
+        version = f"{match.rest} {_marked(text(recording, 'disambiguation'))}"
+        length = recording.get("length")
+        if (
+            isinstance(length, int)
+            and song.names & {joined, *single}
+            and match.exact
+            and _right_version(song, version)
+        ):
+            lengths.append(length / 1000)
+    near = Counter({a: sum(abs(a - b) <= 3 for b in lengths) for a in lengths})
+    return near.most_common(1)[0][0] if near else None
+
+
+def _length_points(duration: int, reference: float | None) -> int:
+    if not reference:
+        return 0
+    difference = abs(duration - reference)
+    if difference <= 3:
+        return 20
+    if difference <= 15:
+        return 10
+    return -30 if difference > reference * 0.25 else 0
+
+
+def rank_videos(song: Song, videos: list[dict], recordings: Iterable[dict] = ()) -> list[Candidate]:
+    """The videos that may show the song, best first. `recordings` come from
+    MusicBrainz."""
+    recordings = list(recordings)
+    for joined, single in map(_credit, recordings):
+        if joined in song.names:  # "Queen & David Bowie": the channel is one of them
+            song = song._replace(names=song.names | single)
+    reference = None
+    if "live" not in song.wanted:  # every show has another length
+        reference = _topic_length(song, videos)
+    if not reference and not song.wanted:  # MusicBrainz rarely tells versions apart
+        reference = _recorded_length(song, recordings)
+
+    fitting = []
+    for video in videos:
+        title, channel = text(video, "snippet", "title"), text(video, "snippet", "channelTitle")
+        topic, own = _is_topic(song, video), _is_own_channel(song, channel)
+        match = _match(song, title, artist_expected=not topic)
+        named = topic or own or match.artist or _match(song, channel).artist
+        if playable(video) and match.title and named and _right_version(song, match.rest):
+            fitting.append((video, title, channel, topic, own, match))
+    most_views = max((_views(video) for video, *_ in fitting), default=0)
+
+    result = []
+    for video, title, channel, topic, own, match in fitting:
+        official = bool(_OFFICIAL.search(match.rest))
+        score = 0
+        if topic or own:
+            score = 50 + 10 * (own and official and not _NO_VIDEO.search(match.rest))
+        elif official and _views(video) == most_views > 0:  # most likely the label
+            score = 40
+        duration = _seconds(text(video, "contentDetails", "duration"))
+        result.append(
+            Candidate(
+                video_id=text(video, "id"),
+                title=title,
+                channel=channel,
+                duration=duration,
+                official=score > 0,
+                score=score + _length_points(duration, reference) - 40 * (not match.exact),
+                views=_views(video),
+            )
+        )
+    return sorted(result, key=lambda c: (-c.score, -c.views))
+
+
+def has_topic(song: Song, videos: Iterable[dict]) -> bool:
+    return _topic_length(song, videos) is not None
+
+
+# ── Links and months (pure) ───────────────────────────────────────────────────
+
+_VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
+_VIDEO_PATH = re.compile(r"/(?:shorts|embed|live)/([^/]+)/?")
+_YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"}
+_MONTH = re.compile(r"20[0-9]{2}-(?:0[1-9]|1[0-2])")
+
+
+def video_id_from_link(link: str) -> str | None:
+    """The id in a link to a YouTube video, None for any other link."""
+    link = link.strip()
+    try:
+        parts = urllib.parse.urlsplit(link if "://" in link else f"https://{link}")
+        host = parts.hostname
+    except ValueError:
+        return None
+    found = None
+    if parts.scheme not in ("http", "https"):
+        return None
+    if host == "youtu.be":
+        found = parts.path.strip("/")
+    elif host in _YOUTUBE_HOSTS:
+        if parts.path.rstrip("/") == "/watch":
+            found = urllib.parse.parse_qs(parts.query).get("v", [""])[0]
+        elif match := _VIDEO_PATH.fullmatch(parts.path):
+            found = match[1]
+    return found if found and _VIDEO_ID.fullmatch(found) else None
+
+
+def month_is_open(month: str, now: datetime) -> bool:
+    """Whether it is this month anywhere in the world (UTC −12 h to +14 h)."""
+    return month in {f"{now + timedelta(hours=h):%Y-%m}" for h in (-12, 14)}
+
+
+# ── YouTube ───────────────────────────────────────────────────────────────────
+
+_YOUTUBE = "https://www.googleapis.com/youtube/v3/"
+_SEARCHES_PER_DAY = 20  # per account; YouTube allows 100 for the whole installation
+_CACHED = timedelta(days=1)
+
+_log = logging.getLogger(__name__)
+_searches: Counter = Counter()  # (day, account) → searches; a single process is assumed
+_searches_lock = threading.Lock()
+
+
+class _YouTubeError(Exception):
+    """No answer. `status` is "quota" or "error"."""
+
+    def __init__(self, status: str) -> None:
+        super().__init__(status)
+        self.status = status
+
+
+def _api_key() -> str:
+    return os.environ.get("YOUTUBE_API_KEY", "").strip()
+
+
+def _error_reason(e: Exception) -> str:
+    try:
+        error = json.loads(e.read(100_000))["error"]  # type: ignore[attr-defined]
+        return text(dicts(error.get("errors"))[0], "reason")
+    except (AttributeError, LookupError, TypeError, OSError, ValueError, HTTPException):
+        return ""
+
+
+def _ask_youtube(path: str, **params) -> list[dict]:
+    url = f"{_YOUTUBE}{path}?{urllib.parse.urlencode(params)}"
+    try:
+        data = json.loads(services.fetch(url, {"X-goog-api-key": _api_key()}))
+    except (OSError, ValueError, HTTPException) as e:
+        # Only code and reason are logged, and `from None`: an exception may
+        # contain the key.
+        code, reason = getattr(e, "code", None), _error_reason(e)
+        _log.warning("YouTube %s failed: HTTP %s %s", path, code, reason)
+        quota = code == 429 or (code == 403 and reason in ("quotaExceeded", "dailyLimitExceeded"))
+        raise _YouTubeError("quota" if quota else "error") from None
+    if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+        raise _YouTubeError("error")
+    return dicts(data["items"])
+
+
+def _find_videos(artist: str, title: str) -> list[dict]:
+    found = _ask_youtube(
+        "search",
+        part="id",
+        q=f"{artist} {title}",
+        type="video",
+        videoEmbeddable="true",
+        regionCode="DE",
+        maxResults=15,
+    )
+    ids = [video_id for item in found if (video_id := text(item, "id", "videoId"))]
+    if not ids:
+        return []
+    return _ask_youtube("videos", part="snippet,contentDetails,status,statistics", id=",".join(ids))
+
+
+def _reserve_search(user_id: str) -> bool:
+    today = db.utcnow().date()
+    with _searches_lock:
+        for key in [key for key in _searches if key[0] != today]:
+            del _searches[key]
+        if _searches[today, user_id] >= _SEARCHES_PER_DAY:
+            return False
+        _searches[today, user_id] += 1
+        return True
+
+
+def _best_videos(artist: str, title: str) -> dict:
+    song = parse_song(artist, title)
+    videos = _find_videos(artist, title)
+    recordings = None
+    if videos and song.title and not has_topic(song, videos):
+        name = _FEATURING.sub("", artist)
+        recordings = services.ask_musicbrainz(
+            f"recording:{services.quoted(' '.join(song.title))} AND artist:{services.quoted(name)}"
+        )
+    ranking = rank_videos(song, videos, recordings or ())
+    confident = bool(ranking) and ranking[0].score >= 50
+    return {
+        "confident": confident,
+        "candidates": [c.to_dict() for c in ranking[: 4 if confident else 5]],
+    }
+
+
+def _artist_and_title(data: dict) -> tuple[str, str]:
+    artist, title = (" ".join(clean_text(data.get(k), 200).split()) for k in ("artist", "title"))
+    if not artist or not title:
+        raise ApiError(400, "Bitte Interpret und Titel angeben.")
+    return artist, title
+
+
+def search_song(user_id: str, data: dict) -> dict:
+    """Suggest videos. Without a key or quota there is still the link to YouTube."""
+    artist, title = _artist_and_title(data)
+    result = {"confident": False, "candidates": [], "search_url": _search_url(artist, title)}
+    if not _api_key():
+        return result | {"status": "no_key"}
+    cache_key = f"song/{artist.casefold()}/{title.casefold()}"
+    found, age = services.read_cache(cache_key)
+    if found is None or age >= _CACHED:
+        if not _reserve_search(user_id):
+            return result | {"status": "quota"}
+        try:
+            found = _best_videos(artist, title)
+        except _YouTubeError as e:
+            return result | {"status": e.status}
+        services.write_cache(cache_key, found)
+    return result | found | {"status": "ok" if found["candidates"] else "none"}
+
+
+def _search_url(artist: str, title: str) -> str:
+    query = urllib.parse.urlencode({"search_query": f"{artist} {title}"})
+    return f"https://www.youtube.com/results?{query}"
+
+
+def _require_playable(video_id: str) -> None:
+    """If YouTube does not answer, the video is accepted: the person has seen it."""
+    if not _api_key():
+        return
+    try:
+        videos = _ask_youtube("videos", part="contentDetails,status", id=video_id)
+    except _YouTubeError:
+        return
+    if not any(map(playable, videos)):
+        raise ApiError(400, "Dieses Video gibt es nicht oder es lässt sich hier nicht abspielen.")
+
+
+# ── Picks ─────────────────────────────────────────────────────────────────────
+
+
+def _require_month(month: str) -> None:
+    if not _MONTH.fullmatch(month):
+        raise ApiError(400, "Ungültiger Monat")
+
+
+def _pick_json(pick: SongPick, people: dict[str, dict]) -> dict:
+    return {
+        "person": people[pick.user_id],
+        "artist": pick.artist,
+        "title": pick.title,
+        "comment": pick.comment,
+        "video_id": pick.video_id,
+        "search_url": _search_url(pick.artist, pick.title),
+    }
+
+
+def _own_json(s: Session, pick: SongPick) -> dict:
+    editable = month_is_open(pick.month, db.utcnow())
+    return _pick_json(pick, db.load_people(s)) | {"editable": editable}
+
+
+def list_songs(user_id: str, month: str | None) -> dict:
+    """The own pick and those of the friends in one month, by default the latest."""
+    if month is not None:
+        _require_month(month)
+    with db.session() as s:
+        visible = SongPick.user_id.in_({user_id, *s.exec(db.friends_of(user_id))})
+        months = {f"{db.utcnow():%Y-%m}", *s.exec(select(SongPick.month).where(visible))}
+        month = month or max(months)
+        people = db.load_people(s)
+        mine, friends = None, []
+        for pick in s.exec(select(SongPick).where(visible, SongPick.month == month)):
+            if pick.user_id == user_id:
+                mine = _own_json(s, pick)
+            else:
+                friends.append(_pick_json(pick, people))
+        friends.sort(key=lambda p: (p["person"]["name"].casefold(), p["person"]["id"]))
+        return {
+            "month": month,
+            "mine": mine,
+            "friends": friends,
+            "months": sorted(months, reverse=True),
+        }
+
+
+def _chosen_video(data: dict) -> str | None:
+    video_id, link = data.get("video_id"), clean_text(data.get("link"), 2000)
+    if video_id is None and link:
+        video_id = video_id_from_link(link)
+        if not video_id:
+            raise ApiError(400, "Das ist kein Link zu einem YouTube-Video.")
+    if video_id is not None and not (isinstance(video_id, str) and _VIDEO_ID.fullmatch(video_id)):
+        raise ApiError(400, "Ungültiges Video")
+    return video_id
+
+
+def save_song(user_id: str, month: str, data: dict) -> dict:
+    """Choose or change the own song of the current month."""
+    _require_month(month)
+    if not month_is_open(month, db.utcnow()):
+        raise ApiError(400, "Nur der Song des laufenden Monats lässt sich ändern.")
+    artist, title = _artist_and_title(data)
+    comment = clean_text(data.get("comment"), 300)
+    video_id = _chosen_video(data)
+    with db.session() as s:
+        stored = s.get(SongPick, (user_id, month))
+    if video_id and not (stored and stored.video_id == video_id):
+        _require_playable(video_id)
+
+    with db.write_session() as s:
+        pick = s.get(SongPick, (user_id, month))
+        if not pick:
+            pick = SongPick(user_id=user_id, month=month)
+            _notify_friends(s, user_id, month)
+        pick.artist, pick.title, pick.comment, pick.video_id = artist, title, comment, video_id
+        pick.updated_at = db.utcnow()
+        s.add(pick)
+        return _own_json(s, pick)
+
+
+def _notify_friends(s: Session, user_id: str, month: str) -> None:
+    """Tell the friends once per month, even if the pick is deleted and made again."""
+    told = select(Notification.user_id).where(
+        Notification.type == "song_pick",
+        Notification.actor_id == user_id,
+        Notification.month == month,
+    )
+    for friend in set(s.exec(db.friends_of(user_id))) - set(s.exec(told)):
+        events._notify(s, friend, "song_pick", user_id, None, month=month)
+
+
+def delete_song(user_id: str, month: str) -> None:
+    _require_month(month)
+    with db.write_session() as s:
+        pick = s.get(SongPick, (user_id, month))
+        if not pick:
+            raise ApiError(404, "Für diesen Monat hast du keinen Song gewählt.")
+        s.delete(pick)

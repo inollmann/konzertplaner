@@ -27,6 +27,7 @@ from models import (
     Friendship,
     Image,
     Notification,
+    SongPick,
     TicketRequest,
     User,
     UserInvite,
@@ -379,13 +380,21 @@ def delete_user(user_id: str, acting_id: str) -> None:
         s.execute(
             delete(Notification).where(
                 Notification.actor_id == user_id,
-                Notification.type.in_(("friend_request", "friend_accepted")),
+                Notification.type.in_(("friend_request", "friend_accepted", "song_pick")),
             )
         )
         _delete_requests(
             s, or_(TicketRequest.from_user == user_id, TicketRequest.to_user == user_id)
         )
-        for model in (EventTag, Notification, ArtistFollow, UserKv, UserSession, UserInvite):
+        for model in (
+            EventTag,
+            Notification,
+            ArtistFollow,
+            SongPick,
+            UserKv,
+            UserSession,
+            UserInvite,
+        ):
             s.execute(delete(model).where(model.user_id == user_id))
         for model, column in (
             (Notification, "actor_id"),
@@ -682,10 +691,16 @@ def _notify(
     actor_id: str,
     event_id: str | None,
     request_id: str | None = None,
+    month: str | None = None,
 ) -> None:
     s.add(
         Notification(
-            user_id=user_id, type=kind, actor_id=actor_id, event_id=event_id, request_id=request_id
+            user_id=user_id,
+            type=kind,
+            actor_id=actor_id,
+            event_id=event_id,
+            request_id=request_id,
+            month=month,
         )
     )
     s.flush()
@@ -809,6 +824,8 @@ def list_notifications(user_id: str) -> list[dict]:
             }
             if n.type == "friend_request":
                 item["friend_status"] = friends.get(n.actor_id)
+            if n.type == "song_pick":
+                item["month"] = n.month
             result.append(item)
         return result
 

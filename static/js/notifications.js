@@ -19,6 +19,7 @@ import { loadNotifications } from './notif-sync.js';
 import { openMergeModal } from './sharing.js';
 import { openDetail } from './list.js';
 import { friendAction, openFriendsTab } from './friends.js';
+import { openSongs } from './songs.js';
 import { eventimId } from './event-convert.js';
 
 let _notifImportData = null;
@@ -92,14 +93,16 @@ export function notifTitle(n) {
     case 'ticket_declined': return `${who} hat deine Ticket-Anfrage abgelehnt`;
     case 'friend_request': return `${who} möchte mit dir befreundet sein`;
     case 'friend_accepted': return `${who} hat deine Freundschaftsanfrage angenommen`;
+    case 'song_pick': return `${who} hat den Song des Monats gewählt`;
     default: return `Neuigkeit von ${who}`;
   }
 }
 
-const isFriendNotif = n => n.type === 'friend_request' || n.type === 'friend_accepted';
+const isFriendNotif = n => ['friend_request', 'friend_accepted', 'song_pick'].includes(n.type);
 
-/** Zeile unter dem Titel einer Freundschafts-Benachrichtigung, bei offener Anfrage mit Knöpfen. */
+/** Zeile unter dem Titel einer Benachrichtigung zum Tab „Freunde“. */
 function friendNotifHtml(n) {
+  if (n.type === 'song_pick') return '<span class="notif-event">Hör ihn dir im Tab „Freunde“ an.</span>';
   if (n.type === 'friend_accepted') return '<span class="notif-event">Ihr seht jetzt gegenseitig eure Events.</span>';
   if (n.friend_status === 'accepted') return '<span class="notif-event">Ihr seid befreundet.</span>';
   if (n.friend_status !== 'pending' || !n.actor) return '<span class="notif-event">Die Anfrage ist nicht mehr offen.</span>';
@@ -173,7 +176,10 @@ function onPanelClick(e) {
   markServerRead([id]);
   const friendBtn = e.target.closest('[data-friend-action]');
   if (friendBtn) friendAction(friendBtn.dataset.friendAction, friendBtn.dataset.user);
-  else if (isFriendNotif(n) && e.target.closest('.notif-open')) openFriendsTab();
+  else if (isFriendNotif(n) && e.target.closest('.notif-open')) {
+    openFriendsTab();
+    if (n.type === 'song_pick') openSongs(n.month);
+  }
   else if (e.target.closest('[data-notif-merge]')) openMergeModal(id);
   else if (e.target.closest('.notif-open')) openNotifEvent(n);
 }

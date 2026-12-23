@@ -184,11 +184,12 @@ class Notification(SQLModel, table=True):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
     user_id: str = Field(index=True)
     # 'share' | 'ticket_request' | 'ticket_accepted' | 'ticket_declined'
-    # | 'friend_request' | 'friend_accepted'
+    # | 'friend_request' | 'friend_accepted' | 'song_pick'
     type: str = ""
     actor_id: str | None = None
     event_id: str | None = None
     request_id: str | None = None
+    month: str | None = None  # 'YYYY-MM', only for 'song_pick'
     read: bool = False
     created_at: datetime = _tz_datetime(default_factory=_utcnow)
 
@@ -257,8 +258,23 @@ class UserKv(SQLModel, table=True):
     updated_at: datetime = _tz_datetime(default_factory=_utcnow)
 
 
+class SongPick(SQLModel, table=True):
+    """The song an account recommends to its friends in one month (`songs.py`)."""
+
+    __tablename__ = "song_picks"
+
+    user_id: str = Field(primary_key=True)
+    month: str = Field(primary_key=True)  # 'YYYY-MM'
+    artist: str = ""
+    title: str = ""
+    comment: str = ""
+    video_id: str | None = None  # None: only the link to the YouTube search
+    created_at: datetime = _tz_datetime(default_factory=_utcnow)
+    updated_at: datetime = _tz_datetime(default_factory=_utcnow)
+
+
 class SetlistCache(SQLModel, table=True):
-    """Short-lived answers of setlist.fm and MusicBrainz (`setlists.py`)."""
+    """Short-lived answers of web services (`services.py`)."""
 
     __tablename__ = "setlist_cache"
 
@@ -280,6 +296,7 @@ def add_missing_columns(connection) -> None:
         ("artists", "setlistfm_mbid", "VARCHAR"),
         ("events", "owner_id", "VARCHAR"),
         ("images", "owner_id", "VARCHAR"),
+        ("notifications", "month", "VARCHAR"),
         ("users", "first_name", "VARCHAR DEFAULT '' NOT NULL"),
         ("users", "last_name", "VARCHAR DEFAULT '' NOT NULL"),
         ("users", "avatar_id", uuid_type),

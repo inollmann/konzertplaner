@@ -10,6 +10,7 @@ import pytest
 from sqlmodel import select
 
 import db
+import services
 import setlists
 from concert import Festival, Tour
 from models import ArtistRow, SetlistCache
@@ -299,8 +300,8 @@ def setlist(day, titles=(), **fields):
 def web(monkeypatch):
     fake = Web()
     monkeypatch.setenv("SETLISTFM_API_KEY", KEY)
-    monkeypatch.setattr(setlists, "_fetch", fake.fetch)
-    monkeypatch.setattr(setlists._Pace, "wait", lambda self: None)
+    monkeypatch.setattr(services, "fetch", fake.fetch)
+    monkeypatch.setattr(services.Pace, "wait", lambda self: None)
     return fake
 
 
@@ -520,10 +521,10 @@ def test_access_and_missing_key(web, accounts, monkeypatch):
     assert (refused.status_code, refused.get_json()["error"]) == (404, "Event nicht gefunden")
     assert (bob.get(url).status_code, bob.get(f"{url}?concert_id=x").status_code) == (404, 404)
     status = "/api/auth/status"
-    assert bob.get(status).get_json()["features"] == {"setlists": True}
+    assert bob.get(status).get_json()["features"] == {"setlists": True, "songs": True}
     monkeypatch.setenv("SETLISTFM_API_KEY", " ")
     assert bob.get(concert).status_code == 404
-    assert bob.get(status).get_json()["features"] == {"setlists": False}
+    assert bob.get(status).get_json()["features"] == {"setlists": False, "songs": True}
     bob.post("/api/auth/logout")
     assert bob.get(status).get_json()["features"] == {}
 
@@ -538,9 +539,9 @@ def test_pace_keeps_the_distance(monkeypatch):
         slept.append(seconds)
         now[0] += seconds
 
-    monkeypatch.setattr(setlists.time, "monotonic", lambda: now[0])
-    monkeypatch.setattr(setlists.time, "sleep", sleep)
-    pace = setlists._Pace(0.5)
+    monkeypatch.setattr(services.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(services.time, "sleep", sleep)
+    pace = services.Pace(0.5)
     pace.wait()
     pace.wait()
     now[0] += 0.4
@@ -551,5 +552,5 @@ def test_pace_keeps_the_distance(monkeypatch):
 
 
 def test_redirects_are_not_followed():
-    handler = setlists._NoRedirect()
+    handler = services.NoRedirect()
     assert handler.redirect_request(None, None, 302, "", {}, "http://localhost/") is None

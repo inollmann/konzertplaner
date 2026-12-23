@@ -175,6 +175,7 @@ document.addEventListener('keydown', e => {
   const np = document.getElementById('notif-panel');
   if (np) np.classList.remove('open');
   window.closeAvatarModal?.();
+  window.closeSongModal?.();
   window.closeNews?.();
   window.closeDrawer?.();
 });

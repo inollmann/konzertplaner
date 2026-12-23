@@ -443,7 +443,9 @@ def status():
                 "enabled": _state().enabled,
                 "authenticated": user is not None,
                 "user": user_json(user) if user else None,
-                "features": {"setlists": setlists.enabled()} if user else {},
+                "features": {"setlists": setlists.enabled(), "songs": _state().enabled}
+                if user
+                else {},
             }
         )
     )

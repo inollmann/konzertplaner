@@ -18,3 +18,8 @@ configuration:
     description: >-
       Optional. Zeigt je Konzert die gespielten und voraussichtlichen Setlists.
       Kostenloser Key: https://www.setlist.fm/settings/api
+  youtube_api_key:
+    name: YouTube-API-Key
+    description: >-
+      Optional. Findet zum Song des Monats das passende YouTube-Video. Der Key ist
+      kostenlos, die Schritte dazu stehen in der Dokumentation.

@@ -26,6 +26,15 @@ export const NEWS = [
       + 'oder vor dem Konzert, was voraussichtlich kommt, passend zur Spielzeit jeder Band.\n'
       + 'Tipp: Dafür zählt die Reihenfolge der Support Acts im Event, Haupt-Support zuerst.',
   },
+  {
+    id: 'songs',
+    feature: 'songs',
+    icon: 'disc',
+    title: 'Song des Monats',
+    text: 'Wähle im Tab „Freunde“ jeden Monat einen Song, den deine Freunde einmal gehört haben sollten. '
+      + 'Interpret und Titel genügen, das YouTube-Video sucht die App.\n'
+      + 'Dort hörst du auch, was deine Freunde empfehlen.',
+  },
 ];
 
 /** Stand vom Server und die gerade gezeigten Einträge. */

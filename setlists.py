@@ -10,10 +10,7 @@ import json
 import os
 import re
 import statistics
-import threading
-import time
 import urllib.parse
-import urllib.request
 from collections import Counter
 from collections.abc import Callable, Iterable
 from datetime import date, datetime, timedelta
@@ -21,12 +18,14 @@ from functools import lru_cache
 from http.client import HTTPException
 from typing import Any, NamedTuple
 
-from sqlalchemy import delete, update
+from sqlalchemy import update
 
 import catalogue
 import db
+import services
 from concert import Concert, Event, Festival, Tour
-from models import ArtistRow, SetlistCache
+from models import ArtistRow
+from services import dicts, text
 from validation import ApiError
 
 SLOT_MINUTES = {"headliner": None, "main_support": 45, "opener": 30, "festival": 45}
@@ -322,21 +321,16 @@ def _result(
 # ── Services ──────────────────────────────────────────────────────────────────
 
 _SETLISTFM = "https://api.setlist.fm/rest/1.0/"
-_MUSICBRAINZ = "https://musicbrainz.org/ws/2/recording?fmt=json&limit=100&query="
 _WEBSITE = "https://www.setlist.fm/"
 _MBID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.ASCII)
-_MAX_JSON = 5 * 1024 * 1024
-_TIMEOUT = 15
 _PAGE_SIZE = 20
 _MAX_PAGES = 3
 _MAX_HEADLINER_PAGES = 5  # own long shows may be further back
 _MAX_NAMESAKES = 4  # compared by their number of setlists
 _MAX_CHOICES = 8
 _MAX_TITLES = 60
-_LENGTH_TRIES = 5
 _LENGTH_RETRY = timedelta(minutes=10)
 _DAY = timedelta(days=1)
-_KEEP = timedelta(days=7)
 
 
 def enabled() -> bool:
@@ -347,43 +341,7 @@ def _api_key() -> str:
     return os.environ.get("SETLISTFM_API_KEY", "").strip()
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None
-
-
-_opener = urllib.request.build_opener(_NoRedirect)
-
-
-class _Pace:
-    """Keeps a minimum distance between the requests of all threads."""
-
-    def __init__(self, seconds: float) -> None:
-        self._seconds = seconds
-        self._lock = threading.Lock()
-        self._next = 0.0
-
-    def wait(self) -> None:
-        with self._lock:
-            delay = self._next - time.monotonic()
-            if delay > 0:
-                time.sleep(delay)
-            self._next = time.monotonic() + self._seconds
-
-
-_setlistfm_pace = _Pace(0.5)
-_musicbrainz_pace = _Pace(1.1)
-
-
-def _fetch(url: str, headers: dict[str, str]) -> bytes:
-    """The body of `url`; raises OSError (with `code` for HTTP errors), ValueError
-    or HTTPException on failure."""
-    headers = {"Accept": "application/json", "User-Agent": "concert-planner/1.0"} | headers
-    with _opener.open(urllib.request.Request(url, headers=headers), timeout=_TIMEOUT) as r:
-        data = r.read(_MAX_JSON + 1)
-        if len(data) > _MAX_JSON:
-            raise OSError("response too large")
-        return data
+_setlistfm_pace = services.Pace(0.5)
 
 
 def _ask_setlistfm(path: str, **params) -> dict:
@@ -391,7 +349,7 @@ def _ask_setlistfm(path: str, **params) -> dict:
     url = f"{_SETLISTFM}{path}?{urllib.parse.urlencode(params)}"
     _setlistfm_pace.wait()
     try:
-        data = json.loads(_fetch(url, {"x-api-key": _api_key()}))
+        data = json.loads(services.fetch(url, {"x-api-key": _api_key()}))
     except (OSError, ValueError, HTTPException) as e:
         # `from None`: the message of an exception may contain the key.
         code = getattr(e, "code", None)
@@ -407,25 +365,11 @@ def _ask_setlistfm(path: str, **params) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def _read_cache(key: str) -> tuple[Any, timedelta]:
-    """The cached value, None if there is none, and its age."""
-    with db.session() as s:
-        row = s.get(SetlistCache, key)
-        return (row.value, db.utcnow() - db.as_utc(row.fetched_at)) if row else (None, _KEEP)
-
-
-def _write_cache(key: str, value: Any) -> None:
-    now = db.utcnow()
-    with db.write_session() as s:
-        s.execute(delete(SetlistCache).where(SetlistCache.fetched_at < now - _KEEP))
-        s.merge(SetlistCache(key=key, value=value, fetched_at=now))
-
-
 def _cached(key: str, load: Callable[[], Any]) -> Any:
     """The cached or newly loaded value. An empty one (unknown band) stays valid
     for longer. If loading fails, an outdated value is better than none."""
-    value, age = _read_cache(key)
-    if value is not None and age < (_DAY if value else _KEEP):
+    value, age = services.read_cache(key)
+    if value is not None and age < (_DAY if value else services.KEEP):
         return value
     try:
         new = load()
@@ -433,44 +377,32 @@ def _cached(key: str, load: Callable[[], Any]) -> Any:
         if value is None:
             raise
         return value
-    _write_cache(key, new)
+    services.write_cache(key, new)
     return new
 
 
 # ── Shows of a band ───────────────────────────────────────────────────────────
 
 
-def _dicts(value) -> list[dict]:
-    return [v for v in value if isinstance(v, dict)] if isinstance(value, list) else []
-
-
-def _text(data: dict, *path: str) -> str:
-    """A string in nested objects, "" if any part is missing."""
-    value: object = data
-    for key in path:
-        value = value.get(key) if isinstance(value, dict) else None
-    return value.strip() if isinstance(value, str) else ""
-
-
 def _compact(setlist: dict) -> dict | None:
     """The parts of a setlist that are needed, in the form they are cached."""
     try:
-        day = datetime.strptime(_text(setlist, "eventDate"), "%d-%m-%Y").date()
+        day = datetime.strptime(text(setlist, "eventDate"), "%d-%m-%Y").date()
     except ValueError:
         return None
-    url = _text(setlist, "url")
+    url = text(setlist, "url")
     sets = setlist.get("sets")
     return {
         "day": day.isoformat(),
-        "tour": _text(setlist, "tour", "name"),
-        "venue": _text(setlist, "venue", "id"),
-        "city": _text(setlist, "venue", "city", "name"),
+        "tour": text(setlist, "tour", "name"),
+        "venue": text(setlist, "venue", "id"),
+        "city": text(setlist, "venue", "city", "name"),
         "url": url if url.startswith(_WEBSITE) else _WEBSITE,
         "songs": [
-            [_text(song, "name"), _text(song, "cover", "name") or None, bool(part.get("encore"))]
-            for part in _dicts(sets.get("set") if isinstance(sets, dict) else None)
-            for song in _dicts(part.get("song"))
-            if _text(song, "name") and not song.get("tape")
+            [text(song, "name"), text(song, "cover", "name") or None, bool(part.get("encore"))]
+            for part in dicts(sets.get("set") if isinstance(sets, dict) else None)
+            for song in dicts(part.get("song"))
+            if text(song, "name") and not song.get("tape")
         ],
     }
 
@@ -480,7 +412,7 @@ def _page(path: str, **params) -> tuple[int, list[Show]]:
 
     def load() -> dict:
         data = _ask_setlistfm(path, **params)
-        shows = [show for s in _dicts(data.get("setlist")) if (show := _compact(s))]
+        shows = [show for s in dicts(data.get("setlist")) if (show := _compact(s))]
         return {"total": int(data.get("total") or 0), "shows": shows}
 
     value = _cached(f"{path}?{urllib.parse.urlencode(params)}", load)
@@ -526,37 +458,29 @@ def _song_lengths(mbid: str, shows: list[Show]) -> dict[str, float]:
     titles = {song.key: song.name for show in shows for song in show.songs}
     wanted = sorted(counts, key=lambda key: (-counts[key], key))[:_MAX_TITLES]
     cache_key = f"lengths/{mbid}"
-    value, age = _read_cache(cache_key)
+    value, age = services.read_cache(cache_key)
     known = value["seconds"] if value else {}
     missing = [key for key in wanted if key not in known]
     if missing and not (value and value["failed"] and age < _LENGTH_RETRY):
-        found = _ask_musicbrainz(mbid, [titles[key] for key in missing])
+        found = _ask_lengths(mbid, [titles[key] for key in missing])
         if found is not None:
             known = known | {key: found.get(key) for key in missing}
-        _write_cache(cache_key, {"seconds": known, "failed": found is None})
+        services.write_cache(cache_key, {"seconds": known, "failed": found is None})
     return {key: seconds for key, seconds in known.items() if seconds}
 
 
-def _ask_musicbrainz(mbid: str, titles: list[str]) -> dict[str, float] | None:
-    """The median length of all recordings per title, None if there is no answer.
-    MusicBrainz often replies 503 when it is busy."""
-    names = " OR ".join('"' + re.sub(r'["\\]', " ", title) + '"' for title in titles)
-    url = _MUSICBRAINZ + urllib.parse.quote(f"arid:{mbid} AND recording:({names})", safe="")
-    for _ in range(_LENGTH_TRIES):
-        _musicbrainz_pace.wait()
-        try:
-            data = json.loads(_fetch(url, {}))
-        except (OSError, ValueError, HTTPException) as e:
-            if getattr(e, "code", None) == 503:
-                continue
-            return None
-        lengths: dict[str, list[float]] = {}
-        for recording in _dicts(data.get("recordings") if isinstance(data, dict) else None):
-            length = recording.get("length")
-            if isinstance(length, int) and length > 0:
-                lengths.setdefault(text_key(_text(recording, "title")), []).append(length / 1000)
-        return {key: statistics.median(values) for key, values in lengths.items()}
-    return None
+def _ask_lengths(mbid: str, titles: list[str]) -> dict[str, float] | None:
+    """The median length of all recordings per title, None if there is no answer."""
+    names = " OR ".join(map(services.quoted, titles))
+    recordings = services.ask_musicbrainz(f"arid:{mbid} AND recording:({names})")
+    if recordings is None:
+        return None
+    lengths: dict[str, list[float]] = {}
+    for recording in recordings:
+        length = recording.get("length")
+        if isinstance(length, int) and length > 0:
+            lengths.setdefault(text_key(text(recording, "title")), []).append(length / 1000)
+    return {key: statistics.median(values) for key, values in lengths.items()}
 
 
 # ── Bands ─────────────────────────────────────────────────────────────────────
@@ -584,10 +508,10 @@ def _candidates(name: str) -> list[dict]:
     def load() -> list[dict]:
         data = _ask_setlistfm("search/artists", artistName=name, sort="relevance", p=1)
         bands = [
-            {key: _text(artist, key) for key in ("mbid", "name", "disambiguation")}
-            for artist in _dicts(data.get("artist"))
-            if text_key(_text(artist, "name")) == text_key(name)
-            and _MBID.fullmatch(_text(artist, "mbid"))
+            {key: text(artist, key) for key in ("mbid", "name", "disambiguation")}
+            for artist in dicts(data.get("artist"))
+            if text_key(text(artist, "name")) == text_key(name)
+            and _MBID.fullmatch(text(artist, "mbid"))
         ]
         return bands[:_MAX_CHOICES]
 

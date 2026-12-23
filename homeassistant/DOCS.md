@@ -34,6 +34,17 @@ im Repository angepasst werden.
 | `log_level` | Ausführlichkeit der Logs (`trace` … `fatal`). |
 | `database_url` | Optional. Leer lassen für die eingebaute SQLite-Datenbank. |
 | `setlistfm_api_key` | Optional. Kostenloser Key von [setlist.fm](https://www.setlist.fm/settings/api), zeigt Setlists zu den Konzerten. Ohne Key ist die Funktion ausgeblendet. |
+| `youtube_api_key` | Optional. Kostenloser Key für YouTube, sucht zum Song des Monats das passende Video. Ohne Key lässt sich ein Link einfügen. |
+
+### YouTube-Key anlegen
+
+1. In der [Google Cloud Console](https://console.cloud.google.com/) ein Projekt anlegen.
+2. Unter **APIs & Dienste → Bibliothek** die **YouTube Data API v3** aktivieren.
+3. Unter **Anmeldedaten** einen **API-Schlüssel** erstellen und ihn auf diese API
+   beschränken.
+
+Ein Rechnungskonto ist nicht nötig. Es entstehen keine Kosten: Sind die 100 Suchen
+pro Tag verbraucht, lehnt YouTube weitere bis zum nächsten Tag ab.
 
 ### Anmeldung
 

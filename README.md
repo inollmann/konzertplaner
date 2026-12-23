@@ -12,6 +12,8 @@ konzertplaner/
 ├── events.py          Events, Beteiligte, Ticket-Anfragen, Benachrichtigungen
 ├── catalogue.py       Künstler- und Venue-Katalog ohne Duplikate
 ├── setlists.py        Setlists von setlist.fm (Regeln und Abruf)
+├── songs.py           Song des Monats und Suche nach dem YouTube-Video
+├── services.py        Abrufe und Zwischenspeicher für externe Dienste
 ├── validation.py      Prüfung aller Eingaben
 ├── concert.py         Datenmodelle (Tour/Festival/Concert/Artist/Venue)
 ├── db.py              DB-Layer (SQLModel-Engine, Bilder, Konten)
@@ -109,6 +111,22 @@ SETLISTFM_API_KEY='…' python main.py
 ```
 
 Docker Compose übernimmt die Variable aus der Shell oder einer `.env`-Datei, das Home-Assistant-Add-on hat dafür die Option `setlistfm_api_key`. An setlist.fm und MusicBrainz (Songlängen) gehen nur Bandnamen, Songtitel und Datum.
+
+---
+
+## Song des Monats (`YOUTUBE_API_KEY`)
+
+Jedes Konto kann seinen Freunden pro Monat einen Song empfehlen. Mit einem kostenlosen YouTube-Key sucht die App das passende Video, ohne Key lässt sich ein Link einfügen. Die Funktion gibt es nur mit aktiver Anmeldung.
+
+1. In der [Google Cloud Console](https://console.cloud.google.com/) ein Projekt anlegen.
+2. Unter **APIs & Dienste → Bibliothek** die **YouTube Data API v3** aktivieren.
+3. Unter **Anmeldedaten** einen **API-Schlüssel** erstellen und ihn auf diese API beschränken.
+
+```bash
+YOUTUBE_API_KEY='…' python main.py
+```
+
+Ein Rechnungskonto ist nicht nötig, Kosten entstehen nicht: Sind die 100 Suchen pro Tag verbraucht, lehnt YouTube weitere ab. Das Home-Assistant-Add-on hat dafür die Option `youtube_api_key`. An YouTube und MusicBrainz gehen bei der Suche nur Interpret und Titel.
 
 ---
 

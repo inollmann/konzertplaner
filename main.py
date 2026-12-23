@@ -61,6 +61,7 @@ from friends import (
     request_friend,
 )
 from setlists import FESTIVAL_MINUTES, choose_band, event_setlists
+from songs import delete_song, list_songs, save_song, search_song
 from upgrade import init_db
 from validation import ApiError, clean_note, clean_tags
 
@@ -597,6 +598,38 @@ def remove_friend_route(uid):
 @app.route("/api/friends/feed", methods=["GET"])
 def get_friend_feed():
     return jsonify(friend_feed(current_user().id))
+
+
+# ── Song of the month ─────────────────────────────────────────────────────────
+
+
+def _song_user() -> str:
+    """The own account. Without a login there are no friends to share a song with."""
+    if not auth_enabled(app):
+        raise ApiError(404, "Den Song des Monats gibt es nur mit Anmeldung.")
+    return current_user().id
+
+
+@app.route("/api/songs", methods=["GET"])
+def get_songs_route():
+    """Query param: month (YYYY-MM), by default the latest one with a song."""
+    return jsonify(list_songs(_song_user(), request.args.get("month")))
+
+
+@app.route("/api/songs/search", methods=["POST"])
+def search_song_route():
+    return jsonify(search_song(_song_user(), json_body()))
+
+
+@app.route("/api/songs/<month>", methods=["PUT"])
+def save_song_route(month):
+    return jsonify(save_song(_song_user(), month, json_body()))
+
+
+@app.route("/api/songs/<month>", methods=["DELETE"])
+def delete_song_route(month):
+    delete_song(_song_user(), month)
+    return jsonify({"ok": True})
 
 
 # ── Catalogue: Artists ────────────────────────────────────────────────────────

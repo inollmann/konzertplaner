@@ -2031,3 +2031,47 @@ input.search-input::placeholder { color: var(--muted); }
 .news-icon { font-size: 22px; line-height: 1; color: var(--accent); }
 .news-item h3 { font-size: var(--text-lg); margin-bottom: var(--space-2); }
 .news-item p { font-size: 14px; line-height: 1.6; white-space: pre-line; }
+
+/* ─── Song des Monats ──────────────────────────────────────────────── */
+.friends-main { display: flex; flex-direction: column; gap: var(--space-10); min-width: 0; }
+#friends-songs { min-width: 0; scroll-margin-top: calc(var(--header-h) + var(--space-4)); }
+#friends-songs[hidden] { display: none; }
+.songs-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4) var(--space-8); margin-bottom: var(--space-6); }
+.songs-head h2 { font: 400 var(--display-md)/1.2 'Bebas Neue', sans-serif; letter-spacing: var(--ls-display); }
+.songs-months { display: flex; align-items: center; gap: var(--space-4); font-size: var(--text-sm); }
+#songs-month { min-width: 112px; text-align: center; }
+.songs-months [aria-disabled="true"] { opacity: .35; cursor: default; }
+#songs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: var(--space-6); align-items: start; }
+.song-card {
+  min-width: 0; display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-6) var(--space-7);
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
+}
+.song-card.is-mine { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.song-head { display: flex; align-items: center; gap: var(--space-4); }
+.song-person { flex: 1; min-width: 0; font-size: var(--text-sm); color: var(--muted); overflow-wrap: anywhere; }
+.song-title { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.song-comment { font-size: 14px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; white-space: pre-line; }
+.song-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-8); }
+.song-foot a, .song-fallback a { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 32px; font-size: var(--text-sm); color: var(--link); }
+:is(#friends-songs, #song-modal) .btn-sm { min-height: 32px; font-family: inherit; }
+:is(#friends-songs, #song-modal) :is(button, a, summary, input[type=radio], iframe):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.song-player:has(iframe) { flex: 1 1 100%; min-width: 0; }
+/* Kleiner als 200 px erlaubt YouTube den Player nicht. */
+.song-player iframe { display: block; width: 100%; aspect-ratio: 16 / 9; min-height: 200px; border: none; border-radius: var(--radius-md); background: #000; }
+.songs-info, .song-status { font-size: var(--text-sm); color: var(--muted); line-height: 1.5; }
+.songs-info { align-self: center; padding: var(--space-6) 0; }
+.song-status:empty, #song-results:empty { display: none; }
+#song-search { align-self: flex-start; }
+#song-search:disabled { opacity: .5; cursor: default; }
+.song-candidate { padding: var(--space-6) var(--space-7); margin-bottom: var(--space-4); background: var(--surface2); border: 1px solid transparent; border-radius: var(--radius-md); }
+.song-candidate:has(:checked) { border-color: var(--accent); }
+.song-candidate label { display: flex; align-items: flex-start; gap: var(--space-5); margin-bottom: var(--space-4); font-size: 14px; color: var(--text); text-transform: none; letter-spacing: 0; cursor: pointer; }
+.song-candidate label > span { min-width: 0; overflow-wrap: anywhere; }
+.song-candidate input { flex-shrink: 0; width: 16px; height: 16px; margin-top: 2px; accent-color: var(--accent); }
+.song-candidate-title, .song-candidate .acc-row-sub { display: block; }
+.song-others { margin-bottom: var(--space-4); }
+.song-others summary { padding: var(--space-3) 0; font-size: var(--text-sm); color: var(--muted); cursor: pointer; }
+.song-fallback[hidden] { display: none; }
+.song-legal { font-size: 12px; color: var(--muted); }
+.song-legal a { color: var(--link); }
+.song-player .btn-sm, #song-search { background: var(--surface3); color: var(--text); }
