@@ -12,3 +12,8 @@ configuration:
     description: >-
       Optional SQLAlchemy database URL. Leave empty to use the built-in SQLite
       database stored in the add-on's persistent /data folder (recommended).
+  setlistfm_api_key:
+    name: setlist.fm API key
+    description: >-
+      Optional. Shows the played and expected setlists of each concert.
+      Free key: https://www.setlist.fm/settings/api

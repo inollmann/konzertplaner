@@ -1,0 +1,65 @@
+// ══════════════════════════════════════════════════════════════════════
+// news.js — neue Kern-Features jedem Konto einmal vorstellen
+//
+// Neues Feature: Eintrag an NEWS anhängen, die id danach nie mehr ändern.
+// Was schon gesehen wurde, liegt im Konto (/api/kv/news) und bewusst nicht im
+// localStorage, damit das Popup auf allen Geräten zusammen nur einmal kommt.
+// ══════════════════════════════════════════════════════════════════════
+
+import { state } from './state.js';
+import { esc } from './utils.js';
+import { icon } from './icons.js';
+import { apiCall } from './api.js';
+import { openModal, closeModal } from './ui.js';
+
+/**
+ * `feature`: Schlüssel aus `state.features`; solange er fehlt, wartet der Eintrag.
+ * @type {{id: string, feature?: string, icon: string, title: string, text: string}[]}
+ */
+export const NEWS = [
+  {
+    id: 'setlists',
+    feature: 'setlists',
+    icon: 'music',
+    title: 'Setlists',
+    text: 'Öffne ein Event und tippe beim Termin auf „Setlists“. Dort steht, was gespielt wurde, '
+      + 'oder vor dem Konzert, was voraussichtlich kommt, passend zur Spielzeit jeder Band.\n'
+      + 'Tipp: Dafür zählt die Reihenfolge der Support Acts im Event, Haupt-Support zuerst.',
+  },
+];
+
+/** Stand vom Server und die gerade gezeigten Einträge. */
+let _seen = {};
+let _shown = [];
+
+/** Ungesehenes zeigen, sofern gerade nichts anderes offen ist; sonst beim nächsten Start. */
+export async function showNews() {
+  const available = NEWS.filter(n => !n.feature || state.features[n.feature]);
+  if (!available.length || document.querySelector('.open')) return;
+  let seen;
+  try {
+    seen = (await apiCall('/api/kv/news'))?.seen || {};
+  } catch (err) {
+    if (err.status !== 404) return; // 404: noch nie gespeichert
+    seen = {};
+  }
+  const fresh = available.filter(n => !seen[n.id]);
+  if (!fresh.length || document.querySelector('.open')) return;
+  _seen = seen;
+  _shown = fresh;
+  document.getElementById('news-list').innerHTML = fresh.map(n => `<div class="news-item">
+    <span class="news-icon">${icon(n.icon)}</span>
+    <div><h3>${esc(n.title)}</h3><p>${esc(n.text)}</p></div>
+  </div>`).join('');
+  openModal('news-modal');
+  document.getElementById('news-ok').focus();
+}
+
+/** Popup schließen, egal auf welchem Weg, und als gesehen speichern. */
+export function closeNews() {
+  if (!_shown.length) return;
+  closeModal('news-modal');
+  const seen = { ..._seen, ...Object.fromEntries(_shown.map(n => [n.id, true])) };
+  _shown = [];
+  apiCall('/api/kv/news', 'PUT', { seen }).catch(() => { /* erscheint beim nächsten Start noch einmal */ });
+}

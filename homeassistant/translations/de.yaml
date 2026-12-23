@@ -13,3 +13,8 @@ configuration:
       Optionale SQLAlchemy-Datenbank-URL. Leer lassen, um die eingebaute
       SQLite-Datenbank im persistenten /data-Ordner des Add-ons zu verwenden
       (empfohlen).
+  setlistfm_api_key:
+    name: setlist.fm-API-Key
+    description: >-
+      Optional. Zeigt je Konzert die gespielten und voraussichtlichen Setlists.
+      Kostenloser Key: https://www.setlist.fm/settings/api

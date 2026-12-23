@@ -321,12 +321,13 @@
           <label>Support Acts</label>
           <div class="pill-wrap">
             <div class="pill-field" id="support-field" onclick="focusPill('support-input')">
-              <input class="pill-input" id="support-input" autocomplete="off" placeholder="Act eingeben…"
+              <input class="pill-input" id="support-input" aria-describedby="support-hint" autocomplete="off" placeholder="Act eingeben…"
                 oninput="onPillInput('support')" onkeydown="onPillKey(event,'support')"
                 onfocus="onPillFocus('support')" onblur="onPillBlur('support')">
             </div>
             <div class="ac-drop" id="support-drop"></div>
           </div>
+          <div class="acc-row-sub" id="support-hint">Reihenfolge = Running Order, Haupt-Support zuerst</div>
         </div>
       </div>
     </div>
@@ -897,6 +898,19 @@
   <div class="form-actions">
     <button class="btn-cancel" onclick="closeAvatarModal()">Abbrechen</button>
     <button class="btn-save" id="avatar-save" onclick="saveAvatar()">Übernehmen</button>
+  </div>
+ </div>
+</div>
+
+<div class="modal-backdrop" id="news-modal" onclick="if(event.target===this)closeNews()">
+ <div class="modal" style="max-width:460px" role="dialog" aria-modal="true" aria-labelledby="news-modal-title">
+  <div class="modal-title">
+    <span id="news-modal-title">Neu im Konzertplaner</span>
+    <button class="btn-close" onclick="closeNews()" aria-label="Schließen"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
+  </div>
+  <div id="news-list"></div>
+  <div class="form-actions">
+    <button class="btn-save" id="news-ok" onclick="closeNews()">Verstanden</button>
   </div>
  </div>
 </div>

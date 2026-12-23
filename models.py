@@ -51,6 +51,7 @@ class ArtistRow(SQLModel, table=True):
     followed: bool = False  # legacy, replaced by `artist_follows`
     eventim_name: str | None = None
     eventim_id: str | None = None
+    setlistfm_mbid: str | None = None  # MusicBrainz id of the band on setlist.fm
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
@@ -256,6 +257,16 @@ class UserKv(SQLModel, table=True):
     updated_at: datetime = _tz_datetime(default_factory=_utcnow)
 
 
+class SetlistCache(SQLModel, table=True):
+    """Short-lived answers of setlist.fm and MusicBrainz (`setlists.py`)."""
+
+    __tablename__ = "setlist_cache"
+
+    key: str = Field(primary_key=True)
+    value: Any = Field(sa_column=Column(JSON().with_variant(JSONB, "postgresql")))
+    fetched_at: datetime = _tz_datetime(default_factory=_utcnow)
+
+
 # ── Column migration ──────────────────────────────────────────────────────────
 
 
@@ -266,6 +277,7 @@ def add_missing_columns(connection) -> None:
     uuid_type = "UUID" if connection.dialect.name == "postgresql" else "CHAR(32)"
     for table, column, sql_type in (
         ("artists", "logo_mono_id", uuid_type),
+        ("artists", "setlistfm_mbid", "VARCHAR"),
         ("events", "owner_id", "VARCHAR"),
         ("images", "owner_id", "VARCHAR"),
         ("users", "first_name", "VARCHAR DEFAULT '' NOT NULL"),

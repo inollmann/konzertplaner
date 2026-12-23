@@ -1,6 +1,8 @@
 # Last.fm
 
-Implementierungsplan, Stand 2026-12-23. Noch nicht umgesetzt.
+Implementierungsplan, Stand 2026-12-23. **Zurückgestellt**: Seit 1. Dezember 2026
+bekommt nur noch einen API-Key, wer Last.fm Pro abonniert hat (rund 5 €/Monat). Songlängen kommen
+stattdessen von MusicBrainz. Eine kostenlose Alternative für die Hörstatistik wäre ListenBrainz.
 
 ## Umfang
 

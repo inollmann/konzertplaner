@@ -22,9 +22,8 @@ sortiert falsche Versionen aus und schlägt das beste Video vor, **die Person h�
 Speichern kurz rein und bestätigt**. Die Freunde sehen nur das bestätigte Video.
 
 ### 1. Song festlegen
-Mit Last.fm-Key schlägt `track.search` beim Tippen Songs vor (korrigiert Tippfehler,
-liefert die übliche Schreibweise). `track.getInfo` liefert die Länge des Originals.
-Ohne Key gelten die Eingaben, ohne Längenvergleich.
+MusicBrainz (kostenlos, ohne Key) liefert per Suche die übliche Schreibweise und die Länge des
+Originals. Findet es nichts, gelten die Eingaben, ohne Längenvergleich.
 
 ### 2. Kandidaten holen
 - `search.list`: `q="<Interpret> <Titel>"`, `type=video`, `videoEmbeddable=true`,
@@ -100,6 +99,7 @@ irgendwo auf der Welt gerade aktuell ist (UTC −12 h bis +14 h).
 - Auswahl-Fenster: Interpret + Titel → „Video suchen“ → Vorschlag mit Player →
   „Das ist der richtige“ / andere Version wählen → speichern.
 - `notifications.js`: `song_pick` öffnet den Bereich.
+- Nach der Aktualisierung einmal je Konto per Popup vorstellen (Eintrag in `news.js`).
 
 ## Tests
 

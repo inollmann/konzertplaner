@@ -1,7 +1,7 @@
 # Setlists (setlist.fm)
 
-Implementierungsplan, Stand 2026-12-23. Noch nicht umgesetzt.
-Reihenfolge der Musik-Features: **Setlists → Song des Monats (`song-des-monats.md`) → Last.fm (`lastfm.md`)**.
+Implementierungsplan, Stand 2026-12-23, an echten Daten von setlist.fm und MusicBrainz geprüft.
+Reihenfolge der Musik-Features: **Setlists → Song des Monats (`song-des-monats.md`) → Last.fm (`lastfm.md`, zurückgestellt)**.
 
 Zu jedem Konzert zeigt die Detailansicht je Band die gespielte oder die voraussichtliche
 Setlist. Gibt es zur gespeicherten Tour noch keine, wird sie aus den letzten Touren
@@ -32,7 +32,12 @@ wird über die Songanzahl geschätzt:
 
     Minuten ≈ Summe der Songlängen + 0,5 min Pause je Song
 
-Songlängen kommen aus Last.fm `track.getInfo` (nur mit Last.fm-Key), sonst 4 min je Song.
+Songlängen kommen von **MusicBrainz** (kostenlos, ohne Key; die MBID der Band ist dieselbe):
+eine Suche je Band `GET https://musicbrainz.org/ws/2/recording?fmt=json&limit=100&query=arid:<mbid> AND recording:("A" OR "B" …)`,
+Median aller Aufnahmen mit gleichem Titel. Fehlende Songs bekommen den Median der Band, ohne
+jede Länge 4 min. Echte Längen sind nötig: thrown spielt 21 Songs mit unter 2 min, Polaris in
+45 min etwa 9. MusicBrainz antwortet oft mit 503 → bis zu 5 Versuche, 1,1 s Abstand; scheitern
+alle, nichts Falsches lange cachen (10 min) und mit 4 min rechnen.
 Songs mit `tape: true` (Intro vom Band) zählen nicht mit und werden nicht als Song gezeigt.
 
 ## 2. Suche je Band
@@ -42,22 +47,29 @@ können sich also je Band unterscheiden (Headliner aus der Tour, Opener geschät
 
 1. **Gespielt**: Setlist dieser Band an genau diesem Datum mit Songs. Bei mehreren am
    selben Tag entscheidet die Stadt. Anzeige „Gespielt“.
-2. **Diese Tour**: Setlists der laufenden Tour, vor dem Termin. Dazu zählt eine Setlist, wenn
-   - ihr Tourname zu `tour_name` passt (`name_key`, ohne Jahreszahl; der Standardwert
-     „Tour“ passt nie), oder
-   - sie an Datum + Stadt eines anderen Termins dieses Events liegt.
-   Für Supports trägt setlist.fm oft den Namen der *eigenen* Tour oder gar keinen ein.
-   Deshalb zählt auch: gleiches Datum und gleiche Venue wie eine Setlist, die beim
-   Headliner als „diese Tour“ erkannt wurde.
+2. **Diese Tour**: Setlists derselben Tour, vor oder nach dem Termin (der Termin selbst hat
+   ja keine). Tournamen fehlen auf setlist.fm sehr oft, bei Supports fast immer. Deshalb:
+   - **Headliner**: Tourname passt zu `tour_name` (`name_key`, Jahreszahlen ignoriert, eins
+     enthält das andere; leer, „Tour“ und „Live“ passen nie) und liegt höchstens 6 Monate vom
+     Termin entfernt. Sonst der zusammenhängende Block um den Termin: benachbarte Konzerte mit
+     höchstens 10 Tagen Abstand, gleichem Tournamen (auch „keiner“); das nächste Konzert liegt
+     höchstens 10 Tage vom Termin entfernt.
+   - **Support/Opener**: gleiches Datum und gleiche Venue (`venue.id`) wie eine Setlist des
+     Headliners aus „diese Tour“; auch die ohne eingetragene Songs zählen für den Abgleich.
+   - Festival: Stufe entfällt.
    Anzeige „Von dieser Tour (N Konzerte)“.
 3. **Letzte Touren**: die letzten Setlists mit Songs, höchstens 24 Monate vor dem Termin
    und höchstens 20 Stück. Reichen 3 Treffer nicht, ohne Altersgrenze.
    Anzeige „Geschätzt aus den letzten Touren“.
 4. Nichts gefunden: „Keine Setlists gefunden“ mit Link zur Suche auf setlist.fm.
 
+Unvollständige Setlists zählen in Stufe 2 und 3 nicht: unter 3 Songs oder weniger als die
+Hälfte des Medians der Band (kommt vor: 1 oder 2 Songs eingetragen).
+
 ### Passend zum Slot auswählen (Stufe 3)
 
-- **Headliner**: Setlists mit weniger als 60 % der Songs des oberen Quartils weglassen.
+- **Headliner**: Gibt es mindestens 3 Setlists ab geschätzt 50 min, zählen nur diese (die Band
+  kann zuletzt fast nur Support gespielt haben; deshalb bis zu 5 Seiten laden). Danach Setlists mit weniger als 60 % der Songs des oberen Quartils weglassen.
   Das sind meist Festival- und Support-Auftritte.
 - **Support/Opener**: Setlists bevorzugen, deren geschätzte Dauer höchstens 25 % von der
   Zielzeit abweicht.
@@ -85,9 +97,11 @@ aus 1 und 2, damit sie ohne Netz testbar sind.
   HA-Add-on: Option `setlistfm_api_key` (`password?`) in `config.yaml`, Export in `run.sh`.
 - Band → MBID: neue Spalte `artists.setlistfm_mbid` (über `add_missing_columns()`).
   Gefunden mit `GET /search/artists?artistName=…&sort=relevance`, nur bei **exakt**
-  gleichem Namen (`name_key`). Bei mehreren gleichnamigen Bands wird nicht geraten: Die
-  Oberfläche zeigt die Auswahl mit `disambiguation`, die Wahl wird gespeichert.
-- Abruf: `GET /artist/{mbid}/setlists?p=1…3` (neueste zuerst, 20 je Seite), Datum ist
+  gleichem Namen (`name_key`). Gleichnamige Bands sind häufig (4× „Polaris“, 3× „Architects“):
+  von höchstens 4 Kandidaten `total` ihrer Setlists vergleichen. Hat eine mindestens 20 und
+  mindestens 5-mal so viele wie die nächste, gilt sie, sonst `ambiguous`. `choices` ist bei
+  mehreren Kandidaten immer gefüllt, damit sich die Wahl korrigieren lässt.
+- Abruf: `GET /artist/{mbid}/setlists?p=1…3` (Headliner bis 5) (neueste zuerst, 20 je Seite), Datum ist
   `dd-MM-yyyy`. 404 heißt „keine Treffer“. Angekündigte Konzerte (leere Sets) überspringen.
   Für vergangene Termine jenseits der 3 Seiten `GET /search/setlists?artistMbid=&date=`.
 - Tabelle `setlist_cache` (`key` PK, `value` JSON, `fetched_at`): 24 h, negative
@@ -96,6 +110,9 @@ aus 1 und 2, damit sie ohne Netz testbar sind.
 - Limit laut Community 2 Anfragen/s und 1.440/Tag: prozessweites Lock mit 0,5 s Abstand;
   bei 429 veralteten Cache nutzen, sonst Meldung. Eine Tour mit 4 Bands braucht beim
   ersten Mal rund 8–16 Anfragen, danach keine.
+- Liegt der Termin vor den geladenen Seiten, zusätzlich
+  `GET /search/setlists?artistMbid=&year=` (höchstens 3 Seiten).
+- Beide Dienste: `User-Agent: concert-planner/1.0`, 15 s Timeout, keine Weiterleitungen.
 - Gesendet werden nur Bandnamen/MBID und Datum, keine Kontodaten.
 
 `GET /api/events/<eid>/setlists?concert_id=…` (über `_require_event`, sonst 404):
@@ -111,7 +128,10 @@ aus 1 und 2, damit sie ohne Netz testbar sind.
 }]}
 ```
 
-`PUT /api/artists/<aid>/setlistfm` `{"mbid": …}` speichert die Auswahl.
+`artist_id` (Katalog-ID oder null) steht zusätzlich je Band dabei.
+`PUT /api/artists/<aid>/setlistfm` `{"mbid": …}` speichert die Auswahl (gilt für alle Konten).
+
+`GET /api/auth/status` bekommt für angemeldete Konten `"features": {"setlists": bool}` (Key gesetzt).
 
 ## 4. Oberfläche
 
@@ -134,8 +154,11 @@ aus 1 und 2, damit sie ohne Netz testbar sind.
 Song-Statistik im Shows-Tab („4× live gehört“). Sie braucht die Setlists aller besuchten
 Konzerte. Vorher in den Nutzungsbedingungen klären, ob das Speichern dafür erlaubt ist.
 
-## Offen
+## 7. Hinweis auf Neues
 
-- API noch nicht live getestet (Host in der Entwicklungsumgebung gesperrt). Vor der
-  Umsetzung mit echtem Key an 3–4 bekannten Touren prüfen, vor allem die Schwellen
-  25 % / 60 % und die Tour-Erkennung bei Supports.
+Neue Kern-Features stellt ein Popup jedem Konto **einmal** vor, auf allen Geräten zusammen.
+`static/js/news.js`: Liste `NEWS = [{id, feature, icon, title, text, action?}]`; mehrere neue
+Einträge stehen in einem Popup. Gesehenes liegt im Konto (`/api/kv/news`, `{"seen": {id: true}}`),
+nicht im `localStorage`. Erst zeigen, wenn die App geladen ist und kein anderes Fenster (z. B. die
+Profil-Abfrage) offen ist. Einträge, deren `feature` nicht verfügbar ist, warten, bis es das ist.
+Kann der Stand nicht geladen werden, erscheint nichts.

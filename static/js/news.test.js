@@ -1,0 +1,76 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { state } from './state.js';
+import { NEWS, showNews, closeNews } from './news.js';
+
+const original = [...NEWS];
+const entry = (id, feature) => ({ id, feature, icon: 'music', title: `Titel ${id}`, text: 'Text' });
+const isOpen = () => document.getElementById('news-modal').classList.contains('open');
+const titles = () => [...document.querySelectorAll('#news-list h3')].map(h => h.textContent);
+
+/** Kleiner Server; `stored` ist der Wert unter /api/kv/news, null = nie gespeichert. */
+let stored, puts, status;
+beforeEach(() => {
+  stored = null; puts = []; status = 0;
+  vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+    expect(url).toBe('/api/kv/news');
+    if (init.method === 'PUT') { stored = JSON.parse(init.body); puts.push(stored); return new Response('{"ok":true}'); }
+    return new Response(JSON.stringify(stored), { status: status || (stored ? 200 : 404) });
+  }));
+  document.body.innerHTML = '<div id="other"></div><div id="news-modal"><div id="news-list"></div><button id="news-ok"></button></div>';
+  NEWS.splice(0, NEWS.length, entry('a', 'fa'), entry('b', 'fb'));
+  state.features = { fa: true, fb: true };
+});
+afterEach(() => { closeNews(); NEWS.splice(0, NEWS.length, ...original); vi.unstubAllGlobals(); });
+
+describe('news', () => {
+  it('shows all new entries together, once per account', async () => {
+    await showNews();
+    expect(isOpen()).toBe(true);
+    expect(titles()).toEqual(['Titel a', 'Titel b']);
+    expect(puts).toEqual([]);
+    closeNews();
+    closeNews(); // Escape ruft es auch ohne offenes Popup auf
+    expect(isOpen()).toBe(false);
+    expect(puts).toEqual([{ seen: { a: true, b: true } }]);
+    await showNews();
+    expect(isOpen()).toBe(false);
+  });
+
+  it('keeps what was already seen', async () => {
+    stored = { seen: { old: true, a: true } };
+    await showNews();
+    expect(titles()).toEqual(['Titel b']);
+    closeNews();
+    expect(puts).toEqual([{ seen: { old: true, a: true, b: true } }]);
+  });
+
+  it('holds back entries whose feature is unavailable', async () => {
+    state.features = { fa: true };
+    await showNews();
+    closeNews();
+    expect(puts).toEqual([{ seen: { a: true } }]);
+    state.features = { fa: true, fb: true };
+    await showNews();
+    expect(titles()).toEqual(['Titel b']);
+  });
+
+  it('shows nothing when the state cannot be loaded', async () => {
+    status = 500;
+    await showNews();
+    expect(isOpen()).toBe(false);
+    fetch.mockRejectedValueOnce(new Error('offline'));
+    await showNews();
+    expect(isOpen()).toBe(false);
+    expect(puts).toEqual([]);
+  });
+
+  it('waits while another window is open', async () => {
+    const other = document.getElementById('other').classList;
+    other.add('open');
+    await showNews();
+    expect(isOpen()).toBe(false);
+    other.remove('open');
+    await showNews();
+    expect(isOpen()).toBe(true);
+  });
+});

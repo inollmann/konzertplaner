@@ -40,6 +40,7 @@ from events import (
     create_ticket_request,
     decline_ticket_request,
     event_json,
+    get_event,
     leave_event,
     list_events,
     list_notifications,
@@ -59,6 +60,7 @@ from friends import (
     remove_friend,
     request_friend,
 )
+from setlists import FESTIVAL_MINUTES, choose_band, event_setlists
 from upgrade import init_db
 from validation import ApiError, clean_note, clean_tags
 
@@ -478,6 +480,18 @@ def set_note_route(eid):
     return jsonify(event_json(set_event_note(eid, current_user().id, clean_note(note))))
 
 
+@app.route("/api/events/<eid>/setlists", methods=["GET"])
+def get_setlists_route(eid):
+    """Played or expected setlists. Query params: concert_id (tours only) and
+    minutes, the assumed playing time at a festival."""
+    minutes = request.args.get("minutes")
+    if minutes is not None and minutes not in map(str, FESTIVAL_MINUTES):
+        raise ApiError(400, "Ungültige Anfrage")
+    ev = get_event(eid, current_user().id)
+    acts = event_setlists(ev, request.args.get("concert_id"), int(minutes) if minutes else None)
+    return jsonify({"acts": acts})
+
+
 @app.route("/api/events/<eid>/members", methods=["POST"])
 def add_members_route(eid):
     user_ids = _id_list(json_body().get("user_ids"))
@@ -631,6 +645,13 @@ def update_artist_route(aid):
 def delete_artist_route(aid):
     require_admin()
     delete_artist(aid)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/artists/<aid>/setlistfm", methods=["PUT"])
+def choose_band_route(aid):
+    """Which band on setlist.fm is meant, if several have the same name."""
+    choose_band(aid, _text_field(json_body(), "mbid"))
     return jsonify({"ok": True})
 
 

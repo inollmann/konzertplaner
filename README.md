@@ -11,6 +11,7 @@ konzertplaner/
 ├── accounts.py        API für Konten und Einladungen
 ├── events.py          Events, Beteiligte, Ticket-Anfragen, Benachrichtigungen
 ├── catalogue.py       Künstler- und Venue-Katalog ohne Duplikate
+├── setlists.py        Setlists von setlist.fm (Regeln und Abruf)
 ├── validation.py      Prüfung aller Eingaben
 ├── concert.py         Datenmodelle (Tour/Festival/Concert/Artist/Venue)
 ├── db.py              DB-Layer (SQLModel-Engine, Bilder, Konten)
@@ -96,6 +97,18 @@ KP_PASSWORD='ein-langes-passwort' docker compose up --build
 - Weitere Konten entstehen über Einladungslinks des Admins. Geteilte Events gehören allen Beteiligten gleichermaßen; Tags, Bewertungen und persönliche Notizen hat jedes Konto für sich.
 - Passwort vergessen: `KP_PASSWORD` auf einen neuen Wert setzen und neu starten. Das setzt das Passwort des ersten Admin-Kontos zurück. Die Variable zu entfernen, öffnet die App nicht wieder.
 - Über das Internet nur per HTTPS zugreifen (z. B. Tailscale Funnel).
+
+---
+
+## Setlists (`SETLISTFM_API_KEY`)
+
+Mit einem kostenlosen Key von [setlist.fm](https://www.setlist.fm/settings/api) zeigt die App zu jedem Konzert die gespielte oder die voraussichtliche Setlist jeder Band. Ohne Key ist die Funktion ausgeblendet.
+
+```bash
+SETLISTFM_API_KEY='…' python main.py
+```
+
+Docker Compose übernimmt die Variable aus der Shell oder einer `.env`-Datei, das Home-Assistant-Add-on hat dafür die Option `setlistfm_api_key`. An setlist.fm und MusicBrainz (Songlängen) gehen nur Bandnamen, Songtitel und Datum.
 
 ---
 

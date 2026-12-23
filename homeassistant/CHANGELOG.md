@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0
+
+- Setlists in der Eventkarte: was gespielt wurde, oder vor dem Konzert, was voraussichtlich
+  kommt. Gibt es zur Tour noch keine Setlist, wird sie je Band aus den letzten Touren geschätzt,
+  passend zur Spielzeit: Haupt-Support 45 min, weitere Bands 30 min. Dafür zählt die Reihenfolge
+  der Support Acts im Event.
+  Voraussetzung ist ein kostenloser Key von setlist.fm in der neuen Option `setlistfm_api_key`.
+- Neue Kern-Features stellen sich nach der Aktualisierung einmal je Konto in einem Fenster vor.
+
 ## 0.6.4
 
 - Eventim-Events werden jetzt über ihre Eventim-ID als doppelt erkannt, auch nach Änderungen an Venue oder Name. Doppelte Events lassen sich direkt in der Eventkarte zusammenlegen.

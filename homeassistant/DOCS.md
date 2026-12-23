@@ -33,6 +33,7 @@ im Repository angepasst werden.
 | `password` | **Pflicht.** Passwort des ersten Kontos `admin`, mindestens 10 Zeichen. Ohne gültiges Passwort startet das Add-on nicht. |
 | `log_level` | Ausführlichkeit der Logs (`trace` … `fatal`). |
 | `database_url` | Optional. Leer lassen für die eingebaute SQLite-Datenbank. |
+| `setlistfm_api_key` | Optional. Kostenloser Key von [setlist.fm](https://www.setlist.fm/settings/api), zeigt Setlists zu den Konzerten. Ohne Key ist die Funktion ausgeblendet. |
 
 ### Anmeldung
 
