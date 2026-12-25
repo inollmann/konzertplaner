@@ -23,6 +23,7 @@ import { getShowsType, getShowsCategory, getShowsSort } from './filters.js';
 import { icon } from './icons.js';
 import { ratedActs } from './ratings.js';
 import { actHtml, actListHtml, favText, isRange } from './list.js';
+import { expand, flip, play } from './motion.js';
 
 /**
  * Ein Event mit Acts, die sich bewerten lassen.
@@ -40,6 +41,8 @@ import { actHtml, actListHtml, favText, isRange } from './list.js';
 let _unratedWired = false;
 let _showsClickWired = false;
 const _histClickWired = new Set();
+/** Zuletzt gezeichnete Liste. @type {WeakMap<Element, string>} */
+const _drawn = new WeakMap();
 /** Einträge hinter den Balken, je Diagramm. @type {Record<string, Map<string, Row[]>>} */
 const _histRows = {};
 /** Balken, dessen Einträge gerade offen sind, und seine Lage beim Öffnen. */
@@ -155,8 +158,9 @@ function renderUnrated(shows) {
   if (!_unratedWired) {
     _unratedWired = true;
     toggle.addEventListener('click', () => {
-      list.hidden = !list.hidden;
-      toggle.setAttribute('aria-expanded', String(!list.hidden));
+      const open = toggle.getAttribute('aria-expanded') !== 'true';
+      toggle.setAttribute('aria-expanded', String(open));
+      expand(list, open);
     });
     list.addEventListener('click', e => {
       const row = /** @type {HTMLElement} */ (/** @type {Element} */ (e.target).closest('[data-event-id]'));
@@ -182,6 +186,20 @@ function renderUnrated(shows) {
   (left.find(r => r.dataset.eventId === active.dataset.eventId) || left[Math.min(index, left.length - 1)])?.focus({ preventScroll: true });
 }
 
+/** Schlüssel in der Liste: Überschrift, der Kasten darunter, Zeile oder Karte. */
+function showKey(el) {
+  if (el.dataset.eventId) return JSON.stringify([el.dataset.eventId, el.querySelector('.sr-act')?.textContent]);
+  const head = el.matches('.list-month-header') ? el : el.previousElementSibling;
+  return `${el === head ? 'h' : 'b'}:${head?.firstElementChild?.textContent ?? ''}`;
+}
+
+/** Liste einsetzen: Zeilen und Karten gleiten an ihre neue Stelle; Unverändertes bleibt stehen. */
+function drawShows(container, html) {
+  if (_drawn.get(container) === html) return;
+  _drawn.set(container, html);
+  flip(container, '.list-month-header, .show-rows, .show-cards, [data-event-id]', showKey, () => { container.innerHTML = html; });
+}
+
 /** Render the Shows tab: hint, list (rows or cards) and histograms. */
 export function renderShows() {
   const container = document.getElementById('shows-list');
@@ -201,7 +219,7 @@ export function renderShows() {
   const rows = shows.flatMap(show => show.acts.map(a => ({ ...a, show })));
   renderHistograms(rows);
   if (!rows.length) {
-    container.innerHTML = `<div class="empty-state"><div class="icon">${icon('star-filled')}</div><h3>Keine bewerteten Shows</h3><p>Bewerte vergangene Events, um sie hier zu sehen.</p></div>`;
+    drawShows(container, `<div class="empty-state"><div class="icon">${icon('star-filled')}</div><h3>Keine bewerteten Shows</h3><p>Bewerte vergangene Events, um sie hier zu sehen.</p></div>`);
     return;
   }
 
@@ -209,16 +227,16 @@ export function renderShows() {
   const isFav = favouriteCheck(state.artists);
   if (category === 'event') {
     const sorted = sortItems(shows, sort, { show: s => s, name: s => s.title, ratings: bestAndAverage });
-    container.innerHTML = sections(sorted, s => (sort.startsWith('date') ? yearOf(s) || OPEN_DATE : ''))
-      .map(([title, list]) => `${headerHtml(title, list.length, 'Show', 'Shows')}<div class="show-cards">${list.map(s => showCardHtml(s, isFav)).join('')}</div>`).join('');
+    drawShows(container, sections(sorted, s => (sort.startsWith('date') ? yearOf(s) || OPEN_DATE : ''))
+      .map(([title, list]) => `${headerHtml(title, list.length, 'Show', 'Shows')}<div class="show-cards">${list.map(s => showCardHtml(s, isFav)).join('')}</div>`).join(''));
     return;
   }
   const sorted = sortItems(rows, sort, { show: r => r.show, name: r => r.act, ratings: r => [r.rating] });
   const groups = sections(sorted, r => rowTitle(r, category, sort));
   if (category !== 'none') sortGroups(groups, category);
   const withPrice = sort.startsWith('price');
-  container.innerHTML = groups
-    .map(([title, list]) => `${headerHtml(title, list.length, 'Act', 'Acts')}<div class="show-rows${withPrice ? ' has-price' : ''}">${list.map(r => showRowHtml(r, isFav, withPrice)).join('')}</div>`).join('');
+  drawShows(container, groups
+    .map(([title, list]) => `${headerHtml(title, list.length, 'Act', 'Acts')}<div class="show-rows${withPrice ? ' has-price' : ''}">${list.map(r => showRowHtml(r, isFav, withPrice)).join('')}</div>`).join(''));
 }
 
 /** Bester Act, dann Durchschnitt. @param {Show} show */
@@ -297,6 +315,15 @@ function renderHistograms(rows) {
   renderHistogramBars('histogram-cities', rows, r => r.show.c.city || 'Unbekannt', byText);
 }
 
+/** Balken wachsen von links, nur beim Öffnen des Tabs. */
+export function growHistograms() {
+  for (const box of document.querySelectorAll('.histogram-bars')) {
+    [...box.querySelectorAll('.histogram-bar-fills')].forEach((bar, i) => {
+      play(bar, [{ transform: 'scaleX(0)' }, { transform: 'none' }], { duration: 300, delay: Math.min(i * 15, 150), fill: 'backwards' });
+    });
+  }
+}
+
 /**
  * Balken eines Diagramms, unterteilt in Touren und Festivals. Die Länge
  * richtet sich nach dem größten Wert.
@@ -316,7 +343,7 @@ function renderHistogramBars(containerId, rows, keyOf, order, labelHtml = esc) {
     const fests = list.filter(r => r.show.fest).length;
     return `<button class="unstyled histogram-bar" type="button" data-hist-key="${esc(key)}">
       <span class="histogram-bar-label">${labelHtml(key)}</span>
-      <span class="histogram-bar-track">${fill(list.length - fests, 'tour')}${fill(fests, 'festival')}</span>
+      <span class="histogram-bar-track"><span class="histogram-bar-fills">${fill(list.length - fests, 'tour')}${fill(fests, 'festival')}</span></span>
       <span class="histogram-bar-count">${list.length}</span>
     </button>`;
   }).join('') || '<div class="empty-state" style="padding: 40px 0;"><h3>Keine Daten</h3><p>Bewerte Events, um Statistiken zu sehen.</p></div>';
@@ -346,7 +373,9 @@ function showHistogramTooltip(bar, key, rows) {
   tooltip.scrollTop = 0;
   const rect = bar.getBoundingClientRect(), gap = 8;
   const below = rect.bottom + gap;
-  const top = below + tooltip.offsetHeight + gap <= window.innerHeight ? below : rect.top - gap - tooltip.offsetHeight;
+  const fits = below + tooltip.offsetHeight + gap <= window.innerHeight;
+  const top = fits ? below : rect.top - gap - tooltip.offsetHeight;
+  tooltip.style.transformOrigin = fits ? 'left top' : 'left bottom';
   tooltip.style.left = `${Math.max(gap, Math.min(rect.left, window.innerWidth - tooltip.offsetWidth - gap))}px`;
   tooltip.style.top = `${Math.max(gap, top)}px`;
   _histOpen = { bar, left: rect.left, top: rect.top };

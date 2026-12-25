@@ -25,6 +25,7 @@
 
 import { state } from './state.js';
 import { localIso, eventLatestDate } from './utils.js';
+import { glide } from './motion.js';
 
 // ── Shows-tab local state ────────────────────────────────────────────
 let showsCategory = 'none';
@@ -242,11 +243,13 @@ export function setShowsSort(sort) {
 
 /** Gewählten Knopf eines Umschalters kennzeichnen. */
 function markPressed(prefix, keys, chosen) {
-  for (const key of keys) {
-    const btn = document.getElementById(prefix + key);
-    btn?.classList.toggle('active', key === chosen);
-    btn?.setAttribute('aria-pressed', String(key === chosen));
-  }
+  glide(() => document.getElementById(prefix + chosen)?.parentElement, () => {
+    for (const key of keys) {
+      const btn = document.getElementById(prefix + key);
+      btn?.classList.toggle('active', key === chosen);
+      btn?.setAttribute('aria-pressed', String(key === chosen));
+    }
+  });
 }
 
 const SORT_SHORT = { date: 'Datum', price: 'Preis', rating: 'Bewertung', alpha: 'A–Z' };

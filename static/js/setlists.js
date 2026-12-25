@@ -13,6 +13,7 @@ import { esc, safeUrl } from './utils.js';
 import { icon } from './icons.js';
 import { apiCall } from './api.js';
 import { showAlert } from './ui.js';
+import { expand, resize } from './motion.js';
 
 const FESTIVAL_MINUTES = [30, 45, 60, 90];
 const SLOTS = { headliner: 'Headliner', main_support: 'Haupt-Support', opener: 'Opener', festival: 'Festival' };
@@ -58,7 +59,8 @@ export function clearSetlists() {
   _entries = new Map();
 }
 
-function draw() {
+/** @param {boolean} [moves] Auf- und Zuklappen zeigen; nicht nach dem Neuzeichnen der Detailansicht */
+function draw(moves = false) {
   for (const box of document.querySelectorAll('#detail-panel [data-setlists]')) {
     const entry = _entries.get(box.dataset.setlists);
     const html = entry?.open ? bodyHtml(entry) : '';
@@ -67,9 +69,11 @@ function draw() {
     const toggle = box.querySelector('[data-setlist-action="toggle"]');
     const body = box.querySelector('.setlists-body');
     const hadFocus = body.contains(document.activeElement);
+    if (!moves) { body.hidden = !html; body.innerHTML = html; }
+    else if (!html) expand(body, false, () => { body.innerHTML = ''; });
+    else if (body.hidden || toggle.getAttribute('aria-expanded') === 'false') { body.innerHTML = html; expand(body, true); }
+    else resize(body, () => { body.innerHTML = html; });
     toggle.setAttribute('aria-expanded', String(!!html));
-    body.hidden = !html;
-    body.innerHTML = html;
     if (hadFocus) (body.querySelector('[aria-pressed="true"]') || toggle).focus({ preventScroll: true });
   }
 }
@@ -88,7 +92,7 @@ export function setlistClick(e) {
     case 'toggle':
       entry.open = !entry.open;
       if (entry.open && !entry.acts && !entry.request) load(concertId, entry);
-      else draw();
+      else draw(true);
       break;
     case 'minutes':
       entry.minutes = Number(btn.dataset.minutes);
@@ -108,7 +112,7 @@ async function load(concertId, entry) {
   const request = entry.request = {};
   entry.acts = null;
   entry.error = '';
-  draw();
+  draw(true);
   const query = concertId ? { concert_id: concertId } : { minutes: String(entry.minutes) };
   let acts = null, error = '';
   try {
@@ -117,7 +121,7 @@ async function load(concertId, entry) {
   // Inzwischen geschlossen, anderes Event oder neuere Anfrage: verwerfen.
   if (_entries.get(concertId) !== entry || entry.request !== request) return;
   Object.assign(entry, { acts, error, request: null });
-  draw();
+  draw(true);
 }
 
 /** Gemeinte Band speichern und alle geladenen Termine neu holen: sie kann überall mitspielen. */

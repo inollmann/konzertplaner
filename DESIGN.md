@@ -94,11 +94,15 @@ Letter-spacing:
 | `--dur-fast`  | `.15s`                     | Hover states, pip hover, popovers   |
 | `--dur-med`   | `.2s`                      | Border/colour transitions, tabs    |
 | `--dur-slow`  | `.3s`                      | Modal/detail/lightbox slide-in     |
-| `--ease-out`  | `cubic-bezier(.16,1,.3,1)` | Entrance/reveal animations         |
+| `--dur-glide` | `.34s`                     | Gliding mark, drawer, bottom sheet  |
 | `--ease-std`  | `ease`                     | Most transitions                   |
+| `--ease-glide` | `cubic-bezier(.32,.72,0,1)` | Switching, entering, overlays     |
+| `--ease-spring` | `cubic-bezier(.34,1.45,.64,1)` | Small feedback: toggle, check mark, press |
+| `--press`     | `scale` transition         | Append to the `transition` of anything pressable |
 
 `@media (prefers-reduced-motion: reduce)` globally neutralises all
-animations and transitions (style.css, after `:root.light`).
+animations and transitions (style.css, after `:root.light`); `motion.js` checks
+it itself. `motion.js` repeats the curves and the glide duration as constants.
 
 ### Overlay tokens
 
@@ -214,7 +218,8 @@ Available glyphs include: `menu`, `x`, `pencil`, `trash-2`, `link`, `plus`,
   colour states. Toggle semantics: clicking the active date filter cycles
   through `past → upcoming → both`.
 - **Rating bar** — 10 pips; click a pip to set the rating; `✕` to reset.
-  See colour scale §2. Pip hover: `scaleY(1.35)` over `--dur-fast`.
+  See colour scale §2. Pip hover: `scaleY(1.35)` over `--dur-fast`; after a
+  click the chosen pips spring up one after the other.
 - **Pills** — tag input with autocomplete (`pill-field`, `pill-input`,
   `ac-drop`). Supports drag-reorder, comma/enter to commit, backspace to
   delete.
@@ -225,7 +230,7 @@ Available glyphs include: `menu`, `x`, `pencil`, `trash-2`, `link`, `plus`,
   (150) than modals (300). On mobile (≤640px) becomes a bottom sheet
   sliding from `translateY(100%)`.
 - **Lightbox** — highest overlay (`--overlay-focus` + `--blur-focus`,
-  z 500). Image scales 0.92 → 1 over `--dur-slow`.
+  z 500). Image scales 0.92 → 1 over `--dur-slow`, back over `--dur-med`.
 - **Drawer** — left slide-in, lightest overlay (`--overlay-dim`, no blur),
   280px width.
 - **Road timeline (Zeitstrahl)** — a 3D road (Three.js) in the calendar
@@ -273,23 +278,34 @@ Available glyphs include: `menu`, `x`, `pencil`, `trash-2`, `link`, `plus`,
 
 ## 7. Motion
 
-Motion is token-driven and minimal:
+Motion shows where things come from and go to, and never blocks input (spec:
+`plans/animationen.md`). CSS holds every resting state; `static/js/motion.js`
+only shows the way there and cleans up afterwards.
 
-- **Duration tokens**: `--dur-fast` (.15s), `--dur-med` (.2s), `--dur-slow`
-  (.3s) — applied to all `transition` and `animation` declarations.
-- **Easing tokens**: `--ease-out` (cubic-bezier for entrances), `--ease-std`
-  (ease for most transitions).
-- **Entrance animations**: `@keyframes fadeUp` (opacity + translateY) on
-  event cards, poster cards, favourite cards. `@keyframes spin` on the
-  search spinner.
+- **Gliding mark** (`glide`): the background of the active tab and of the
+  active button in `.list-when` glides to its new place. In the phone bar the
+  tab widths change in the same step.
+- **Tab content** (`slideIn`): 14px in the direction of the switch, sideways on
+  the phone, vertically next to the rail. The parts of `<main>` move, `<main>`
+  clips them. Calendar days slide in from the paging direction.
+- **Reordering** (`flip`): cards and rows glide to their new place, new ones
+  fade in. Unchanged lists are not redrawn.
+- **Unfolding** (`expand`, `resize`): unrated events, setlists, favourites.
+- **Press feedback**: `scale(.96)` for buttons, `.985` for cards and rows,
+  through the `scale` property so that `transform` stays free for positions and
+  hover. The toggle knob gets wider, check marks pop up.
 - **Hover micro-interactions**: colour/border transitions (`--dur-fast`),
   poster-card image zoom (scale 1.05, `--dur-slow`), pip hover (scaleY
-  1.35, `--dur-fast`), timeline event hover (scale 1.02 + brightness 1.15).
-- **Overlay transitions**: modal/detail/lightbox slide up 18px → 0
-  (`--dur-slow`); drawer slide-in (`--dur-slow`); backdrop opacity fade
-  (`--dur-med`).
+  1.35, `--dur-fast`).
+- **Overlays**: modal/detail slide up 18px and scale .98 → 1, drawer and bottom
+  sheet slide in, all with `--ease-glide`; leaving is a bit faster. Bell panel,
+  search results, histogram entries and popover grow out of their trigger
+  (`@starting-style` + `allow-discrete`, otherwise they just appear).
+- **Once only**: histogram bars grow when the Shows tab is opened, the bell
+  counter pops when it rises.
 - **Reduced motion**: `@media (prefers-reduced-motion: reduce)` globally
-  sets all animation/transition durations to `.01ms`.
+  sets all animation/transition durations to `.01ms` and turns off the press
+  feedback.
 - **Timeline drag** uses native `scrollLeft` + `requestAnimationFrame`-
   throttled re-render (no JS animation libs).
 - No page transitions, no skeleton screens, no toast animations. Loading

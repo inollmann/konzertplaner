@@ -26,9 +26,12 @@ import { icon } from './icons.js';
 import { getRating, ratingBarHtml, renderDetailRatings } from './ratings.js';
 import { eventVisible, getListSort } from './filters.js';
 import { setlistsHtml, drawSetlists, clearSetlists } from './setlists.js';
+import { flip } from './motion.js';
 
 let _listClickWired = false;
 let _wallObserver = false;
+/** Zuletzt gezeichneter Inhalt der Liste. @type {WeakMap<Element, {cls: string, html: string}>} */
+const _drawn = new WeakMap();
 /** Zuletzt gezeichneter Inhalt der Detailansicht. */
 let _detailHtml = '';
 
@@ -43,7 +46,8 @@ function applyWallLayout() {
   const width = el.clientWidth;
   // Der Innenabstand unten hält am Handy den Platz für die Leiste frei.
   const padEnd = parseFloat(getComputedStyle(el.parentElement).paddingBottom) || 24;
-  const height = window.innerHeight - el.getBoundingClientRect().top - padTop - padEnd;
+  // Lage ohne Verschiebung: Beim Tabwechsel gleitet die Liste gerade herein.
+  const height = window.innerHeight - (el.offsetTop - window.scrollY) - padTop - padEnd;
   const { cols, tile } = wallLayout(width, height, n, gap);
   el.style.setProperty('--wall-cols', String(cols));
   el.style.setProperty('--wall-tile-max', `${Math.round(tile)}px`);
@@ -77,6 +81,31 @@ function compareEvents(a, b, sort) {
   if (ap === null) return 1;
   if (bp === null) return -1;
   return sort === 'price-asc' ? ap - bp : bp - ap;
+}
+
+/** Schlüssel einer Karte oder Monatsüberschrift. */
+const cardKey = el => el.dataset.eventId || el.textContent;
+
+/**
+ * Liste einsetzen: Karten gleiten an ihre neue Stelle, bei anderer Ansicht
+ * blenden sie nur ein. Unveränderter Inhalt bleibt stehen.
+ * @param {any} el
+ * @param {string} cls '' | 'poster-wall' | 'event-rows'
+ * @param {string} html
+ */
+function drawList(el, cls, html) {
+  const last = _drawn.get(el);
+  if (last?.cls === cls && last.html === html) { applyWallLayout(); return; }
+  _drawn.set(el, { cls, html });
+  flip(el, '.event-card, .poster-card, .list-month-header', cardKey, () => {
+    el.className = cls;
+    if (cls !== 'poster-wall') {
+      el.style.removeProperty('--wall-cols');
+      el.style.removeProperty('--wall-tile-max');
+    }
+    el.innerHTML = html;
+    applyWallLayout();
+  }, { enter: !!last?.cls && !!cls && last.cls !== cls });
 }
 
 /**
@@ -117,12 +146,11 @@ export function renderList() {
   const sub = state.listSubTab;
   const group = sub === 'past' ? past : upcoming;
   if (!group.length) {
-    el.className = '';
     const h3 = sub === 'past' ? 'Keine vergangenen Events' : 'Keine anstehenden Events';
     const p = sub === 'past' ? 'Besuchte Konzerte erscheinen hier.' : 'Leg dein erstes Event mit dem Plus oben rechts an.';
-    el.innerHTML = `<div class="empty-state">
+    drawList(el, '', `<div class="empty-state">
       <div class="icon">${icon('guitar')}</div><h3>${h3}</h3>
-      <p>${p}</p></div>`;
+      <p>${p}</p></div>`);
     return;
   }
   const sort = getListSort();
@@ -141,15 +169,10 @@ export function renderList() {
     return sort === 'date-asc' ? ad.localeCompare(bd) : bd.localeCompare(ad);
   });
   if (state.listView === 'wall') {
-    el.className = 'poster-wall';
-    el.innerHTML = group.map(ev => renderWallCard(ev, isPast)).join('');
-    applyWallLayout();
+    drawList(el, 'poster-wall', group.map(ev => renderWallCard(ev, isPast)).join(''));
   } else {
-    el.className = 'event-rows';
-    el.style.removeProperty('--wall-cols');
-    el.style.removeProperty('--wall-tile-max');
     let lastMonth = null;
-    el.innerHTML = group.map(ev => {
+    drawList(el, 'event-rows', group.map(ev => {
       let header = '';
       let headerYear = null;
       if (dateSort) {
@@ -161,7 +184,7 @@ export function renderList() {
         }
       }
       return header + (ev.event_type === 'festival' ? renderFestCard(ev, isPast, headerYear) : renderTourCard(ev, isPast, headerYear));
-    }).join('');
+    }).join(''));
   }
 }
 

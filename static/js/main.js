@@ -25,7 +25,7 @@ import { renderList } from './list.js';
 import { renderCalendar } from './calendar.js';
 import { initRoad, renderRoad, roadToday } from './road.js';
 import { initMap, resetMap } from './map.js';
-import { renderShows } from './shows.js';
+import { renderShows, growHistograms } from './shows.js';
 import { renderFavourites } from './favourites.js';
 import { renderFriends } from './friends.js';
 import { sharingEnabled } from './access.js';
@@ -78,8 +78,12 @@ updateNotifBadge();
 // Feature modules dispatch these events instead of calling render
 // functions directly, to avoid circular imports.
 
+let shownTab = state.currentTab;
+
 window.addEventListener('tabchange', (/** @type {CustomEvent} */ e) => {
   const tab = e.detail;
+  const opened = tab !== shownTab;
+  shownTab = tab;
   if (tab === 'list' || tab === 'calendar') {
     state.dateFilter = 'both';
     state.eventTypeFilter = 'both';
@@ -96,7 +100,7 @@ window.addEventListener('tabchange', (/** @type {CustomEvent} */ e) => {
     case 'list':      renderList(); break;
     case 'calendar': renderCalendar(); renderRoad(); roadToday(); break;
     case 'map':       setTimeout(() => { initMap(); }, 100); break;
-    case 'shows':     renderShows(); break;
+    case 'shows':     renderShows(); if (opened) growHistograms(); break;
     case 'favourites': renderFavourites(); break;
     case 'friends':   renderFriends(); break;
   }
@@ -153,6 +157,9 @@ window.addEventListener('ratingchange', (/** @type {CustomEvent} */ e) => {
   renderList();
   if (state.currentTab === 'shows') renderShows();
 });
+
+// Ohne diesen Listener zeigt Safari auf dem iPhone kein `:active` beim Drücken.
+document.addEventListener('touchstart', () => {}, { passive: true });
 
 // ── Global keydown: Escape closes everything ──────────────────────────
 document.addEventListener('keydown', e => {

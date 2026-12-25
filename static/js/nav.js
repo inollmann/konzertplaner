@@ -7,7 +7,7 @@
 // ══════════════════════════════════════════════════════════════════════
 
 /** Ab hier Säule statt Leiste; dieselbe Grenze steht in style.css. */
-const RAIL = '(min-width: 641px)';
+export const RAIL = '(min-width: 641px)';
 
 /** Menü oben und Glocke unten in die Säule hängen bzw. zurück in die Kopfzeile. */
 export function placeNavButtons(rail) {

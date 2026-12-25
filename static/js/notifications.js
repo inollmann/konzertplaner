@@ -21,10 +21,12 @@ import { openDetail } from './list.js';
 import { friendAction, openFriendsTab } from './friends.js';
 import { openSongs, openNextSong, monthOnly, songDeadline } from './songs.js';
 import { eventimId } from './event-convert.js';
+import { pop } from './motion.js';
 
 let _notifImportData = null;
 let _lastEventimCheck = {};
 let _pollInterval = null;
+let _lastUnread = 0;
 
 /** Cap `state.notifications` to the most recent 50 and persist to localStorage
  *  (instant UI cache) plus the server KV store (debounced) for cross-device sync. */
@@ -40,6 +42,8 @@ export function updateNotifBadge() {
   const badge = document.getElementById('notif-badge');
   badge.textContent = unread>9?'9+':String(unread);
   badge.classList.toggle('visible', unread>0);
+  if (unread > _lastUnread) pop(badge);
+  _lastUnread = unread;
   document.getElementById('notif-btn').setAttribute('aria-label', unread ? `Benachrichtigungen, ${unread} ungelesen` : 'Benachrichtigungen');
 }
 
