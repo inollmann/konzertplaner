@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.2
+
+- Die Bedienung ist jetzt fließend animiert: Die Markierung in der Tab-Leiste und in Umschaltern
+  gleitet zum neuen Eintrag, Schalter und Häkchen federn, Knöpfe geben beim Drücken leicht nach.
+- Listen blitzen nicht mehr bei jeder Änderung neu auf. Beim Filtern und Sortieren gleiten die Karten
+  an ihren neuen Platz.
+- Tab-Inhalte und Kalendermonate gleiten in die Richtung des Wechsels herein. Favoriten, Setlists und
+  unbewertete Events klappen weich auf und zu, ebenso Fenster, Menü und Benachrichtigungen.
+- Beim Bewerten federn die Balken hoch, die Diagramme in „Shows“ wachsen beim Öffnen.
+- Leere Kästchen sind wirklich leer, bisher war darin schwach ein Häkchen zu sehen.
+- Ist am Gerät „Bewegung reduzieren“ eingestellt, bleibt alles ruhig.
+
 ## 0.8.1
 
 - Shows: Der Hinweis auf unbewertete Events nennt nur noch Events, für die du Tickets gekauft hast.
