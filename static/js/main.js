@@ -20,6 +20,7 @@ import { fetchAll } from './api.js';
 import { adoptAccount } from './session.js';
 import { updateAccountMenu, askForProfile } from './accounts.js';
 import { showAlert } from './ui.js';
+import { initNav } from './nav.js';
 import { renderList } from './list.js';
 import { renderCalendar } from './calendar.js';
 import { initRoad, renderRoad, roadToday } from './road.js';
@@ -37,6 +38,7 @@ import './globals.js';
 // ── Boot: theme + initial load ──────────────────────────────────────────
 loadTheme();
 applyCustomCss();
+initNav();
 
 async function boot() {
   try {

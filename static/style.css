@@ -55,7 +55,18 @@
   --space-14: 36px;
 
   /* ── Layout ── */
-  --header-h: 65px;
+  --header-h: calc(65px + env(safe-area-inset-top));
+  /* Schwebende Navigation: Säule links, am Handy Leiste unten (siehe „Tabs“) */
+  --nav-gap: 14px;   /* Abstand zum Fensterrand */
+  --nav-size: 62px;  /* Breite der Säule, Höhe der Leiste */
+  --nav-btn: 48px;
+  --nav-end: 0px;    /* Platz, den die Leiste am Seitenende braucht */
+  /* Gemeinsame Seitenränder von Kopfzeile und Inhalt */
+  --page-x: 32px;
+  --page-l: calc(var(--nav-gap) + var(--nav-size) + 28px + env(safe-area-inset-left));
+  --page-r: calc(var(--page-x) + env(safe-area-inset-right));
+  /* Kopfzeile, Filterzeile und deren Abstände: so viel fehlt der Karte und der Straße an Höhe */
+  --chrome-h: calc(var(--header-h) + var(--space-8) + 34px + var(--space-8));
 
   /* ── Typography (display = Bebas Neue, body = DM Sans) ── */
   --display-xl:   clamp(1.6rem, 4vw + 1rem, 2.2rem);
@@ -109,6 +120,19 @@
   --btn-text:      #fff;
 }
 
+@media (max-width: 640px) {
+  :root {
+    --nav-gap: calc(14px + env(safe-area-inset-bottom)); --nav-size: 58px; --nav-btn: 46px;
+    --nav-end: calc(var(--nav-gap) + var(--nav-size));
+    --page-x: 14px; --page-l: calc(var(--page-x) + env(safe-area-inset-left));
+    --chrome-h: calc(var(--header-h) + var(--space-2) + 34px + var(--space-6));
+  }
+}
+/* Niedrige Fenster (Handy quer): alle neun Knöpfe der Säule passen ab etwa 360px Höhe. */
+@media (min-width: 641px) and (max-height: 520px) {
+  :root { --nav-btn: clamp(34px, calc((100dvh - 28px - env(safe-area-inset-bottom)) / 9), 48px); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
@@ -117,6 +141,8 @@
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100%; background: var(--bg); color: var(--text);
   font-family: 'DM Sans', sans-serif; font-size: 15px; }
+/* Per Tastatur angesteuerte Elemente landen nicht hinter der Leiste. */
+html { scroll-padding-bottom: calc(var(--nav-end) + var(--space-8)); }
 
 /* Nur für Screenreader */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -159,7 +185,7 @@ input.search-input { padding-left: var(--space-14); }
 /* ─── Header ───────────────────────────────────────────────────────── */
 header {
   display: flex; align-items: center; justify-content: space-between;
-  padding: var(--space-7) var(--space-10); border-bottom: 1px solid var(--border);
+  padding: calc(var(--space-7) + env(safe-area-inset-top)) var(--page-r) var(--space-7) var(--page-l);
   background: var(--bg); position: sticky; top: 0; z-index: 50; gap: var(--space-6);
   min-height: var(--header-h);
 }
@@ -187,8 +213,9 @@ header {
 }
 .drawer-backdrop.open .drawer-overlay { opacity: 1; }
 .drawer {
-  position: absolute; top: 0; left: 0; bottom: 0; width: 280px;
+  position: absolute; top: 0; left: 0; bottom: 0; width: calc(280px + env(safe-area-inset-left));
   background: var(--surface); border-right: 1px solid var(--border);
+  padding-top: env(safe-area-inset-top); padding-left: env(safe-area-inset-left);
   display: flex; flex-direction: column; transform: translateX(-100%); transition: transform var(--dur-slow) var(--ease-std);
   z-index: 10000;
 }
@@ -211,7 +238,7 @@ header {
 /* Eigenes Konto: bleibt unten stehen, auch wenn das Menü scrollt */
 .drawer-footer {
   flex-shrink: 0; border-top: 1px solid var(--border);
-  padding-bottom: env(safe-area-inset-bottom); padding-left: env(safe-area-inset-left);
+  padding-bottom: env(safe-area-inset-bottom);
 }
 .drawer-account {
   display: flex; align-items: center; gap: var(--space-6); width: 100%; min-height: 60px;
@@ -237,37 +264,81 @@ header {
 .btn-export:hover { border-color: var(--text); color: var(--text); }
 
 /* ─── Tabs ─────────────────────────────────────────────────────────── */
-.tabs { display: flex; gap: var(--space-2); padding: var(--space-8) var(--space-12) 0; border-bottom: 1px solid var(--border); }
-.tab {
-  padding: var(--space-4) var(--space-9); background: none; border: none; border-bottom: 2px solid transparent;
-  color: var(--muted); font-family: 'DM Sans', sans-serif; font-size: 14px; font-weight: 500;
-  cursor: pointer; transition: color var(--dur-med), border-color var(--dur-med); margin-bottom: -1px;
+/* Schwebt über der Seite, aber unter Menü, Fenstern und Hinweisen. */
+.tabs {
+  position: fixed; z-index: 60; display: flex; gap: var(--space-2); padding: 5px;
+  border: 1px solid color-mix(in srgb, var(--text) 14%, var(--border)); border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 58%, transparent); box-shadow: 0 8px 28px rgb(0 0 0 / .3);
+  -webkit-backdrop-filter: blur(12px) saturate(1.6); backdrop-filter: blur(12px) saturate(1.6);
 }
-.tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .tabs { background: color-mix(in srgb, var(--surface) 95%, transparent); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .tabs { background: color-mix(in srgb, var(--surface) 95%, transparent); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+.tab, .tabs :is(.burger, .notif-btn), .nav-me {
+  position: relative; display: flex; align-items: center; justify-content: center; flex: 0 0 auto;
+  width: var(--nav-btn); height: var(--nav-btn); padding: 0; background: none; border: none; border-radius: 999px; cursor: pointer;
+}
+.tab { gap: 7px; color: var(--muted); font: 600 13px 'DM Sans', sans-serif; white-space: nowrap; transition: color var(--dur-med), background var(--dur-med); }
+.tab .ic, .tabs :is(.burger, .notif-btn) .ic { width: 21px; height: 21px; flex-shrink: 0; }
+.tab:hover { color: var(--text); }
+.tab.active { background: var(--accent); color: var(--btn-text); }
+.tab[hidden], .nav-me[hidden], .tab span { display: none; }
+.tabs > button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* ─── Filter bar ───────────────────────────────────────────────────── */
-.filter-bar { display: flex; align-items: center; gap: var(--space-5); padding: var(--space-7) var(--space-12) var(--space-7) 54px; flex-wrap: wrap; }
-.filter-bar > span { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
-.filter-chip {
-  padding: var(--space-2) var(--space-7); border-radius: var(--radius-pill); border: 1px solid var(--border);
-  background: none; color: var(--muted); font-size: var(--text-sm); cursor: pointer; transition: all var(--dur-med); white-space: nowrap;
+@media (min-width: 641px) {
+  .tabs {
+    flex-direction: column; justify-content: center; width: var(--nav-size);
+    top: calc(var(--nav-gap) + env(safe-area-inset-top)); bottom: calc(var(--nav-gap) + env(safe-area-inset-bottom)); left: calc(var(--nav-gap) + env(safe-area-inset-left));
+    align-items: center;
+  }
+  .tabs .burger { margin-bottom: auto; }
+  .tabs .notif-btn { margin-top: auto; }
+  .tabs .notif-badge { top: 4px; right: 4px; }
+  /* Name neben dem Symbol, beim Überfahren und bei Tastaturfokus */
+  .tabs > button::after {
+    content: attr(aria-label); position: absolute; left: calc(100% + var(--space-6)); padding: var(--space-3) var(--space-5);
+    background: var(--surface3); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-sm);
+    color: var(--text); font: 500 13px 'DM Sans', sans-serif; white-space: nowrap; pointer-events: none; visibility: hidden;
+  }
+  .tabs > button:focus-visible::after { visibility: visible; }
+  @media (hover: hover) { .tabs > button:hover::after { visibility: visible; } }
 }
+@media (min-width: 641px) and (max-height: 520px) {
+  .tabs { gap: 0; top: max(6px, env(safe-area-inset-top)); bottom: calc(6px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 640px) {
+  /* Nur der aktive Tab zeigt seinen Namen; auf schmalen Geräten rücken die übrigen Symbole zusammen. */
+  .tabs { left: 0; right: 0; bottom: var(--nav-gap); width: fit-content; max-width: calc(100vw - 16px); height: var(--nav-size); margin: 0 auto; }
+  .tab { flex-shrink: 1; min-width: 0; color: var(--text); }
+  .tab.active { flex-shrink: 0; width: auto; padding: 0 clamp(11px, 4vw, 15px); }
+  .tab.active span { display: inline; }
+  .nav-me, .tabs.is-typing { display: none; }
+}
+
+/* ─── Filter-Chips ─────────────────────────────────────────────────── */
+/* Eine Zeile, die seitlich scrollt statt umzubrechen. Der Innenabstand lässt Platz für
+   Fokusrahmen und Tippflächen, die das Scrollen sonst abschneidet. */
+.list-filters { margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) var(--space-6); padding: var(--space-2); overflow-x: auto; scrollbar-width: none; }
+.list-filters::-webkit-scrollbar { display: none; }
+.filter-bar { display: flex; align-items: center; gap: var(--space-4); }
+.filter-group { display: contents; }
+.filter-group[hidden] { display: none; }
+.filter-chip {
+  position: relative; flex-shrink: 0; height: 34px; padding: var(--space-2) var(--space-7); border-radius: var(--radius-pill); border: 1px solid var(--border);
+  background: none; color: var(--muted); font: var(--text-sm) 'DM Sans', sans-serif; cursor: pointer; transition: all var(--dur-med); white-space: nowrap;
+}
+.filter-chip::after { content: ""; position: absolute; inset: calc(-1 * var(--space-2)); }
 .filter-chip.active-tickets   { border-color: var(--tickets-color);  color: var(--tickets-color);  background: color-mix(in srgb,var(--tickets-color) 8%,transparent); }
 .filter-chip.active-watchlist { border-color: var(--watch-color);    color: var(--watch-color);    background: color-mix(in srgb,var(--watch-color) 8%,transparent); }
 .filter-chip.active-past      { border-color: var(--accent);         color: var(--accent);         background: color-mix(in srgb,var(--accent) 8%,transparent); }
 .filter-chip.active-upcoming  { border-color: var(--tour);              color: var(--tour);              background: color-mix(in srgb,var(--tour) 8%,transparent); }
 .filter-chip.active-tour      { border-color: var(--tour);           color: var(--tour);           background: color-mix(in srgb,var(--tour) 8%,transparent); }
 .filter-chip.active-festival  { border-color: var(--festival);       color: var(--festival);       background: color-mix(in srgb,var(--festival) 8%,transparent); }
-.filter-chip.active-shows-cat { border-color: var(--accent);         color: var(--accent);         background: color-mix(in srgb,var(--accent) 8%,transparent); }
-.filter-chip.active-shows-sort { border-color: var(--accent);        color: var(--accent);         background: color-mix(in srgb,var(--accent) 8%,transparent); }
-.filter-chip.active-shows-type { border-color: var(--accent);        color: var(--accent);         background: color-mix(in srgb,var(--accent) 8%,transparent); }
-.filter-sep {
-  width: 1px; height: 24px; background: var(--border); margin: 0 var(--space-3);
-}
-.filter-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-5); }
 
 /* ─── List tab controls (sub-tabs + sort) ─────────────────────────── */
-main#tab-list { padding-top: var(--space-8); }
 #event-list { padding-top: var(--space-9); }
 #event-list.event-rows { display: flex; flex-direction: column; gap: var(--space-8); }
 .list-month-header {
@@ -278,22 +349,8 @@ main#tab-list { padding-top: var(--space-8); }
 .list-month-header::after { content: ""; flex: 1; height: 1px; background: var(--border); }
 .list-month-header:first-child { margin-top: 0; }
 
-.list-controls {
-  display: flex; align-items: flex-end; justify-content: space-between;
-  gap: var(--space-8); padding: 0; flex-wrap: wrap; border-bottom: 1px solid var(--border);
-}
-.list-subtabs { display: flex; gap: var(--space-2); }
-.list-subtab {
-  padding: var(--space-4) var(--space-9); background: none; border: none; border-bottom: 2px solid transparent;
-  color: var(--muted); font-family: 'DM Sans', sans-serif; font-size: 14px; font-weight: 500;
-  cursor: pointer; transition: color var(--dur-med), border-color var(--dur-med); margin-bottom: -1px;
-}
-.list-subtab.active {
-  color: var(--accent); border-bottom-color: var(--accent);
-}
-
-/* Bedienleiste der Konzertliste: ab 1101 px eine Zeile, darunter die Filter in einer
-   zweiten, die seitlich scrollt statt umzubrechen. */
+/* Bedienleiste über Konzertliste, Shows und Freunden. In der Konzertliste ab 1101 px eine Zeile,
+   darunter stehen die Filter in einer zweiten. */
 .list-bar { display: flex; align-items: center; gap: var(--space-6); margin-bottom: var(--space-8); }
 .list-when, .list-sort { display: flex; flex-shrink: 0; height: 40px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-pill); font-size: 14px; }
 .list-when { padding: 3px; }
@@ -302,14 +359,10 @@ main#tab-list { padding-top: var(--space-8); }
   color: var(--muted); font: 500 14px 'DM Sans', sans-serif; cursor: pointer; transition: color var(--dur-med), background var(--dur-med);
 }
 .list-when button.active { background: var(--surface3); color: var(--text); }
-/* Der Innenabstand lässt Platz für Fokusrahmen und Tippflächen, die das Scrollen sonst abschneidet. */
-.list-filters { flex: 1; min-width: 0; margin: calc(-1 * var(--space-2)); padding: var(--space-2); overflow-x: auto; scrollbar-width: none; }
-.list-filters::-webkit-scrollbar { display: none; }
-.list-filters .filter-bar { flex-wrap: nowrap; gap: var(--space-4); padding: 0; }
-.list-filters .filter-chip { position: relative; flex-shrink: 0; height: 34px; font-family: inherit; }
-.list-filters .filter-chip::after { content: ""; position: absolute; inset: calc(-1 * var(--space-2)); }
-.list-filters :is(.filter-bar > span, .filter-sep, .chip-long) { display: none; }
-.list-sort { position: relative; align-items: center; }
+/* Der Außenabstand gleicht den Innenabstand aus. */
+.list-bar .list-filters { flex: 1; min-width: 0; margin-bottom: calc(-1 * var(--space-2)); }
+.list-sort { position: relative; align-items: center; margin-left: auto; }
+.list-sort + .list-sort { margin-left: 0; }
 .list-sort > .ic { margin-left: var(--space-7); }
 .list-sort > select { width: auto; height: 100%; padding: 0 var(--space-7) 0 var(--space-4); appearance: none; background: none; border: none; cursor: pointer; }
 .list-sort option { background: var(--surface); }
@@ -328,15 +381,26 @@ main#tab-list { padding-top: var(--space-8); }
 
 @media (max-width: 1100px) {
   .list-bar { flex-wrap: wrap; row-gap: var(--space-5); }
-  .list-filters { order: 1; flex: 1 0 100%; }
-  .list-sort { margin-left: auto; }
+  .list-bar .list-filters { order: 1; flex: 1 0 100%; }
+}
+/* Neben der Säule bleibt bis hierhin wenig Platz: Umschalter, Sortierung und Ansicht rücken zusammen. */
+@media (max-width: 680px) {
+  .list-bar { column-gap: var(--space-3); }
+  .list-when button { padding: 0 var(--space-6); }
+}
+/* Shows: Umschalter in voller Breite, darunter die beiden Auswahlfelder nebeneinander */
+@media (max-width: 800px) {
+  .shows-bar .list-when { flex: 1 0 100%; }
+  .shows-bar .list-when button { flex: 1; }
+  .shows-bar .list-sort { flex: 1; justify-content: center; }
 }
 @media (max-width: 640px) {
-  .list-bar { column-gap: var(--space-3); }
   .list-when button { padding: 0 clamp(6px, 4.4vw - 6px, 14px); }
-  .list-filters .filter-bar { gap: var(--space-3); }
-  .list-filters .filter-chip { padding: 0 11px; }
-  .list-filters .filter-chip .ic { display: none; }
+  /* Die Chips wischen bis an den Bildschirmrand. */
+  .list-filters, .list-bar .list-filters { margin-left: calc(-1 * var(--page-l)); margin-right: calc(-1 * var(--page-r)); padding-left: var(--page-l); padding-right: var(--page-r); }
+  .filter-bar { gap: var(--space-3); }
+  .filter-chip { padding: 0 11px; }
+  .filter-chip .ic { display: none; }
   /* Nur der Kurztext ist sichtbar, das Menü liegt unsichtbar darüber. 16px verhindern das Hineinzoomen auf dem iPhone. */
   .list-sort { gap: var(--space-3); padding: 0 var(--space-6); }
   .list-sort > .ic { margin: 0; }
@@ -408,7 +472,7 @@ main#tab-list { padding-top: var(--space-8); }
 .shows-category-header:first-child { margin-top: 0; }
 
 /* ─── Main content ─────────────────────────────────────────────────── */
-main { padding: var(--space-10) var(--space-12); min-height: calc(100vh - 174px); }
+main { padding: var(--space-8) var(--page-r) calc(var(--nav-end) + var(--space-10)) var(--page-l); min-height: calc(100vh - var(--header-h)); }
 
 /* ─── Event cards ──────────────────────────────────────────────────── */
 .event-card {
@@ -698,11 +762,10 @@ main { padding: var(--space-10) var(--space-12); min-height: calc(100vh - 174px)
   position: sticky;
   top: var(--space-5);
   align-self: start;
-  /* Feste Höhe = Viewport minus App-Chrome (Header + Tab-Leiste +
-     Filterleiste ≈ 174px) und dem main-Innenabstand oben/unten, damit das
-     Panel ohne Seiten-Scrollen vollständig sichtbar ist. */
-  /* … und minus dem Jahres-Zeitstrahl darunter samt Abstand. */
-  height: calc(100vh - 174px - var(--space-10) - var(--space-10) - var(--ys-height) - var(--space-7));
+  /* Feste Höhe = Viewport minus Kopf- und Filterzeile, Jahres-Zeitstrahl samt Abstand
+     und dem Innenabstand von main unten, damit das Panel ohne Seiten-Scrollen
+     vollständig sichtbar ist. */
+  height: calc(100vh - var(--chrome-h) - var(--ys-height) - var(--space-7) - var(--space-10));
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -856,8 +919,8 @@ main { padding: var(--space-10) var(--space-12); min-height: calc(100vh - 174px)
 .cal-event.ev-festival  { background: color-mix(in srgb,var(--festival) 10%,transparent);      color: var(--festival);      border-left-color: var(--festival); }
 
 /* ─── Map ─────────────────────────────────────────────────────────── */
-#tab-map { height: calc(100vh - 140px); display: flex; flex-direction: column; }
-#map-container { height: calc(100% - 80px); border-radius: var(--radius-lg); overflow: hidden; border: 1px solid var(--border); position: relative; z-index: 1; }
+/* Die Karte füllt das Fenster bis auf die Legende (rund 58px); am Handy steht die Legende darunter und ragt nur an. */
+#map-container { height: calc(100svh - var(--chrome-h) - 58px - var(--space-10)); min-height: 240px; border-radius: var(--radius-lg); overflow: hidden; border: 1px solid var(--border); position: relative; z-index: 1; }
 #map { width: 100%; height: 100%; background: var(--surface); }
 #map-legend {
   display: flex; gap: var(--space-8); align-items: center; padding: var(--space-6) 0; flex-wrap: wrap;
@@ -1595,7 +1658,7 @@ input[type=color] {
 }
 .lightbox-backdrop.open .lightbox-img { transform: scale(1); }
 .lightbox-close {
-  position: fixed; top: 20px; right: 24px; background: var(--surface);
+  position: fixed; top: calc(20px + env(safe-area-inset-top)); right: calc(24px + env(safe-area-inset-right)); background: var(--surface);
   border: 1px solid var(--border); border-radius: var(--radius-md); color: var(--text);
   font-size: 20px; width: 38px; height: 38px; cursor: pointer;
   display: flex; align-items: center; justify-content: center;
@@ -1612,7 +1675,7 @@ input[type=color] {
 input.search-input {
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
   color: var(--text); padding: var(--space-4) var(--space-14) var(--space-4) var(--space-14); font-family: 'DM Sans', sans-serif;
-  font-size: 14px; outline: none; width: 100%; transition: border-color var(--dur-med);
+  font-size: 14px; outline: none; width: 100%; text-overflow: ellipsis; transition: border-color var(--dur-med);
 }
 input.search-input:focus { border-color: var(--accent); }
 input.search-input::placeholder { color: var(--muted); }
@@ -1748,7 +1811,7 @@ input.search-input::placeholder { color: var(--muted); }
   display: flex; align-items: center; gap: var(--space-8);
   padding: var(--space-8) var(--space-9); border-bottom: 1px solid var(--border);
 }
-.fav-detail-body { max-height: calc(100vh - 220px); overflow-y: auto; }
+.fav-detail-body { max-height: calc(100vh - 188px); overflow-y: auto; }
 @media (min-width: 1000px) {
   .fav-layout {
     display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr);
@@ -1784,7 +1847,9 @@ input.search-input::placeholder { color: var(--muted); }
 .notif-badge.visible { display: block; }
 /* Notification panel */
 .notif-panel {
-  position: fixed; top: 60px; right: 16px; width: 340px; max-height: 70vh;
+  /* neben der Säule unten, bei der Glocke */
+  position: fixed; left: calc(var(--nav-gap) + var(--nav-size) + var(--space-5) + env(safe-area-inset-left)); bottom: calc(var(--nav-gap) + env(safe-area-inset-bottom));
+  width: 340px; max-height: min(70vh, calc(100dvh - 28px));
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg); z-index: 200; display: none; flex-direction: column;
   overflow: hidden;
@@ -1828,9 +1893,6 @@ input.search-input::placeholder { color: var(--muted); }
   /* Detail panel: reduce padding */
   .detail-header { padding: var(--space-8); }
   .detail-concert-item { padding: var(--space-6) var(--space-8); }
-
-  /* Map: reduce height for controls space */
-  #map-container { height: calc(100% - 120px); }
 }
 
 /* Neben der Straße dürfen die Wochen flacher werden, damit der Zeitstrahl mit auf die Seite passt. */
@@ -1842,29 +1904,23 @@ input.search-input::placeholder { color: var(--muted); }
 }
 
 @media (max-width: 640px) {
-  /* Existing rules */
-  header, .tabs, main, .filter-bar { padding-left: var(--space-7); padding-right: var(--space-7); }
-  /* Alle Tabs in eine Zeile; auf sehr schmalen Geräten scrollt nur die Leiste. */
-  .tabs { gap: 0; justify-content: space-between; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
-  .filter-bar { padding-left: var(--space-14); }
+  main { padding-top: var(--space-2); }
   .tour-form-top { grid-template-columns: 1fr; }
   .form-grid, .color-grid, .notes-grid { grid-template-columns: 1fr; }
 
-  /* Header: hide search input, show as expandable */
-  .search-wrap { max-width: 40px; overflow: hidden; }
-  .search-wrap.expanded { max-width: 100%; flex: 1; }
-  .search-input { width: 100%; }
-  .search-glass { font-size: 16px; }
+  /* Die Suche nimmt den Platz zwischen Logo und Knöpfen ein. */
+  input.search-input { padding-left: 30px; padding-right: var(--space-3); }
+  .search-glass { left: 9px; }
 
-  /* "Neues Event" button: icon-only on mobile */
-  .btn-new { padding: var(--space-4); }
-  .btn-new svg { margin: 0; }
+  /* „Neues Event“: nur das Plus */
+  header .btn-new { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; font-size: 18px; }
+  .btn-new-text { display: none; }
 
   /* Detail panel: bottom sheet style */
   .detail-backdrop { align-items: flex-end; padding: 0; }
   .detail-panel {
     max-width: 100%; width: 100%;
-    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0; padding-bottom: env(safe-area-inset-bottom);
     transform: translateY(100%);
   }
   .detail-backdrop.open .detail-panel { transform: translateY(0); }
@@ -1883,15 +1939,11 @@ input.search-input::placeholder { color: var(--muted); }
   .road-panel { height: auto; }
   .road-panel .road-canvas { flex: 0 0 auto; height: 340px; }
 
-  /* Map: more space for controls */
-  #map-container { height: calc(100% - 180px); }
+  #map-container { height: calc(100svh - var(--chrome-h) - var(--nav-end) - 56px); }
   #map-legend { flex-direction: column; align-items: flex-start; gap: var(--space-4); }
 
-  /* Notification panel: full width on mobile */
-  .notif-panel { width: 100vw; max-width: 340px; right: 0; top: 56px; }
-
-  /* Filter bars: add row-gap for wrapped chips */
-  .filter-bar { row-gap: var(--space-3); }
+  /* Benachrichtigungen: unter der Glocke in der Kopfzeile */
+  .notif-panel { left: auto; right: var(--space-4); top: calc(var(--header-h) - var(--space-3)); bottom: auto; width: min(340px, calc(100vw - 16px)); }
 
   /* Poster wall: kleinerer Abstand */
   .poster-wall { gap: var(--space-6); }
@@ -1915,9 +1967,6 @@ input.search-input::placeholder { color: var(--muted); }
 
   /* Poster wall: kleinerer Abstand */
   .poster-wall { gap: var(--space-4); }
-
-  /* Tabs: smaller padding */
-  .tab { flex-shrink: 0; margin-bottom: 0; padding: var(--space-3) 6px; font-size: var(--text-sm); }
 
   /* Statistics: stack */
   .histograms-section { grid-template-columns: 1fr; }
@@ -1953,8 +2002,6 @@ input.search-input::placeholder { color: var(--muted); }
 .friend-row .acc-row-main { flex: 1 1 120px; }
 .friend-row .acc-row-sub { display: block; }
 .friend-row .acc-row-actions { margin-left: auto; }
-.friends-controls { margin-bottom: var(--space-6); }
-.friends-chips { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-bottom: var(--space-8); }
 .filter-chip.active-friend { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb,var(--accent) 8%,transparent); }
 .friends-feed-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: var(--space-6); }
 .friend-card {

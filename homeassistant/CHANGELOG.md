@@ -11,6 +11,9 @@
 - Konzertliste aufgeräumt, vor allem am Handy: Jede Karte ist gleich aufgebaut, mit einer Zeile je
   Termin. Filter und Sortierung brechen nicht mehr um, die Sortierung ist jetzt ein Menü. Lange
   Touren zeigen höchstens vier Termine, deine markierten zuerst; der Rest steht in der Detailansicht.
+- Neue Navigation: Am Handy schwebt unten eine durchscheinende Leiste mit Symbolen, auf Tablet und
+  Computer steht links eine Säule mit Menü, Tabs, Benachrichtigungen und deinem Profilbild.
+- Filter sehen überall gleich aus. In „Shows“ sind Gruppierung und Sortierung jetzt zwei Menüs.
 - Fehlt ein Support an einem Termin, steht das direkt dort („ohne …“). Wählst du bei einem Termin
   alle Supports ab, gilt er als „ohne Support“.
 - Favoriten stehen in Events in der Akzentfarbe statt in Gold mit Stern.

@@ -13,47 +13,37 @@ import { esc, fmtDateLong, fmtPrice, imgUrl, jsArg } from './utils.js';
 import { icon } from './icons.js';
 
 /**
- * Es gibt nur eine Filterleiste: in der Konzertliste steht sie in deren
- * Bedienleiste, auf allen anderen Tabs unter der Tab-Leiste.
+ * Es gibt nur eine Filterleiste, sie hängt in der Zeile des Tabs, der sie braucht.
  * @param {string} tab
  */
 function placeFilterBar(tab) {
-  const bar = document.getElementById('filter-bar');
-  const slot = document.getElementById('list-filters');
-  if (!slot) return;
-  if (tab === 'list') slot.append(bar);
-  else document.getElementById('shows-filter-bar').before(bar);
+  document.getElementById(tab + '-filters')?.append(document.getElementById('filter-bar'));
+  const dates = document.getElementById('date-filter-group');
+  if (dates) dates.hidden = tab !== 'map';
 }
 
 /**
- * Activate a top-level tab: set `state.currentTab`, toggle `.active` on the
- * tab buttons, show/hide the matching `<main>` panel and the filter bars,
- * then dispatch a `tabchange` CustomEvent on `window` (detail = tab) so
- * main.js can perform the tab-specific render / default-filter setup
- * (e.g. renderList, renderCalendar, initMap, renderShows, renderFavourites,
- * timelineToday). This split keeps ui.js free of render-module imports.
+ * Activate a top-level tab: set `state.currentTab`, mark the tab button
+ * (`.active`, `aria-current`), show the matching `<main>` panel, place the
+ * filter bar, then dispatch a `tabchange` CustomEvent on `window`
+ * (detail = tab) so main.js can perform the tab-specific render /
+ * default-filter setup (e.g. renderList, renderCalendar, initMap,
+ * renderShows, renderFavourites). This split keeps ui.js free of
+ * render-module imports.
  * @param {string} tab
  * @param {HTMLElement} el the clicked tab button
  */
 export function switchTab(tab, el) {
   state.currentTab = tab;
-  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-  el.classList.add('active');
-  // Am Handy scrollt die Leiste: der gewählte Tab soll sichtbar sein.
-  el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-  document.getElementById('tab-list').style.display       = tab === 'list'       ? 'block' : 'none';
-  document.getElementById('tab-calendar').style.display  = tab === 'calendar'   ? 'block' : 'none';
-  document.getElementById('tab-map').style.display        = tab === 'map'        ? 'block' : 'none';
-  document.getElementById('tab-shows').style.display      = tab === 'shows'      ? 'block' : 'none';
-  document.getElementById('tab-favourites').style.display = tab === 'favourites' ? 'block' : 'none';
-  document.getElementById('tab-friends').style.display    = tab === 'friends'    ? 'block' : 'none';
+  document.querySelectorAll('.tab').forEach(t => {
+    t.classList.toggle('active', t === el);
+    if (t === el) t.setAttribute('aria-current', 'page');
+    else t.removeAttribute('aria-current');
+  });
+  for (const key of ['list', 'calendar', 'map', 'shows', 'favourites', 'friends']) {
+    document.getElementById('tab-' + key).style.display = key === tab ? 'block' : 'none';
+  }
   placeFilterBar(tab);
-  document.getElementById('filter-bar').style.display =
-    (tab === 'favourites' || tab === 'shows' || tab === 'friends') ? 'none' : 'flex';
-  document.getElementById('shows-filter-bar').style.display =
-    tab === 'shows' ? 'flex' : 'none';
-  const dateGroup = document.getElementById('date-filter-group');
-  if (dateGroup) dateGroup.style.display = tab === 'map' ? 'inline-flex' : 'none';
   window.dispatchEvent(new CustomEvent('tabchange', { detail: tab }));
 }
 

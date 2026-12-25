@@ -41,7 +41,9 @@ function applyWallLayout() {
   const gap = parseFloat(cs.columnGap) || 16;
   const padTop = parseFloat(cs.paddingTop) || 0;
   const width = el.clientWidth;
-  const height = window.innerHeight - el.getBoundingClientRect().top - padTop - 24;
+  // Der Innenabstand unten hält am Handy den Platz für die Leiste frei.
+  const padEnd = parseFloat(getComputedStyle(el.parentElement).paddingBottom) || 24;
+  const height = window.innerHeight - el.getBoundingClientRect().top - padTop - padEnd;
   const { cols, tile } = wallLayout(width, height, n, gap);
   el.style.setProperty('--wall-cols', String(cols));
   el.style.setProperty('--wall-tile-max', `${Math.round(tile)}px`);
@@ -117,7 +119,7 @@ export function renderList() {
   if (!group.length) {
     el.className = '';
     const h3 = sub === 'past' ? 'Keine vergangenen Events' : 'Keine anstehenden Events';
-    const p = sub === 'past' ? 'Besuchte Konzerte erscheinen hier.' : 'Leg dein erstes Event mit \u201eNeues Event\u201c an.';
+    const p = sub === 'past' ? 'Besuchte Konzerte erscheinen hier.' : 'Leg dein erstes Event mit dem Plus oben rechts an.';
     el.innerHTML = `<div class="empty-state">
       <div class="icon">${icon('guitar')}</div><h3>${h3}</h3>
       <p>${p}</p></div>`;
