@@ -85,7 +85,7 @@ The available project skills are stored in `.agents/skills`.
 | `news.js` | One-time popup per account for new core features: append an entry to `NEWS`, never change an `id` |
 | `year-strip.js` | Year timeline below calendar and road, drawn by `renderCalendar()` |
 | `map.js` | Leaflet map, geocoding, `resetMap()` (extracted from duplicated code) |
-| `shows.js` | Shows tab: rated events grouped/sorted, histograms |
+| `shows.js` | Shows tab: one row per rated act or one card per show, histograms (spec: `plans/shows.md`) |
 | `event-editor.js` | Create/edit tour/festival modal, pill tags, concert blocks |
 | `catalogues.js` | Artist/venue catalogues, image upload |
 | `artist-images.js` | Image suggestions in the artist card, reading an image from the clipboard |
@@ -197,7 +197,7 @@ CI (`.github/workflows/ci.yml`) runs on every push to `main` and on PRs across s
 - **Lint (ruff)**: `uv run ruff check` + `uv run ruff format --check`
 - **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 785 tests; 8 e2e tests deselected by default via `-m "not e2e"`
 - **Typecheck (tsc)**: `npx tsc --noEmit` (uses `tsconfig.json`, `checkJs: true`)
-- **Tests (vitest)**: `npm test` — 363 tests across `static/js/*.test.js`
+- **Tests (vitest)**: `npm test` — 384 tests across `static/js/*.test.js`
 - **E2E (Playwright)**: `uv run pytest -m e2e` (chromium)
 - **Docker build**: `docker build .`
 

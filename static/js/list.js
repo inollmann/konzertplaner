@@ -18,7 +18,7 @@
 // ══════════════════════════════════════════════════════════════════════
 
 import { state, getEvent } from './state.js';
-import { esc, localIso, parseDate, fmtDateShort, fmtDateLong, fmtPrice, wallLayout, eventLatestDate, eventEarliestDate, venueMapHtml, nextUpcomingDate, daysBetween, fmtCountdown, fmtMonthHeader, concertLineup, favouriteCheck, favouritesFirst, jsArg, safeUrl, imgUrl } from './utils.js';
+import { esc, localIso, parseDate, fmtDateShort, fmtDateLong, fmtPrice, wallLayout, eventLatestDate, eventEarliestDate, venueMapHtml, nextUpcomingDate, daysBetween, fmtCountdown, fmtMonthHeader, concertLineup, ratableActs, favouriteCheck, favouritesFirst, jsArg, safeUrl, imgUrl } from './utils.js';
 import { isMe, nameList, otherMembers, sharingEnabled } from './access.js';
 import { avatarStackHtml, concertPeople, eventPeople, peopleText, showsPeople } from './avatar.js';
 import { ownRequestsHtml, duplicateHintHtml } from './sharing.js';
@@ -233,7 +233,7 @@ const FAV_HINT = 'In deinen Favoriten';
 const FAV_SR = `<span class="sr-only"> (${FAV_HINT})</span>`;
 
 /** Name eines Acts; Favoriten in Akzentfarbe. */
-function actHtml(name, isFav, hint = '') {
+export function actHtml(name, isFav, hint = '') {
   return isFav(name) ? `<span class="is-fav" title="${FAV_HINT}">${esc(name)}${hint}</span>` : esc(name);
 }
 
@@ -245,7 +245,7 @@ function actChip(name, cls, isFav) {
 }
 
 /** Aufzählung von Acts; jeder Name bleibt samt Trennzeichen in einer Zeile. */
-function actListHtml(names, isFav, sep = ',') {
+export function actListHtml(names, isFav, sep = ',') {
   return names.map((name, i) => `<span class="act-name">${actHtml(name, isFav)}${i < names.length - 1 ? sep : ''}</span>`).join(' ');
 }
 
@@ -271,12 +271,12 @@ function lineupDiff(all, { supports, assumed }) {
   return supports.length < missing.length ? { word: 'nur mit', names: supports } : { word: 'ohne', names: missing };
 }
 
-function isDone(c, todayIso) {
+export function isDone(c, todayIso) {
   const end = c.end_date || c.date;
   return !!end && end < todayIso;
 }
 
-const isRange = c => !!c.date && c.end_date > c.date;
+export const isRange = c => !!c.date && c.end_date > c.date;
 
 /**
  * Termine für die Karte: mit eigenem Status zuerst, dann die nächsten
@@ -380,7 +380,7 @@ function countdownText(ev, isPast) {
 }
 
 /** „In deinen Favoriten: A, B“ fürs aria-label. */
-function favText(names, isFav) {
+export function favText(names, isFav) {
   const favs = names.filter(isFav);
   return favs.length ? `${FAV_HINT}: ${favs.join(', ')}` : '';
 }
@@ -635,8 +635,7 @@ export function buildDetailHTML(ev) {
     const endLabel = c.end_date ? `<div class="date-end">${icon('arrow-right')} ${fmtDateShort(c.end_date)}</div>` : '';
     const tagHtml = (c.tags||[]).map(t=>`<span class="tag ${t==='tickets'?'tag-tickets':'tag-watchlist'}">${t==='tickets'?icon('check')+' Tickets gekauft':icon('star')+' Merkliste'}</span>`).join('');
     const actsHtml = (c.support_present||[]).map(a => actChip(a, 'act-chip', isFav)).join('');
-    const allActs = [c.artist, ...(c.support_present||[])].filter(Boolean);
-    const detailRatingsHtml = evIsPast2 ? renderDetailRatings(ev.id, allActs) : '';
+    const detailRatingsHtml = evIsPast2 ? renderDetailRatings(ev.id, ratableActs(ev, c)) : '';
     return `<div class="detail-concert-item">
       <div class="date-block">
         <div class="date-day">${d.day}</div><div class="date-month">${d.month}</div>

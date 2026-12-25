@@ -112,14 +112,16 @@ export function parseDate(iso) {
 }
 
 /**
- * Short German date, e.g. `15. Jan`; mit `weekday` z. B. `Fr., 14. Nov.`.
+ * Short German date, e.g. `15. Jan`; mit `weekday` z. B. `Fr., 14. Nov.`, mit `year` z. B. `15. Jan. 2026`.
  * @param {string} iso
- * @param {{weekday?: boolean}} [opts]
+ * @param {{weekday?: boolean, year?: boolean}} [opts]
  */
-export function fmtDateShort(iso, { weekday = false } = {}) {
+export function fmtDateShort(iso, { weekday = false, year = false } = {}) {
   if (!iso) return '';
   /** @type {Intl.DateTimeFormatOptions} */
-  const o = weekday ? { weekday: 'short', day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short' };
+  const o = { day: 'numeric', month: 'short' };
+  if (weekday) o.weekday = 'short';
+  if (year) o.year = 'numeric';
   return new Date(iso + 'T12:00:00').toLocaleDateString('de-DE', o);
 }
 
@@ -287,6 +289,17 @@ export function concertLineup(tour, concert) {
   if (concert?.no_support) return { headliners, supports: [], assumed: false };
   const fallback = [].concat((tour && tour.support) || []).filter(Boolean);
   return { headliners, supports: fallback, assumed: fallback.length > 0 };
+}
+
+/**
+ * Acts, die sich bei einem Termin bewerten lassen: alle Headliner, dann die Supports.
+ * Quelle für die Detailansicht und den Tab „Shows“.
+ * @param {any} tour
+ * @param {any} concert
+ * @returns {string[]}
+ */
+export function ratableActs(tour, concert) {
+  return [...new Set([].concat(tour.artist || [], concert.artist || [], concert.support_present || []).filter(Boolean))];
 }
 
 /** Vergleichsform eines Artist-Namens. */

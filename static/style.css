@@ -417,9 +417,6 @@ header {
 .histograms-section {
   display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-8); margin-bottom: var(--space-10);
 }
-@media (max-width: 900px) {
-  .histograms-section { grid-template-columns: 1fr; }
-}
 .histogram-card {
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
   padding: var(--space-8);
@@ -432,27 +429,40 @@ header {
   display: flex; flex-direction: column; gap: var(--space-2);
 }
 .histogram-bar {
-  display: flex; width: 100%; text-align: left; align-items: center; gap: var(--space-5); height: 28px;
+  display: flex; flex-shrink: 0; width: 100%; text-align: left; align-items: center; gap: var(--space-5); height: 28px;
   cursor: pointer; transition: all var(--dur-fast); border-radius: var(--radius-sm); padding: 0 var(--space-4);
 }
-.histogram-bar .histogram-bar-fill { background: var(--accent); }
 .histogram-bar:hover { background: color-mix(in srgb,var(--accent) 15%,transparent); }
+button.histogram-bar:focus-visible { outline-offset: -2px; }
 .histogram-bar-label {
   font-size: 12px; color: var(--text); min-width: 60px; flex-shrink: 0;
 }
+/* Feste Breite, damit alle Balken gleich beginnen. */
+#histogram-cities .histogram-bar-label { width: min(100px, 34%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .histogram-bar-track {
-  flex: 1; height: 16px; background: var(--surface2); border-radius: var(--radius-sm); overflow: hidden;
+  display: flex; flex: 1; height: 16px; background: var(--surface2); border-radius: var(--radius-sm); overflow: hidden;
 }
 .histogram-bar-fill {
-  height: 100%; background: var(--surface3); border-radius: var(--radius-sm); transition: background var(--dur-fast);
+  height: 100%;
 }
 .histogram-bar-count {
   font-size: 12px; color: var(--muted); min-width: 30px; text-align: right;
 }
+/* Nebeneinander zum Wischen bis an den Bildschirmrand, die nächste Karte ragt an. */
+@media (max-width: 900px) {
+  .histograms-section {
+    display: flex; gap: var(--space-6); margin-left: calc(-1 * var(--page-l)); margin-right: calc(-1 * var(--page-r)); padding: 0 var(--page-r) 0 var(--page-l);
+    overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-left: var(--page-l); scrollbar-width: none;
+  }
+  .histograms-section::-webkit-scrollbar { display: none; }
+  .histogram-card { flex: 0 0 86%; max-width: 420px; scroll-snap-align: start; }
+  /* Sechseinhalb Balken: Der angeschnittene zeigt, dass es weitergeht. */
+  .histogram-bars { max-height: 206px; overflow-y: auto; scrollbar-width: thin; }
+}
 .histogram-tooltip {
   position: fixed; background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--radius-md); padding: var(--space-5) var(--space-7); font-size: 12px; color: var(--text);
-  box-shadow: var(--shadow-md); z-index: 1000; display: none; pointer-events: none;
+  box-shadow: var(--shadow-md); z-index: 1000; display: none;
   max-width: 280px; max-height: 200px; overflow-y: auto;
 }
 .histogram-tooltip-title {
@@ -466,13 +476,62 @@ header {
 }
 .histogram-tooltip-item:last-child { border-bottom: none; }
 
-/* Shows list */
-.shows-category-header {
-  font-family: 'Bebas Neue', sans-serif; font-size: var(--display-sm); letter-spacing: var(--ls-display);
-  color: var(--accent); margin: var(--space-10) 0 var(--space-6); padding-bottom: var(--space-4);
-  border-bottom: 1px solid var(--border);
+/* Shows list: Zeilen je Act oder Karten je Show (Vorgabe: plans/shows.md) */
+#shows-list { display: flex; flex-direction: column; gap: var(--space-6); }
+#shows-list .list-month-header { overflow-wrap: anywhere; line-height: 1.2; }
+#shows-list .list-month-header span { min-width: 0; }
+#shows-list .list-month-header small { flex-shrink: 0; font: 500 12.5px 'DM Sans', sans-serif; letter-spacing: 0; text-transform: none; color: var(--muted); }
+#shows-list .list-month-header::after { min-width: var(--space-8); }
+
+.show-rows { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-xl); overflow: hidden; }
+.show-row, .show-card { padding: 0; color: inherit; font: inherit; }
+.show-row {
+  display: grid; grid-template-columns: 38px minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.3fr) 104px; align-items: center; column-gap: var(--space-9);
+  width: 100%; padding: var(--space-5) var(--space-9); background: none; border: 0; text-align: left; cursor: pointer; transition: background var(--dur-fast);
 }
-.shows-category-header:first-child { margin-top: 0; }
+.has-price .show-row { grid-template-columns: 38px minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.3fr) 80px 104px; }
+.show-row + .show-row { border-top: 1px solid var(--border); }
+.show-row:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.show-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius-xl); }
+.show-row > *, .sr-meta > * { grid-row: 1; }
+.sr-act, .sr-meta > *, .sa-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sr-rating {
+  display: grid; place-items: center; width: 38px; height: 38px; padding-top: 2px; border-radius: var(--radius-lg);
+  color: #fff; font: 400 24px/1 'Bebas Neue', sans-serif;
+}
+.sr-act { font: 400 21px/1.2 'Bebas Neue', sans-serif; letter-spacing: .6px; }
+.sr-meta { display: contents; font-size: var(--text-sm); color: var(--muted); }
+.sr-context { grid-column: 3; }
+.sr-place { grid-column: 4; font-size: 14px; color: var(--text); }
+.sr-place b { font-weight: 600; }
+.sr-date { grid-column: -2; text-align: right; }
+.sr-price { grid-column: 5; text-align: right; font-size: 14px; white-space: nowrap; }
+@media (max-width: 900px) {
+  .show-row, .has-price .show-row { grid-template-columns: 38px minmax(0, 1fr) auto; column-gap: 13px; row-gap: var(--space-1); padding: 11px var(--space-7); }
+  .sr-rating, .sr-price { grid-row: 1 / 3; }
+  .sr-act { grid-column: 2; }
+  .sr-price { grid-column: 3; }
+  /* Datum · Stadt · Tour in einer Zeile */
+  .sr-meta { display: block; grid-column: 2; grid-row: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sr-meta > * { overflow: visible; font-size: inherit; color: inherit; }
+  .sr-meta > * + *::before { content: " · "; }
+  .sr-place b { font-weight: inherit; }
+  .sr-venue, .sr-place.no-city { display: none; }
+}
+
+.show-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); gap: var(--space-8); align-items: start; }
+.ecard.show-card { grid-template-columns: 104px minmax(0, 1fr); --cr-pad: var(--space-8); }
+.show-card .ec-poster { min-height: 128px; }
+.show-card .ec-poster img { cursor: inherit; }
+.show-card .ec-head { display: flex; flex-direction: column; gap: 3px; padding-top: var(--space-6); }
+.show-card .ec-head > * { flex-shrink: 0; margin: 0; }
+.show-card .ec-title { font-size: 24px; }
+.show-card .act-name { display: inline; } /* sonst fehlt die Ellipse */
+.show-acts { display: block; grid-column: 1 / -1; padding: var(--space-4) var(--cr-pad); border-top: 1px solid var(--border); }
+.show-act { display: grid; grid-template-columns: minmax(0, 1fr) 40% 20px; align-items: center; gap: var(--space-6); height: 30px; font-size: 14px; }
+.sa-track { height: 7px; border-radius: var(--radius-pill); background: var(--surface3); overflow: hidden; }
+.sa-track > span { display: block; height: 100%; border-radius: inherit; }
+.show-act b { font: 400 19px/1 'Bebas Neue', sans-serif; text-align: right; }
 
 /* ─── Main content ─────────────────────────────────────────────────── */
 main { padding: var(--space-8) var(--page-r) calc(var(--nav-end) + var(--space-10)) var(--page-l); min-height: calc(100vh - var(--header-h)); }
@@ -486,21 +545,6 @@ main { padding: var(--space-8) var(--page-r) calc(var(--nav-end) + var(--space-1
 }
 .event-card:hover { border-color: color-mix(in srgb,var(--accent) 40%,transparent); }
 @keyframes fadeUp { from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:none} }
-
-/* Show-card compact row (Shows tab). Inline-flex by default (single line);
-   wraps to multiple lines on narrow viewports. */
-.show-card-row {
-  display: flex; align-items: center; gap: var(--space-7);
-  flex-wrap: nowrap; white-space: nowrap; overflow: hidden;
-}
-.show-card-row .rating-bar { gap: 2px; flex-shrink: 0; }
-.show-card-rating { flex-shrink: 0; }
-.show-card-act { color: var(--text); }
-.show-meta { color: var(--muted); }
-.show-val { color: var(--text); }
-@media (max-width: 640px) {
-  .show-card-row { flex-wrap: wrap; white-space: normal; overflow: visible; }
-}
 
 /* ─── Poster wall ──────────────────────────────────────────────────── */
 .poster-wall {
@@ -1970,9 +2014,6 @@ input.search-input::placeholder { color: var(--muted); }
 
   /* Poster wall: kleinerer Abstand */
   .poster-wall { gap: var(--space-4); }
-
-  /* Statistics: stack */
-  .histograms-section { grid-template-columns: 1fr; }
 }
 
 /* ─── Unrecognized venues (map tab) ────────────────────────────────── */

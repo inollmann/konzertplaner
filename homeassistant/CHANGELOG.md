@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.7.1
+## 0.8.0
 
 - Song des Monats: Eine Leiste oben im Tab „Freunde“ zeigt, welche Songs du noch nicht gehört
   hast (farbiger Rand, vorne) und welche schon (grauer Rand). Antippen springt zum Song. Als
@@ -15,6 +15,12 @@
   Computer steht links eine Säule mit Menü, Tabs, Benachrichtigungen und deinem Profilbild.
 - Die Kopfzeile bleibt beim Scrollen stehen. Das Datum über der Straße ist auch im hellen Design lesbar.
 - Filter sehen überall gleich aus. In „Shows“ sind Gruppierung und Sortierung jetzt zwei Menüs.
+- „Shows“ neu aufgebaut: Jede Bewertung ist eine Zeile mit farbiger Note, unterteilt nach Bewertung
+  oder Jahr. „Nach Event“ zeigt je Show eine Karte mit Poster und allen bewerteten Acts. Die
+  Diagramme liegen am Handy nebeneinander zum Wischen, ihre Einträge öffnen sich direkt am Balken.
+- Shows: Eine Bewertung zählt je Event nur noch einmal, auch bei Touren mit mehreren Terminen.
+- Shows: Bei Touren mit mehreren Headlinern erscheinen alle. In der Detailansicht lassen sie sich jetzt
+  auch alle bewerten.
 - Fehlt ein Support an einem Termin, steht das direkt dort („ohne …“). Wählst du bei einem Termin
   alle Supports ab, gilt er als „ohne Support“.
 - Favoriten stehen in Events in der Akzentfarbe statt in Gold mit Stern.

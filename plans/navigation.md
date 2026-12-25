@@ -1,4 +1,4 @@
-# Schwebende Navigation (0.7.1)
+# Schwebende Navigation (0.8.0)
 
 Vom Nutzer abgenommen am 25.12.2026. Ersetzt die Tab-Zeile unter der Kopfzeile.
 

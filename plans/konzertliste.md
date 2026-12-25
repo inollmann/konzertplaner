@@ -1,4 +1,4 @@
-# Konzertliste: ruhiger Aufbau (0.7.1)
+# Konzertliste: ruhiger Aufbau (0.8.0)
 
 Ziel: feste Struktur statt inkonsistenter Umbrüche, vor allem am Handy.
 

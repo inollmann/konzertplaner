@@ -262,7 +262,8 @@ Available glyphs include: `menu`, `x`, `pencil`, `trash-2`, `link`, `plus`,
   cached in `localStorage['kp-venue-cache']`. On mobile (≤640px) legend
   stacks vertically below the map.
 - **Histograms** — rating / year / city bars, two-coloured by tour vs
-  festival. Hover tooltip lists the events in the bucket.
+  festival. Clicking a bar lists its acts right at the bar. Side by side and
+  swipeable up to 900px.
 - **Empty states** — unified `.empty-state` system across all 10 contexts:
   52px icon at 0.4 opacity + Bebas Neue headline (`--display-md`) + DM Sans
   invitation text (`--text-sm`, muted). German, action-oriented copy

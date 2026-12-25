@@ -1,427 +1,332 @@
 // ══════════════════════════════════════════════════════════════════════
-// shows.js — "Shows" tab: rated-act list, grouping/sorting, histograms
+// shows.js — Tab „Shows“: bewertete Acts, Gruppen, Diagramme
 //
-// The Shows tab lists every rated act across all past events, optionally
-// grouped by event/venue/city/artist/year, with rating/year/city
-// histograms above the list. Ratings come from `state.ratings`
-// (`ratings[eventId][actName] = 1..10`); this module flattens them into
-// per-act rows via `getRatedEvents`, then renders cards + histograms.
+// Vorgabe: plans/shows.md. Eine Bewertung gehört zu Event + Act
+// (`state.ratings[eventId][act] = 1..10`) und erscheint genau einmal.
+// `ratedShows()` sammelt je Event den maßgeblichen Termin und die
+// bewerteten Acts. Daraus entstehen Zeilen je Act oder, bei „Nach Event“,
+// Karten je Show, dazu die Diagramme über der Liste.
 //
-// Shows-tab filter state (type/category/sort) lives in filters.js; this
-// module reads it through the `getShowsType`/`getShowsCategory`/
-// `getShowsSort` getters. The main filters (tickets/watchlist/past/
-// upcoming) do NOT apply here — the original shows list shows every
-// rated act regardless of the main filter bar.
+// Art, Gruppierung und Sortierung liegen in filters.js. Die Filter der
+// Konzertliste gelten hier nicht.
 //
-// Inline `onclick`s have been replaced with delegated event listeners on
-// the container elements (click-to-show for histograms, click-to-open for
-// show cards). The cards are real <button> elements (keyboard-accessible);
-// they call the global `openEventModal(ev)` (exposed on `window` by
-// main.js via globals.js) — not imported, to avoid a circular dep.
-// `showHistogramTooltip` / `hideHistogramTooltip` are exported so main.js
-// can attach them to `window` (used by the global outside-click + Escape
-// dismiss handlers).
+// Klicks laufen über Listener auf den Containern. Ein Event öffnet das
+// globale `openEventModal(ev)` (globals.js), sonst entstünde ein
+// Kreisimport. `hideHistogramTooltip` ruft auch main.js auf (Klick
+// daneben, Escape).
 // ══════════════════════════════════════════════════════════════════════
 
 import { state, getEvent } from './state.js';
-import { esc, pipColor } from './utils.js';
+import { esc, fmtDateLong, fmtDateShort, fmtPrice, favouriteCheck, imgUrl, localIso, parseDate, pipColor, ratableActs } from './utils.js';
 import { getShowsType, getShowsCategory, getShowsSort } from './filters.js';
 import { icon } from './icons.js';
 import { getRating } from './ratings.js';
+import { actHtml, actListHtml, favText, isDone, isRange } from './list.js';
+
+/**
+ * Ein Event mit mindestens einer Bewertung.
+ * @typedef {object} Show
+ * @property {any} ev
+ * @property {boolean} fest
+ * @property {any} c maßgeblicher Termin (beim Festival das Event selbst)
+ * @property {string[]} heads Headliner, beim Festival leer
+ * @property {string} title
+ * @property {number|null} price
+ * @property {{act: string, rating: number}[]} acts in der Reihenfolge des Events
+ */
+/** @typedef {{act: string, rating: number, show: Show}} Row */
 
 let _showsClickWired = false;
 const _histClickWired = new Set();
-let _histActiveKey = null;
+/** Einträge hinter den Balken, je Diagramm. @type {Record<string, Map<string, Row[]>>} */
+const _histRows = {};
+/** Balken, dessen Einträge gerade offen sind, und seine Lage beim Öffnen. */
+let _histOpen = null;
+
+const byText = (a, b) => a.localeCompare(b, 'de');
+const OPEN_DATE = 'Datum offen';
 
 /**
- * Flatten all rated acts across events into one row per (event × act).
- * Each row spreads the event's fields and overrides `actName`, `rating`,
- * `eventType`, `date`, `time`, `venue`, `city`, `price` from the
- * specific concert. Filtered by the shows-tab type filter only (the
- * main filter bar is intentionally not applied). Unrated acts are
- * skipped.
- * @returns {any[]}
+ * Termin, zu dem die Bewertungen eines Events zählen: der erste vergangene mit
+ * eigenem Ticket, sonst der erste vergangene, sonst der erste überhaupt.
+ * @param {any[]} concerts
+ * @param {string} todayIso
  */
-function getRatedEvents() {
-  const result = [];
-  state.allEvents.forEach(event => {
-    const eventId = String(event.id);
-    if (!Object.hasOwn(state.ratings, eventId)) return;
-    const eventRatings = state.ratings[eventId];
-
-    const eventType = event.event_type || 'tour';
-    const typeFilter = getShowsType();
-    if (typeFilter !== 'both' && eventType !== typeFilter) return;
-
-    const concerts = event.concerts || [];
-    if (concerts.length === 0) {
-      const concert = { date: event.date, time: event.time, venue: event.venue, city: event.city, price: event.price };
-      processEventActs(event, concert, eventRatings, result, eventType);
-    } else {
-      concerts.forEach(concert => {
-        processEventActs(event, concert, eventRatings, result, eventType);
-      });
-    }
-  });
-  return result;
+export function ratedConcert(concerts, todayIso) {
+  const sorted = [...concerts].sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
+  const past = sorted.filter(c => isDone(c, todayIso));
+  return past.find(c => (c.tags || []).includes('tickets')) || past[0] || sorted[0];
 }
 
-/**
- * Collect every act for one event/concert (headliner + support / bands
- * to watch) and push a row per rated act onto `result`.
- */
-function processEventActs(event, concert, eventRatings, result, eventType) {
-  let allActs = [];
+/** Acts eines Events: Headliner, Supports in der Reihenfolge der Tour, beim Festival die Bands. */
+function eventActs(ev, heads) {
+  if (ev.event_type === 'festival') return [...new Set((ev.bands_to_watch || []).filter(Boolean))];
+  const acts = new Set((ev.concerts || []).flatMap(c => ratableActs(ev, c)));
+  return [...new Set([...heads, ...(ev.support || []), ...acts])].filter(act => acts.has(act));
+}
 
-  if (concert.artist) {
-    allActs = [concert.artist];
-    if (concert.support_present) {
-      allActs.push(...concert.support_present);
-    }
-  } else if (event.support) {
-    allActs = [event.artist];
-    allActs.push(...event.support);
-  } else if (event.bands_to_watch) {
-    allActs = [event.artist];
-    allActs.push(...event.bands_to_watch);
-  } else if (event.supportActs) {
-    allActs = [event.artist];
-    allActs.push(...event.supportActs);
-  } else {
-    allActs = [event.artist];
-  }
-
-  if (concert.support_present) {
-    concert.support_present.forEach(act => {
-      if (!allActs.includes(act)) {
-        allActs.push(act);
-      }
-    });
-  }
-
-  allActs.forEach(actName => {
-    if (!actName) return;
-    const rating = getRating(String(event.id), actName);
-    if (rating && rating > 0) {
-      result.push({
-        ...event,
-        actName: actName,
-        rating: rating,
-        eventType: eventType,
-        date: concert.date,
-        time: concert.time,
-        venue: concert.venue || event.venue,
-        city: concert.city || event.city,
-        price: concert.price || event.price
-      });
-    }
+/** Alle Events mit Bewertung, die zur gewählten Art passen. @returns {Show[]} */
+function ratedShows() {
+  const type = getShowsType(), todayIso = localIso(new Date());
+  return state.allEvents.flatMap(ev => {
+    const fest = ev.event_type === 'festival';
+    if (type !== 'both' && (type === 'festival') !== fest) return [];
+    const heads = fest ? [] : [].concat(ev.artist || []).filter(Boolean);
+    const acts = eventActs(ev, heads)
+      .map(act => ({ act, rating: Math.round(Number(getRating(String(ev.id), act))) }))
+      .filter(a => a.rating >= 1 && a.rating <= 10);
+    if (!acts.length) return [];
+    const c = fest ? ev : ratedConcert(ev.concerts, todayIso);
+    const price = parseFloat(c.price);
+    return [{ ev, fest, c, heads, acts, title: (fest ? ev.name : heads.join(' + ')) || 'Ohne Titel', price: Number.isNaN(price) ? null : price }];
   });
 }
 
+/** Vergleich mit Richtung; fehlende Werte stehen immer hinten. */
+function compare(a, b, desc) {
+  const aE = a === null || a === '', bE = b === null || b === '';
+  if (aE || bE) return Number(aE) - Number(bE);
+  const d = typeof a === 'string' ? byText(a, b) : a - b;
+  return desc ? -d : d;
+}
+
 /**
- * Render the Shows tab: collect rated acts, sort by the active sort key,
- * optionally group by the active category, render one card per act
- * (clicking a card opens the event modal), then render the histograms.
+ * Sortiert nach dem gewählten Schlüssel, bei Gleichstand die neueste Show zuerst.
+ * @template T
+ * @param {T[]} items
+ * @param {string} sort
+ * @param {{show: (x: T) => Show, name: (x: T) => string, ratings: (x: T) => number[]}} get `ratings`: der Reihe nach verglichen
+ * @returns {T[]}
  */
+function sortItems(items, sort, { show, name, ratings }) {
+  const [by, dir] = sort.split('-');
+  const desc = dir === 'desc';
+  const date = x => show(x).c.date || '';
+  const keys = {
+    rating: ratings,
+    date: x => [date(x)],
+    price: x => [show(x).price],
+    alpha: x => [name(x)],
+  }[by];
+  return [...items].sort((a, b) => {
+    const kb = keys(b);
+    return keys(a).reduce((d, k, i) => d || compare(k, kb[i], desc), 0) || compare(date(a), date(b), true);
+  });
+}
+
+const yearOf = show => (show.c.date || '').slice(0, 4);
+
+/** Aufeinanderfolgende Einträge mit gleicher Überschrift zusammenfassen. */
+function sections(items, titleOf) {
+  const map = new Map();
+  for (const x of items) {
+    const title = titleOf(x);
+    if (!map.has(title)) map.set(title, []);
+    map.get(title).push(x);
+  }
+  return [...map];
+}
+
+/** Überschrift einer Zeile: Name der Gruppe oder, ohne Gruppen, passend zur Sortierung. */
+function rowTitle({ act, rating, show }, category, sort) {
+  switch (category) {
+    case 'venue': return show.c.venue || 'Venue offen';
+    case 'city': return show.c.city || 'Stadt offen';
+    case 'artist': return act;
+    case 'year': return yearOf(show) || OPEN_DATE;
+  }
+  if (sort.startsWith('rating')) return `${rating} von 10`;
+  return sort.startsWith('date') ? yearOf(show) || OPEN_DATE : '';
+}
+
+/** Gruppen alphabetisch, Jahre mit dem neuesten zuerst; „… offen“ steht hinten. */
+function sortGroups(groups, category) {
+  const open = { venue: 'Venue offen', city: 'Stadt offen', year: OPEN_DATE }[category];
+  return groups.sort(([a], [b]) => Number(a === open) - Number(b === open) || (category === 'year' ? byText(b, a) : byText(a, b)));
+}
+
+function headerHtml(title, n, one, many) {
+  return title ? `<div class="list-month-header"><span>${esc(title)}</span><small>${n} ${n === 1 ? one : many}</small></div>` : '';
+}
+
+/** Render the Shows tab: list (rows or cards) and histograms. */
 export function renderShows() {
   const container = document.getElementById('shows-list');
   if (!_showsClickWired) {
     _showsClickWired = true;
     container.addEventListener('click', e => {
-      const card = e.target.closest('[data-event-id]');
-      if (card) {
-        const ev = getEvent(card.dataset.eventId);
-        if (ev) window.openEventModal?.(ev);
-      }
+      const el = /** @type {Element} */ (e.target).closest('[data-event-id]');
+      const ev = el && getEvent(/** @type {HTMLElement} */ (el).dataset.eventId);
+      if (ev) window.openEventModal?.(ev);
     });
+    window.addEventListener('scroll', closeMovedTooltip, { capture: true, passive: true });
   }
-  const ratedEvents = getRatedEvents();
+  hideHistogramTooltip();
 
-  if (ratedEvents.length === 0) {
+  const shows = ratedShows();
+  const rows = shows.flatMap(show => show.acts.map(a => ({ ...a, show })));
+  renderHistograms(rows);
+  if (!rows.length) {
     container.innerHTML = `<div class="empty-state"><div class="icon">${icon('star-filled')}</div><h3>Keine bewerteten Shows</h3><p>Bewerte vergangene Events, um sie hier zu sehen.</p></div>`;
-    renderHistograms([]);
     return;
   }
 
-  const sort = getShowsSort();
-  const sorted = [...ratedEvents].sort((a, b) => {
-    switch (sort) {
-      case 'rating-desc': return (b.rating || 0) - (a.rating || 0);
-      case 'rating-asc': return (a.rating || 0) - (b.rating || 0);
-      case 'date-desc': return new Date(b.date).getTime() - new Date(a.date).getTime();
-      case 'date-asc': return new Date(a.date).getTime() - new Date(b.date).getTime();
-      case 'price-desc': return (b.price || 0) - (a.price || 0);
-      case 'price-asc': return (a.price || 0) - (b.price || 0);
-      case 'alpha': return (a.title || '').localeCompare(b.title || '');
-      default: return 0;
-    }
-  });
-
-  const category = getShowsCategory();
-  if (category === 'none') {
-    container.innerHTML = sorted.map(e => renderShowCard(e)).join('');
-  } else {
-    const groups = Object.create(null); // Schlüssel sind fremde Namen, auch „__proto__“
-    sorted.forEach(e => {
-      let key;
-      switch (category) {
-        case 'event': key = (e.artist || 'Unbekannt') + (e.tour_name ? ' - ' + e.tour_name : ''); break;
-        case 'venue': key = e.venue || 'Unbekannt'; break;
-        case 'city': key = e.city || 'Unbekannt'; break;
-        case 'artist': key = e.actName || 'Unbekannt'; break;
-        case 'year': key = e.date ? new Date(e.date).getFullYear().toString() : 'Unbekannt'; break;
-        default: key = 'Alle';
-      }
-      if (!groups[key]) groups[key] = [];
-      groups[key].push(e);
-    });
-
-    const sortedKeys = Object.keys(groups).sort();
-    if (category === 'year') {
-      sortedKeys.sort((a, b) => parseInt(b) - parseInt(a));
-    }
-
-    let html = '';
-    sortedKeys.forEach(key => {
-      html += `<div class="shows-category-header">${esc(key)}</div>`;
-      html += groups[key].map(e => renderShowCard(e)).join('');
-    });
-    container.innerHTML = html;
+  const sort = getShowsSort(), category = getShowsCategory();
+  const isFav = favouriteCheck(state.artists);
+  if (category === 'event') {
+    const sorted = sortItems(shows, sort, { show: s => s, name: s => s.title, ratings: bestAndAverage });
+    container.innerHTML = sections(sorted, s => (sort.startsWith('date') ? yearOf(s) || OPEN_DATE : ''))
+      .map(([title, list]) => `${headerHtml(title, list.length, 'Show', 'Shows')}<div class="show-cards">${list.map(s => showCardHtml(s, isFav)).join('')}</div>`).join('');
+    return;
   }
-
-  renderHistograms(ratedEvents);
+  const sorted = sortItems(rows, sort, { show: r => r.show, name: r => r.act, ratings: r => [r.rating] });
+  const groups = sections(sorted, r => rowTitle(r, category, sort));
+  if (category !== 'none') sortGroups(groups, category);
+  const withPrice = sort.startsWith('price');
+  container.innerHTML = groups
+    .map(([title, list]) => `${headerHtml(title, list.length, 'Act', 'Acts')}<div class="show-rows${withPrice ? ' has-price' : ''}">${list.map(r => showRowHtml(r, isFav, withPrice)).join('')}</div>`).join('');
 }
 
-/**
- * Build a single compact show card: rating pips + numeric rating, then
- * act • date • event name • venue • city • price on one line. Clicking
- * the card opens the event modal via the global `openEventModal(id)`.
- * @param {any} e
- * @returns {string}
- */
-function renderShowCard(e) {
-  const date = e.date ? new Date(e.date) : null;
-  const dateStr = date ? date.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : 'N/A';
-  const venue = e.venue || 'Unbekannt';
-  const city = e.city || '';
-  const price = e.price ? e.price + ' €' : '';
-  const rating = e.rating || 0;
-  const actName = e.actName || e.title || 'Unbekannt';
+/** Bester Act, dann Durchschnitt. @param {Show} show */
+function bestAndAverage({ acts }) {
+  const all = acts.map(a => a.rating);
+  return [Math.max(...all), all.reduce((sum, n) => sum + n, 0) / all.length];
+}
 
-  const eventType = e.eventType || 'tour';
-  let eventName = '';
-  if (eventType === 'festival') {
-    eventName = e.name || e.title || '';
-  } else {
-    eventName = (e.artist || '') + (e.tour_name ? ' - ' + e.tour_name : '');
-  }
+/** Datum mit Jahr, bei mehreren Tagen als Zeitraum. */
+function dateText(c) {
+  if (!c.date) return OPEN_DATE;
+  const short = (iso, year = true) => fmtDateShort(iso, { year });
+  if (!isRange(c)) return short(c.date);
+  const from = parseDate(c.date), to = parseDate(c.end_date);
+  if (from.year !== to.year) return `${short(c.date)} – ${short(c.end_date)}`;
+  return from.month === to.month ? `${from.day}.–${short(c.end_date)}` : `${short(c.date, false)} – ${short(c.end_date)}`;
+}
 
-  const pips = Array.from({ length: 10 }, (_, i) => {
-    const pos = i + 1;
-    const col = pipColor(rating, pos);
-    const style = col ? `background:${col};border-color:${col}` : '';
-    return `<div class="rating-pip" style="${style}"></div>`;
-  }).join('');
+/** Datum und Ort als Text fürs aria-label. Nicht HTML-escaped. */
+function whenWhereText(c) {
+  const date = !c.date ? OPEN_DATE : fmtDateLong(c.date) + (isRange(c) ? ` bis ${fmtDateLong(c.end_date)}` : '');
+  return [date, c.city, c.venue].filter(Boolean).join(', ');
+}
 
-  return `<button class="unstyled event-card" type="button" data-event-id="${esc(e.id)}" style="padding:12px 16px">
-    <div class="show-card-row">
-      <div class="rating-bar">${pips}</div>
-      <strong class="show-card-rating" style="color:${pipColor(rating, rating)}">${rating}</strong>
-      <span class="show-card-act">${esc(actName)}</span>
-      <span class="show-meta">•</span>
-      <span class="show-meta">${dateStr}</span>
-      <span class="show-meta">•</span>
-      <span class="show-meta">${esc(eventName)}</span>
-      <span class="show-meta">•</span>
-      <span class="show-val">${esc(venue)}</span>
-      ${city ? `<span class="show-meta">•</span><span class="show-val">${esc(city)}</span>` : ''}
-      ${price ? `<span class="show-meta">•</span><span class="show-val">${esc(price)}</span>` : ''}
-    </div>
+/** In welchem Rahmen der Act gespielt hat: eigene Tour, „mit <Headliner>“ oder Festival. */
+function contextText({ act, show }) {
+  if (show.fest) return show.title;
+  if (show.heads.includes(act)) return show.ev.tour_name || '';
+  return show.heads.length ? `mit ${show.heads.join(' + ')}` : show.ev.tour_name || '';
+}
+
+/** Ansicht A: ein Act als Zeile. @param {Row} row */
+function showRowHtml(row, isFav, withPrice) {
+  const { act, rating, show: { ev, c, price: hasPrice } } = row;
+  const context = contextText(row);
+  const price = withPrice && hasPrice !== null ? fmtPrice(c.price) : '';
+  const venue = c.venue ? `<span class="sr-venue">${c.city ? ' · ' : ''}${esc(c.venue)}</span>` : '';
+  const label = [`${act}: ${rating} von 10`, context, whenWhereText(c), favText([act], isFav)].filter(Boolean).join('. ');
+  return `<button class="show-row" type="button" data-event-id="${esc(ev.id)}" aria-label="${esc(label)}${price ? `. ${price}` : ''}">
+    <span class="sr-rating" style="background:${pipColor(rating, rating)}">${rating}</span>
+    <span class="sr-act">${actHtml(act, isFav)}</span>
+    <span class="sr-meta"><span class="sr-date">${dateText({ date: c.date })}</span><span class="sr-place${c.city ? '' : ' no-city'}">${c.city ? `<b>${esc(c.city)}</b>` : ''}${venue}</span>${context ? `<span class="sr-context">${esc(context)}</span>` : ''}</span>
+    ${price ? `<span class="sr-price">${price}</span>` : ''}
   </button>`;
 }
 
-/**
- * Build the three histograms (rating 1–10, year, city), each split into
- * tour/festival sub-counts, and render them into the `#histogram-*`
- * containers.
- * @param {any[]} events
- */
-function renderHistograms(events) {
-  const ratingCounts = {};
-  const ratingTourCounts = {};
-  const ratingFestCounts = {};
-  for (let i = 1; i <= 10; i++) {
-    ratingCounts[i] = 0;
-    ratingTourCounts[i] = 0;
-    ratingFestCounts[i] = 0;
-  }
-  const ratingEvents = {};
-  for (let i = 1; i <= 10; i++) ratingEvents[i] = [];
+/** Ansicht B: eine Show als Karte. @param {Show} show */
+function showCardHtml({ ev, fest, c, heads, acts, title, price }, isFav) {
+  const place = [c.city ? `<b>${esc(c.city)}</b>` : '', c.venue ? esc(c.venue) : ''].filter(Boolean).join(' · ') || 'Ort offen';
+  const tour = fest ? '' : ev.tour_name;
+  const priceText = price !== null ? fmtPrice(c.price) : '';
+  const label = [fest ? 'Festival' : '', title, tour, whenWhereText(c), acts.map(a => `${a.act}: ${a.rating} von 10`).join(', '),
+    favText([...new Set([...heads, ...acts.map(a => a.act)])], isFav)].filter(Boolean).join('. ');
+  return `<button class="event-card ecard is-wide show-card" type="button" data-event-id="${esc(ev.id)}" aria-label="${esc(label)}${priceText ? `. ${priceText}` : ''}">
+    <span class="ec-poster">${ev.poster ? `<img src="${imgUrl(ev.poster)}" alt="" loading="lazy">` : icon('music')}</span>
+    <span class="ec-head">
+      <span class="ec-eyebrow">${fest ? '<span class="ec-type">Festival</span> · ' : ''}${dateText(c)}</span>
+      <span class="ec-title">${heads.length ? actListHtml(heads, isFav, ' +') : esc(title)}</span>
+      ${tour ? `<span class="ec-sub">${esc(tour)}</span>` : ''}
+      <span class="cr-place">${place}</span>
+      ${priceText ? `<span class="cr-facts">${priceText}</span>` : ''}
+    </span>
+    <span class="show-acts">${acts.map(({ act, rating }) => `<span class="show-act">
+      <span class="sa-name">${actHtml(act, isFav)}</span>
+      <span class="sa-track"><span style="width:${rating * 10}%;background:${pipColor(rating, rating)}"></span></span>
+      <b>${rating}</b>
+    </span>`).join('')}</span>
+  </button>`;
+}
 
-  events.forEach(e => {
-    const r = Math.round(e.rating || 0);
-    if (r >= 1 && r <= 10) {
-      ratingCounts[r]++;
-      if (e.eventType === 'festival') {
-        ratingFestCounts[r]++;
-      } else {
-        ratingTourCounts[r]++;
-      }
-      ratingEvents[r].push(e);
-    }
-  });
-
-  const yearCounts = {};
-  const yearTourCounts = {};
-  const yearFestCounts = {};
-  const yearEvents = {};
-  events.forEach(e => {
-    if (e.date) {
-      const y = new Date(e.date).getFullYear();
-      yearCounts[y] = (yearCounts[y] || 0) + 1;
-      if (e.eventType === 'festival') {
-        yearFestCounts[y] = (yearFestCounts[y] || 0) + 1;
-      } else {
-        yearTourCounts[y] = (yearTourCounts[y] || 0) + 1;
-      }
-      if (!yearEvents[y]) yearEvents[y] = [];
-      yearEvents[y].push(e);
-    }
-  });
-
-  const cityCounts = Object.create(null);
-  const cityTourCounts = Object.create(null);
-  const cityFestCounts = Object.create(null);
-  const cityEvents = Object.create(null);
-  events.forEach(e => {
-    const c = e.city || 'Unbekannt';
-    cityCounts[c] = (cityCounts[c] || 0) + 1;
-    if (e.eventType === 'festival') {
-      cityFestCounts[c] = (cityFestCounts[c] || 0) + 1;
-    } else {
-      cityTourCounts[c] = (cityTourCounts[c] || 0) + 1;
-    }
-    if (!cityEvents[c]) cityEvents[c] = [];
-    cityEvents[c].push(e);
-  });
-
-  renderHistogramBars('histogram-ratings', ratingCounts, ratingEvents, 'Bewertung', ratingTourCounts, ratingFestCounts);
-  renderHistogramBars('histogram-years', yearCounts, yearEvents, 'Jahr', yearTourCounts, yearFestCounts);
-  renderHistogramBars('histogram-cities', cityCounts, cityEvents, 'Stadt', cityTourCounts, cityFestCounts);
+/** Die drei Diagramme (Bewertung, Jahr, Stadt) füllen. @param {Row[]} rows */
+function renderHistograms(rows) {
+  const down = (a, b) => Number(b) - Number(a);
+  renderHistogramBars('histogram-ratings', rows, r => String(r.rating), down, key => `${key} ${icon('star-filled')}`);
+  renderHistogramBars('histogram-years', rows.filter(r => r.show.c.date), r => yearOf(r.show), down);
+  renderHistogramBars('histogram-cities', rows, r => r.show.c.city || 'Unbekannt', byText);
 }
 
 /**
- * Render the bars for one histogram into `#containerId`. Bars are
- * scaled to the max count; when both tours and festivals contribute,
- * the fill is split into two coloured segments. Each bar wires
- * `showHistogramTooltip`/`hideHistogramTooltip` (global) for the
- * hover list of contributing events.
+ * Balken eines Diagramms, unterteilt in Touren und Festivals. Die Länge
+ * richtet sich nach dem größten Wert.
  * @param {string} containerId
- * @param {Record<string, number>} counts
- * @param {Record<string, Array<object>>} events
- * @param {'Bewertung'|'Jahr'|'Stadt'} type
- * @param {Record<string, number>} [tourCounts]
- * @param {Record<string, number>} [festCounts]
+ * @param {Row[]} rows
+ * @param {(r: Row) => string} keyOf
+ * @param {(a: string, b: string) => number} order
+ * @param {(key: string) => string} [labelHtml]
  */
-function renderHistogramBars(containerId, counts, events, type, tourCounts, festCounts) {
+function renderHistogramBars(containerId, rows, keyOf, order, labelHtml = esc) {
   const container = document.getElementById(containerId);
-  const maxCount = Math.max(...Object.values(counts), 1);
-
-  const tourCol = getComputedStyle(document.documentElement).getPropertyValue('--tour').trim() || '#19c6e6';
-  const festCol = getComputedStyle(document.documentElement).getPropertyValue('--festival').trim() || '#ff4d8d';
-
-  let html = '';
-  Object.entries(counts).sort((a, b) => {
-    if (type === 'Jahr') return parseInt(b[0]) - parseInt(a[0]);
-    if (type === 'Bewertung') return parseInt(b[0]) - parseInt(a[0]);
-    return a[0].localeCompare(b[0]);
-  }).forEach(([key, count]) => {
-    if (count === 0) return;
-    const pct = (count / maxCount) * 100;
-    const label = type === 'Bewertung' ? key + ' ' + icon('star-filled') : esc(key);
-
-    const tourCount = tourCounts?.[key] || 0;
-    const festCount = festCounts?.[key] || 0;
-    const tourPct = (tourCount / maxCount) * 100;
-    const festPct = (festCount / maxCount) * 100;
-
-    let barContent = '';
-    if (tourCount > 0 && festCount > 0) {
-      barContent = `<div class="histogram-bar-fill" style="width:${tourPct}%;background:${tourCol};border-radius:3px 0 0 3px"></div>
-        <div class="histogram-bar-fill" style="width:${festPct}%;background:${festCol};border-radius:0 3px 3px 0;margin-left:-1px"></div>`;
-    } else if (tourCount > 0) {
-      barContent = `<div class="histogram-bar-fill" style="width:${pct}%;background:${tourCol}"></div>`;
-    } else if (festCount > 0) {
-      barContent = `<div class="histogram-bar-fill" style="width:${pct}%;background:${festCol}"></div>`;
-    } else {
-      barContent = `<div class="histogram-bar-fill" style="width:${pct}%"></div>`;
-    }
-
-    const eventsJson = esc(JSON.stringify(events[key] || []));
-    html += `<button class="unstyled histogram-bar" type="button" data-hist-key="${esc(String(key))}" data-hist-events="${eventsJson}">
-      <span class="histogram-bar-label">${label}</span>
-      <div class="histogram-bar-track" style="display:flex">
-        ${barContent}
-      </div>
-      <span class="histogram-bar-count">${count}</span>
+  const bars = new Map(sections(rows, keyOf).sort(([a], [b]) => order(a, b)));
+  _histRows[containerId] = bars;
+  const max = Math.max(1, ...[...bars.values()].map(list => list.length));
+  const fill = (n, type) => (n ? `<span class="histogram-bar-fill" style="width:${n / max * 100}%;background:var(--${type})"></span>` : '');
+  container.innerHTML = [...bars].map(([key, list]) => {
+    const fests = list.filter(r => r.show.fest).length;
+    return `<button class="unstyled histogram-bar" type="button" data-hist-key="${esc(key)}">
+      <span class="histogram-bar-label">${labelHtml(key)}</span>
+      <span class="histogram-bar-track">${fill(list.length - fests, 'tour')}${fill(fests, 'festival')}</span>
+      <span class="histogram-bar-count">${list.length}</span>
     </button>`;
+  }).join('') || '<div class="empty-state" style="padding: 40px 0;"><h3>Keine Daten</h3><p>Bewerte Events, um Statistiken zu sehen.</p></div>';
+
+  if (_histClickWired.has(containerId)) return;
+  _histClickWired.add(containerId);
+  container.addEventListener('click', e => {
+    const bar = /** @type {HTMLElement} */ (/** @type {Element} */ (e.target).closest('[data-hist-key]'));
+    if (!bar) return;
+    if (_histOpen?.bar === bar) hideHistogramTooltip();
+    else showHistogramTooltip(bar, bar.dataset.histKey, _histRows[containerId].get(bar.dataset.histKey) || []);
   });
-
-  container.innerHTML = html || '<div class="empty-state" style="padding: 40px 0;"><h3>Keine Daten</h3><p>Bewerte Events, um Statistiken zu sehen.</p></div>';
-  if (!_histClickWired.has(container.id)) {
-    _histClickWired.add(container.id);
-    container.addEventListener('click', e => {
-      const bar = e.target.closest('[data-hist-key]');
-      if (!bar) return;
-      const tooltip = document.getElementById('histogram-tooltip');
-      if (tooltip.style.display === 'block' && _histActiveKey === bar.dataset.histKey) {
-        hideHistogramTooltip();
-        return;
-      }
-      _histActiveKey = bar.dataset.histKey;
-      let eventList = [];
-      try { eventList = JSON.parse(bar.dataset.histEvents || '[]'); } catch (_) {}
-      showHistogramTooltip(e, bar.dataset.histKey, eventList);
-    });
-  }
 }
 
 /**
- * Show the histogram tooltip listing the events behind one bar.
- * Positions it just below the hovered bar. Called from the inline
- * `onmouseenter`; main.js exposes it on `window`.
- * @param {MouseEvent} event
+ * Die Einträge hinter einem Balken direkt unter ihm zeigen, bei zu wenig Platz
+ * darüber. Das Fenster ist `position: fixed`: Es zählt nur die Lage im sichtbaren Bereich.
+ * @param {HTMLElement} bar
  * @param {string} key
- * @param {any[]} eventList
+ * @param {Row[]} rows
  */
-export function showHistogramTooltip(event, key, eventList) {
+function showHistogramTooltip(bar, key, rows) {
   const tooltip = document.getElementById('histogram-tooltip');
-  if (!eventList || eventList.length === 0) {
-    tooltip.style.display = 'none';
-    return;
-  }
-
-  const listHtml = eventList.map(e => `<div class="histogram-tooltip-item">${esc(e.title || 'Unbekannt')} (${esc(e.city || '')})</div>`).join('');
-  tooltip.innerHTML = `<div class="histogram-tooltip-title">${esc(String(key))}</div><div class="histogram-tooltip-list">${listHtml}</div>`;
+  tooltip.innerHTML = `<div class="histogram-tooltip-title">${esc(key)}</div><div class="histogram-tooltip-list">${rows.map(({ act, show: { c } }) =>
+    `<div class="histogram-tooltip-item">${[esc(act), dateText({ date: c.date }), esc(c.city)].filter(Boolean).join(' · ')}</div>`).join('')}</div>`;
   tooltip.style.display = 'block';
-
-  const bar = (event.target?.closest?.('.histogram-bar')) || event.target;
-  const rect = bar.getBoundingClientRect();
-  const tw = tooltip.offsetWidth;
-  let left = rect.left + window.scrollX;
-  left = Math.min(left, window.innerWidth - tw - 8);
-  left = Math.max(left, 8);
-  tooltip.style.left = left + 'px';
-  const top = Math.min(rect.bottom + window.scrollY + 8, window.innerHeight + window.scrollY - tooltip.offsetHeight - 8);
-  tooltip.style.top = top + 'px';
+  tooltip.scrollTop = 0;
+  const rect = bar.getBoundingClientRect(), gap = 8;
+  const below = rect.bottom + gap;
+  const top = below + tooltip.offsetHeight + gap <= window.innerHeight ? below : rect.top - gap - tooltip.offsetHeight;
+  tooltip.style.left = `${Math.max(gap, Math.min(rect.left, window.innerWidth - tooltip.offsetWidth - gap))}px`;
+  tooltip.style.top = `${Math.max(gap, top)}px`;
+  _histOpen = { bar, left: rect.left, top: rect.top };
 }
 
-/**
- * Hide the histogram tooltip. Called from the global outside-click + Escape
- * handlers (main.js) and the delegated bar-click toggle; main.js also
- * exposes it on `window`.
- */
+/** Beim Scrollen schließen, sobald der Balken nicht mehr dort ist, wo die Einträge stehen. */
+function closeMovedTooltip() {
+  if (!_histOpen) return;
+  const { left, top } = _histOpen.bar.getBoundingClientRect();
+  if (Math.abs(left - _histOpen.left) + Math.abs(top - _histOpen.top) > 4) hideHistogramTooltip();
+}
+
+/** Hide the histogram tooltip (also called by main.js on outside click and Escape). */
 export function hideHistogramTooltip() {
   document.getElementById('histogram-tooltip').style.display = 'none';
-  _histActiveKey = null;
+  _histOpen = null;
 }
