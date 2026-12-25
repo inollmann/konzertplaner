@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.1
+
+- Shows: Der Hinweis auf unbewertete Events nennt nur noch Events, für die du Tickets gekauft hast.
+- Das Suchfeld oben heißt jetzt kurz „Eventim-Suche“ und ist am Handy etwas breiter.
+
 ## 0.8.0
 
 - Song des Monats: Eine Leiste oben im Tab „Freunde“ zeigt, welche Songs du noch nicht gehört

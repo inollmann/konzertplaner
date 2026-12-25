@@ -48,15 +48,14 @@ let _histOpen = null;
 const byText = (a, b) => a.localeCompare(b, 'de');
 const OPEN_DATE = 'Datum offen';
 
-/** Nur gemerkt, nirgends ein Ticket: Dort war man vermutlich nicht. */
-function onlyWatched(ev) {
-  const tags = (ev.event_type === 'festival' ? [ev] : ev.concerts).flatMap(c => c.tags || []);
-  return tags.includes('watchlist') && !tags.includes('tickets');
+/** Eigenes Ticket für mindestens einen Termin? Sonst war man vermutlich nicht dort. */
+function hasTicket(ev) {
+  return (ev.event_type === 'festival' ? [ev] : ev.concerts).some(c => (c.tags || []).includes('tickets'));
 }
 
 /**
  * Events der gewählten Art: `rated` mit mindestens einer Bewertung, `unrated`
- * vergangene ganz ohne.
+ * vergangene mit eigenem Ticket ganz ohne.
  * @returns {{rated: Show[], unrated: Show[]}}
  */
 function collectShows() {
@@ -73,7 +72,7 @@ function collectShows() {
     const price = parseFloat(c.price);
     const show = { ev, fest, c, heads, acts, title: (fest ? ev.name : heads.join(' + ')) || 'Ohne Titel', price: Number.isNaN(price) ? null : price };
     if (acts.length) rated.push(show);
-    else if (isEventPast(ev, todayIso) && !onlyWatched(ev)) unrated.push(show);
+    else if (isEventPast(ev, todayIso) && hasTicket(ev)) unrated.push(show);
   }
   return { rated, unrated };
 }

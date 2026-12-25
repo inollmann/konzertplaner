@@ -31,7 +31,7 @@ Vom Nutzer abgenommen am 25.12.2026 („A und B kombinieren“).
 - Unter der Bedienleiste ein ruhiger, einzeiliger Kasten: „3 vergangene Events sind noch nicht bewertet“ (Einzahl: „1 vergangenes Event ist noch nicht bewertet“). Antippen klappt eine Liste auf (Datum, Titel, Stadt; neueste zuerst). Antippen eines Events öffnet die **Detailansicht**, weil dort bewertet wird.
 - Gemeint sind vergangene Events, bei denen sich etwas bewerten lässt und **kein einziger** Act bewertet ist. Ist mindestens einer bewertet, kein Hinweis: Supports kann man verpasst haben.
 - Vergangen heißt: genau dann, wenn die Detailansicht das Bewerten anbietet.
-- Kein Hinweis auf Events, die nur auf der Merkliste stehen (eigene Markierung `watchlist` und nirgends `tickets`): Dort war man vermutlich nicht. Ganz ohne Markierung zählt das Event mit.
+- Nur Events mit eigener Markierung `tickets` („Tickets gekauft“) an mindestens einem Termin. Ohne Markierung oder nur auf der Merkliste: kein Hinweis (seit 0.8.1).
 - Kein Hinweis auf Festivals ohne eingetragene Bands: Dort gibt es nichts zu bewerten.
 - Folgt dem Umschalter „Alle / Konzerte / Festivals“. Ohne solche Events ist der Kasten nicht da. Er erscheint auch, wenn noch gar nichts bewertet ist.
 - Nach einer Bewertung verschwindet das Event sofort aus der Liste; der Kasten bleibt dabei aufgeklappt.

@@ -2031,18 +2031,25 @@ input.search-input::placeholder { color: var(--muted); }
 
 /* ─── Phone breakpoint ────────────────────────────────────────────── */
 @media (max-width: 480px) {
-  /* Header: tighten gap */
-  header { gap: var(--space-4); }
-  .header-left { gap: var(--space-5); }
-
-  /* Logo: smaller */
-  .logo { font-size: var(--display-md); letter-spacing: var(--ls-display); }
+  /* Kopfzeile rückt zusammen, damit „Eventim-Suche“ ins Suchfeld passt. */
+  header, .header-left, .header-right { gap: var(--space-3); }
+  .logo { font-size: var(--display-md); letter-spacing: 1px; }
+  input.search-input { padding-left: 28px; padding-right: var(--space-2); }
+  input.search-input::placeholder { font-size: 13px; }
 
   /* Timeline/Road: hide event-skip buttons on very small screens */
   .timeline-today-btn { font-size: 11px; padding: 2px 8px; }
 
   /* Poster wall: kleinerer Abstand */
   .poster-wall { gap: var(--space-4); }
+}
+
+/* Schmale Handys: Der Text sagt schon „Suche“, die Lupe macht ihm Platz. */
+@media (max-width: 400px) {
+  .logo { font-size: 1.1rem; }
+  .search-wrap .search-glass { display: none; }
+  input.search-input { padding-left: var(--space-3); }
+  input.search-input::placeholder { font-size: 12px; }
 }
 
 /* ─── Unrecognized venues (map tab) ────────────────────────────────── */
