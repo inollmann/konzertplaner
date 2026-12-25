@@ -16,6 +16,7 @@ import { avatarHtml, avatarStackHtml, eventPeople, concertPeople, peopleText } f
 import { loadNotifications } from './notif-sync.js';
 import { renderSongs } from './songs.js';
 import { icon } from './icons.js';
+import { flip, glide } from './motion.js';
 
 /** @typedef {import('./access.js').Person} Person */
 /** @typedef {{friends: any[], incoming: any[], outgoing: any[], others: any[]}} FriendLists */
@@ -152,7 +153,10 @@ function setHtml(id, html) {
 function draw() {
   const scrolled = $('friends-who')?.scrollLeft;
   setHtml('friends-people', peopleHtml());
-  setHtml('friends-feed', feedHtml());
+  const cards = feedHtml(), box = $('friends-feed');
+  if (box && _html.get(box) !== cards) {
+    flip(box, '.friend-card', card => card.dataset.friendEvent, () => setHtml('friends-feed', cards));
+  }
   if (scrolled) $('friends-who')?.scrollTo(scrolled, 0);
   const people = $('friends-people');
   const feed = $('friends-feed');
@@ -268,7 +272,10 @@ export function openFriendsTab() {
 // ── Feed ──────────────────────────────────────────────────────────────
 
 /** @param {'upcoming'|'past'} when */
-export function setFriendsWhen(when) { _when = when; draw(); }
+export function setFriendsWhen(when) {
+  _when = when;
+  glide(() => $('friends-feed')?.querySelector('.list-when'), draw);
+}
 
 /** @param {string} who ID eines Freundes, leer = alle */
 export function setFriendsWho(who) { _who = who; draw(); }

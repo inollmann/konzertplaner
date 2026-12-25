@@ -19,6 +19,7 @@ import { fetchAll, apiCall } from './api.js';
 import { getLocationCity, getPreferredCities } from './tools.js';
 import { icon } from './icons.js';
 import { festivalFromEventim, tourFromEventim } from './event-convert.js';
+import { pop } from './motion.js';
 
 let _searchTimeout = null;
 let _currentSearchPage = 1;
@@ -250,6 +251,8 @@ export function toggleConcert(i) {
   if (_selectedConcerts.has(i)) _selectedConcerts.delete(i);
   else _selectedConcerts.add(i);
   renderConcertSelection();
+  // Die Liste ist neu gezeichnet: nur der eben gesetzte Haken springt auf.
+  pop(document.querySelector(`[data-concert-idx="${i}"] .check-box .ic`));
 }
 
 /** Toggle between all-selected and none-selected; re-renders. */

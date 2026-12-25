@@ -29,12 +29,17 @@ import { reloadCatalogue, apiCall } from './api.js';
 import { openNotifEventModal } from './notifications.js';
 import { geocodeCity } from './map.js';
 import { icon } from './icons.js';
+import { expand, flip, resize } from './motion.js';
 
 const FAV_WIDE_BREAKPOINT = 1000;   // px; below this the accordion layout is used
 const NEARBY_RADIUS_KM = 75;
 
 let _favSearchTimeout = null;
 let _favListWired = false;
+/** Stand der gezeichneten Karten und je Karte der Inhalt darin. */
+let _drawnCards = '';
+/** @type {WeakMap<Element, string>} */
+const _drawnBodies = new WeakMap();
 let _favDetailWired = false;
 let _favResizeT = null;
 let _favLayoutWide = _isWideLayout();
@@ -53,8 +58,10 @@ function _homeCity() { return (state.locationSettings.city || '').trim(); }
  * Render the favourites list: empty state when no followed artists,
  * otherwise one card per followed artist. On wide layouts the cards are
  * bare headers (the body lives in `#fav-detail`); on narrow layouts each
- * card carries its own inline `.fav-events-body` (accordion). Always
- * re-renders the detail panel afterwards so the two stay in sync.
+ * card carries its own inline `.fav-events-body` (accordion). As long as
+ * the artists stay the same, only the changed card is touched, so its body
+ * can unfold smoothly. Always re-renders the detail panel afterwards so the
+ * two stay in sync.
  */
 export async function renderFavourites() {
   const el = document.getElementById('fav-list');
@@ -88,6 +95,7 @@ export async function renderFavourites() {
 
   const followed = state.artists.filter(a => a.followed && a.id);
   if (!followed.length) {
+    _drawnCards = '';
     el.innerHTML = `<div class="empty-state">
       <div class="icon">${icon('star-filled')}</div><h3>Keine Favoriten</h3>
       <p>Füge Artists über „Artist hinzufügen" hinzu.</p>
@@ -95,8 +103,34 @@ export async function renderFavourites() {
     renderFavDetail();
     return;
   }
-  el.innerHTML = followed.map(a => buildFavCard(a)).join('');
+  const cards = JSON.stringify([_isWideLayout(), followed]);
+  if (cards === _drawnCards && el.children.length === followed.length) {
+    followed.forEach((a, i) => updateFavCard(el.children[i], a));
+  } else {
+    _drawnCards = cards;
+    flip(el, '.fav-card', card => card.id, () => { el.innerHTML = followed.map(a => buildFavCard(a)).join(''); });
+  }
   renderFavDetail();
+}
+
+/** Zustand einer stehenden Karte nachziehen: Auswahl, auf- oder zugeklappt, Inhalt. */
+function updateFavCard(card, a) {
+  const cs = state.favCardState[a.id] || {};
+  const body = card.querySelector('.fav-events-body');
+  if (!body) { card.classList.toggle('selected', state.favSelectedId === a.id); return; }
+  const wasOpen = card.classList.contains('open'), open = !!cs.open;
+  card.classList.toggle('open', open);
+  if (!open) {
+    if (wasOpen) expand(body, false);
+    return;
+  }
+  const html = buildFavConcertsBody(a, cs);
+  const fill = () => {
+    if (_drawnBodies.get(body) === html) return;
+    _drawnBodies.set(body, html);
+    body.innerHTML = html;
+  };
+  if (wasOpen) { if (_drawnBodies.get(body) !== html) resize(body, fill); } else { fill(); expand(body, true); }
 }
 
 /**
@@ -131,7 +165,7 @@ export function buildFavCard(a) {
   const bodyHtml = isOpen ? buildFavConcertsBody(a, cs) : '';
   return `<div class="fav-card ${isOpen?'open':''}" id="fav-card-${esc(a.id)}">
     ${header}
-    <div class="fav-events-body">${bodyHtml}</div>
+    <div class="fav-events-body"${isOpen ? '' : ' hidden'}>${bodyHtml}</div>
   </div>`;
 }
 

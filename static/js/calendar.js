@@ -17,6 +17,7 @@ import { localIso, esc } from './utils.js';
 import { eventVisible } from './filters.js';
 import { showPopover, hidePopover } from './ui.js';
 import { renderYearStrip } from './year-strip.js';
+import { slideIn } from './motion.js';
 
 /**
  * Render the month grid for `state.calYear` / `state.calMonth`. Tours are
@@ -100,7 +101,8 @@ export function renderCalendar() {
 
 /**
  * Move the calendar view by `d` months (negative = backwards), wrapping the
- * year at the month boundaries, then re-render. Bound to the ‹ / › buttons.
+ * year at the month boundaries, then re-render. The day cells slide in from
+ * the paging direction. Bound to the ‹ / › buttons.
  * @param {number} d months to advance (may be negative)
  */
 export function calNav(d) {
@@ -108,4 +110,5 @@ export function calNav(d) {
   if (state.calMonth > 11) { state.calMonth = 0; state.calYear++; }
   if (state.calMonth < 0)  { state.calMonth = 11; state.calYear--; }
   renderCalendar();
+  for (const cell of document.querySelectorAll('#cal-grid .cal-cell')) slideIn(cell, { x: 20 * Math.sign(d) });
 }

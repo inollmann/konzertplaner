@@ -71,6 +71,7 @@ The available project skills are stored in `.agents/skills`.
 | `state.js` | Central mutable `state` object (avoids ES module read-only binding limitation) + `getEvent(id)` + `today` |
 | `utils.js` | Pure helpers: `esc`, `localIso`, `parseDate`, `fmtDate*`, `fmtPrice`, `dlBlob`, `eventLatestDate`, `eventEarliestDate`, `pipColor`, `venueMapHtml` |
 | `nav.js` | Floating navigation (`plans/navigation.md`): moves menu and bell between header and rail, hides the phone bar behind the on-screen keyboard |
+| `motion.js` | Building blocks for transitions (`glide`, `flip`, `expand`, `resize`, `slideIn`, `play`, `pop`; spec: `plans/animationen.md`). Knows nothing about the app; without `Element.animate` or with reduced motion only the end state applies |
 | `theme.js` | Runtime theming, color presets, design panel |
 | `ui.js` | Generic DOM: modals, drawer, `switchTab`, lightbox, poster, popover |
 | `api.js` | Data fetch/persist: `fetchAll`, `deleteEvent`, `patchEvent`, `reloadCatalogue`, tags, follow |
@@ -197,7 +198,7 @@ CI (`.github/workflows/ci.yml`) runs on every push to `main` and on PRs across s
 - **Lint (ruff)**: `uv run ruff check` + `uv run ruff format --check`
 - **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 785 tests; 8 e2e tests deselected by default via `-m "not e2e"`
 - **Typecheck (tsc)**: `npx tsc --noEmit` (uses `tsconfig.json`, `checkJs: true`)
-- **Tests (vitest)**: `npm test` — 396 tests across `static/js/*.test.js`
+- **Tests (vitest)**: `npm test` — 412 tests across `static/js/*.test.js`
 - **E2E (Playwright)**: `uv run pytest -m e2e` (chromium)
 - **Docker build**: `docker build .`
 

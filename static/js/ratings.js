@@ -14,6 +14,7 @@ import { state, getEvent } from './state.js';
 import { artistKey, esc, eventActs, fmtDateShort, jsArg, localIso, pipColor, ratedConcert } from './utils.js';
 import { icon } from './icons.js';
 import { saveRating } from './api.js';
+import { play, SPRING } from './motion.js';
 
 /** Persist `state.ratings` to localStorage (instant UI cache) and push the
  *  changed rating to the server (debounced) so it syncs across devices. */
@@ -46,6 +47,17 @@ export function setRating(eventId, act, val) {
   state.ratings[eventId][act] = val;
   persistRating(eventId, act, val);
   refreshAfterRating(eventId);
+  springPips(act, val);
+}
+
+/** Gewählte Balken der gerade bewerteten Band federn der Reihe nach hoch. */
+function springPips(act, val) {
+  for (const row of document.querySelectorAll('#detail-panel .rating-row')) {
+    if (row.querySelector('.rating-label').textContent !== act) continue;
+    [...row.querySelectorAll('.rating-pip')].slice(0, val).forEach((pip, i) => {
+      play(pip, [{ scale: '1 .4' }, { scale: '1 1.5', offset: .5 }, { scale: '1 1' }], { duration: 200, delay: i * 15, easing: SPRING, fill: 'backwards' });
+    });
+  }
 }
 
 /**

@@ -11,6 +11,8 @@
 import { state } from './state.js';
 import { esc, fmtDateLong, fmtPrice, imgUrl, jsArg } from './utils.js';
 import { icon } from './icons.js';
+import { RAIL } from './nav.js';
+import { glide, slideIn } from './motion.js';
 
 /**
  * Es gibt nur eine Filterleiste, sie hängt in der Zeile des Tabs, der sie braucht.
@@ -34,17 +36,33 @@ function placeFilterBar(tab) {
  * @param {HTMLElement} el the clicked tab button
  */
 export function switchTab(tab, el) {
+  const tabs = [...document.querySelectorAll('.tab')];
+  const last = tabs.findIndex(t => t.classList.contains('active'));
+  const changed = state.currentTab !== tab;
   state.currentTab = tab;
-  document.querySelectorAll('.tab').forEach(t => {
+  glide(() => document.getElementById('tabs'), () => tabs.forEach(t => {
     t.classList.toggle('active', t === el);
     if (t === el) t.setAttribute('aria-current', 'page');
     else t.removeAttribute('aria-current');
-  });
+  }));
   for (const key of ['list', 'calendar', 'map', 'shows', 'favourites', 'friends']) {
     document.getElementById('tab-' + key).style.display = key === tab ? 'block' : 'none';
   }
   placeFilterBar(tab);
+  if (changed) enterPanel(document.getElementById('tab-' + tab), tabs.indexOf(el) < last ? -1 : 1);
   window.dispatchEvent(new CustomEvent('tabchange', { detail: tab }));
+}
+
+/**
+ * Inhalt eines Tabs in Richtung des Wechsels hereingleiten lassen: am Handy
+ * seitlich, neben der Säule senkrecht. Bewegt werden die Teile, nicht `<main>`:
+ * das schneidet ab, damit die Seite dabei nicht breiter oder länger wird.
+ * @param {HTMLElement} main
+ * @param {1|-1} dir
+ */
+function enterPanel(main, dir) {
+  const way = window.matchMedia?.(RAIL).matches ? { y: 14 * dir } : { x: 14 * dir };
+  for (const part of main.children) slideIn(part, way);
 }
 
 /**
@@ -154,7 +172,9 @@ export function showPopover(e, c) {
   }
   // Am rechten und unteren Rand nach links bzw. über den Auslöser ausweichen.
   x = Math.max(8, Math.min(x, window.innerWidth - p.offsetWidth - 8));
-  if (y + p.offsetHeight > window.innerHeight - 8) y = Math.max(8, above - p.offsetHeight);
+  const flipped = y + p.offsetHeight > window.innerHeight - 8;
+  if (flipped) y = Math.max(8, above - p.offsetHeight);
+  p.style.transformOrigin = flipped ? 'left bottom' : 'left top';
   p.style.left = x + 'px';
   p.style.top = y + 'px';
   p.classList.add('vis');
