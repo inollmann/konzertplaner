@@ -13,6 +13,7 @@
   Touren zeigen höchstens vier Termine, deine markierten zuerst; der Rest steht in der Detailansicht.
 - Neue Navigation: Am Handy schwebt unten eine durchscheinende Leiste mit Symbolen, auf Tablet und
   Computer steht links eine Säule mit Menü, Tabs, Benachrichtigungen und deinem Profilbild.
+- Die Kopfzeile bleibt beim Scrollen stehen. Das Datum über der Straße ist auch im hellen Design lesbar.
 - Filter sehen überall gleich aus. In „Shows“ sind Gruppierung und Sortierung jetzt zwei Menüs.
 - Fehlt ein Support an einem Termin, steht das direkt dort („ohne …“). Wählst du bei einem Termin
   alle Supports ab, gilt er als „ohne Support“.

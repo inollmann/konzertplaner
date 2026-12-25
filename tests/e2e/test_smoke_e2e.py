@@ -50,6 +50,9 @@ def test_phone_bar_does_not_cover_content(page, live_server):
     page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
     card, bar = last.bounding_box(), page.locator("#tabs").bounding_box()
     assert card["y"] + card["height"] + 12 <= bar["y"]
+    # The header stays in place even at the end of a long page.
+    assert page.evaluate("window.scrollY") > 0
+    assert page.locator("header").bounding_box()["y"] == 0
 
 
 def test_empty_state_shown(page, live_server):
