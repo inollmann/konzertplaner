@@ -26,3 +26,15 @@ Vom Nutzer abgenommen am 25.12.2026 („A und B kombinieren“).
 ## Allgemein
 - Zeile und Karte sind bedienbare Knöpfe und öffnen wie bisher das Event. Favoriten stehen in der Akzentfarbe wie in der Konzertliste.
 - Gleiche Preis- und Datumsformate wie in der Konzertliste. Datumsangaben ohne Zeitzonenfehler (`parseDate`).
+
+## Hinweis auf unbewertete Events
+- Unter der Bedienleiste ein ruhiger, einzeiliger Kasten: „3 vergangene Events sind noch nicht bewertet“ (Einzahl: „1 vergangenes Event ist noch nicht bewertet“). Antippen klappt eine Liste auf (Datum, Titel, Stadt; neueste zuerst). Antippen eines Events öffnet die **Detailansicht**, weil dort bewertet wird.
+- Gemeint sind vergangene Events, bei denen sich etwas bewerten lässt und **kein einziger** Act bewertet ist. Ist mindestens einer bewertet, kein Hinweis: Supports kann man verpasst haben.
+- Vergangen heißt: genau dann, wenn die Detailansicht das Bewerten anbietet.
+- Kein Hinweis auf Events, die nur auf der Merkliste stehen (eigene Markierung `watchlist` und nirgends `tickets`): Dort war man vermutlich nicht. Ganz ohne Markierung zählt das Event mit.
+- Kein Hinweis auf Festivals ohne eingetragene Bands: Dort gibt es nichts zu bewerten.
+- Folgt dem Umschalter „Alle / Konzerte / Festivals“. Ohne solche Events ist der Kasten nicht da. Er erscheint auch, wenn noch gar nichts bewertet ist.
+- Nach einer Bewertung verschwindet das Event sofort aus der Liste; der Kasten bleibt dabei aufgeklappt.
+
+## Künstlerkarte
+- Bewertungen in der Karte und im Katalog zählen wie hier: einmal je Event, mit dem maßgeblichen Termin (`ratedConcert`), alle Headliner. Gemeinsame Auswertung statt doppeltem Code.

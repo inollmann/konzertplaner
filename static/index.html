@@ -256,6 +256,15 @@
     </div>
   </div>
   <div class="shows-container">
+    <!-- Hinweis auf vergangene Events ohne Bewertung -->
+    <div class="unrated" id="shows-unrated" hidden>
+      <button class="unrated-toggle" type="button" aria-expanded="false" aria-controls="shows-unrated-list">
+        <svg class="ic" aria-hidden="true"><use href="#i-star"/></svg>
+        <span class="unrated-text"></span>
+        <svg class="ic unrated-chevron" aria-hidden="true"><use href="#i-chevron-right"/></svg>
+      </button>
+      <div class="unrated-list" id="shows-unrated-list" role="group" aria-label="Noch nicht bewertet" hidden></div>
+    </div>
     <!-- Histograms -->
     <div class="histograms-section">
       <div class="histogram-card">

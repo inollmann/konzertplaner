@@ -1,5 +1,6 @@
 import { state } from './state.js';
-import { hideHistogramTooltip, ratedConcert, renderShows } from './shows.js';
+import { hideHistogramTooltip, renderShows } from './shows.js';
+import { ratedConcert } from './utils.js';
 import { buildDetailHTML } from './list.js';
 import { setShowsCategory, setShowsSort, setShowsTypeFilter } from './filters.js';
 
@@ -27,7 +28,8 @@ beforeAll(() => {
     ${field('shows-group', ['none', 'event', 'venue', 'city', 'artist', 'year'])}
     ${field('shows-sort', ['rating-desc', 'rating-asc', 'date-desc', 'date-asc', 'price-desc', 'price-asc', 'alpha'])}
     <div id="histogram-ratings"></div><div id="histogram-years"></div><div id="histogram-cities"></div>
-    <div id="histogram-tooltip"></div><div id="shows-list"></div>`;
+    <div id="histogram-tooltip"></div><div id="shows-list"></div>
+    <div id="shows-unrated" hidden><button aria-expanded="false"><span class="unrated-text"></span></button><div id="shows-unrated-list" hidden></div></div>`;
 });
 beforeEach(() => { state.artists = []; state.authEnabled = false; state.user = null; });
 
@@ -236,5 +238,108 @@ describe('Diagramme', () => {
     place(bar, 100);
     window.dispatchEvent(new Event('scroll'));
     expect(tooltip().style.display).toBe('none');
+  });
+});
+
+describe('Hinweis auf unbewertete Events', () => {
+  const box = () => document.getElementById('shows-unrated');
+  const list = () => document.getElementById('shows-unrated-list');
+  const toggle = () => box().querySelector('button');
+  const hint = () => (box().hidden ? '' : text(toggle()));
+  const one = '1 vergangenes Event ist noch nicht bewertet';
+  const past = (id, extra = {}) => tour(id, 'A', [C('2023-01-01', { support_present: ['S1', 'S2'], ...extra })]);
+
+  it('counts only events without a single rating', () => {
+    show([past('t')], {});
+    expect(hint()).toBe(one);
+    show([past('t'), past('u'), fest('f', ['F'])], { x: { A: 5 } });
+    expect(hint()).toBe('3 vergangene Events sind noch nicht bewertet');
+    show([past('t')], { t: { S2: 4 } });
+    expect(hint()).toBe('');
+    show([past('t')], { t: { A: 9, S1: 8, S2: 7 } });
+    expect(hint()).toBe('');
+    show([past('t')], { t: { A: null } }); // zurückgesetzt
+    expect(hint()).toBe(one);
+  });
+
+  it('leaves out watched-only events, but not those without a tag', () => {
+    show([past('t', { tags: ['watchlist'] }), fest('f', ['F'], { tags: ['watchlist'] })], {});
+    expect(hint()).toBe('');
+    show([past('t', { tags: [] })], {});
+    expect(hint()).toBe(one);
+    show([past('t', { tags: ['watchlist', 'tickets'] })], {});
+    expect(hint()).toBe(one);
+    show([tour('t', 'A', [C('2023-01-01', { tags: ['watchlist'] }), C('2023-01-02', { tags: ['tickets'] })])], {});
+    expect(hint()).toBe(one);
+  });
+
+  it('leaves out what cannot be rated', () => {
+    show([fest('f', [])], {});
+    expect(hint()).toBe('');
+    const open = [
+      tour('a', 'A', [C('2023-01-01'), C('2999-01-01')]), // läuft noch
+      tour('b', 'A', [C('')]),
+      tour('c', 'A', []),
+      fest('f', ['F'], { end_date: '2999-01-01' }),
+    ];
+    show(open, {});
+    expect(hint()).toBe('');
+    // Dieselbe Grenze wie in der Detailansicht.
+    for (const ev of [...open, past('t'), fest('g', ['F'])]) {
+      show([ev], {});
+      expect(hint() !== '').toBe(buildDetailHTML(ev).includes('rating-row'));
+    }
+  });
+
+  it('follows the type filter and shows without any rating', () => {
+    const events = [past('t'), past('u'), fest('f', ['F'])];
+    show(events, {}, { type: 'festival' });
+    expect(hint()).toBe(one);
+    show(events, {}, { type: 'tour' });
+    expect(hint()).toBe('2 vergangene Events sind noch nicht bewertet');
+    expect(text(document.querySelector('#shows-list h3'))).toBe('Keine bewerteten Shows');
+  });
+
+  it('lists date, title and city, newest first, and opens the detail view', () => {
+    window.openDetail = vi.fn();
+    show([past('t'), fest('f', ['F']), tour('u', ['A', 'B'], [C('2022-01-01'), C('2022-01-02', { city: 'Wien', tags: ['tickets'] })])], {});
+    expect(all('.unrated-row').map(r => [text(r.querySelector('.ur-title')), ...[...r.querySelectorAll('.ur-meta > *')].map(text)])).toEqual([
+      ['Open Air', '13.–16. Aug. 2023', 'Wacken'], ['A', '1. Jan. 2023', 'Köln'], ['A + B', '2. Jan. 2022', 'Wien'],
+    ]);
+    document.querySelectorAll('.ur-title')[1].dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(window.openDetail.mock.calls).toEqual([['t']]);
+  });
+
+  it('stays open after a rating, keeps the focus and disappears when nothing is left', () => {
+    const events = [past('t'), past('u'), past('v')];
+    show(events, {});
+    expect([toggle().getAttribute('aria-expanded'), list().hidden]).toEqual(['false', true]);
+    toggle().click();
+    const rows = () => /** @type {any[]} */ (all('.unrated-row'));
+    rows()[1].focus();
+    renderShows();
+    expect(document.activeElement).toBe(rows()[1]);
+    state.ratings = { u: { A: 8 } };
+    renderShows();
+    expect([toggle().getAttribute('aria-expanded'), list().hidden]).toEqual(['true', false]);
+    expect(rows().map(r => r.dataset.eventId)).toEqual(['t', 'v']);
+    expect(document.activeElement).toBe(rows()[1]);
+    expect(texts('.sr-act')).toEqual(['A']);
+    state.ratings = { t: { S1: 1 }, u: { A: 8 }, v: { A: 2 } };
+    renderShows();
+    expect(hint()).toBe('');
+    state.ratings = { t: { S1: 1 }, u: {}, v: { A: 2 } };
+    renderShows();
+    expect([hint(), list().hidden]).toEqual([one, false]);
+    toggle().click();
+    expect([toggle().getAttribute('aria-expanded'), list().hidden]).toEqual(['false', true]);
+  });
+
+  it('escapes everything', () => {
+    const x = '<img src=x onerror=alert(1)>"\'';
+    show([tour(`t${x}`, x, [C('2023-01-01', { city: x, venue: x })]), fest(`f${x}`, [x], { name: x, city: x })], {});
+    expect(box().querySelectorAll('img, [onerror]')).toHaveLength(0);
+    expect(/** @type {any[]} */ (all('.unrated-row')).map(r => r.dataset.eventId)).toEqual([`f${x}`, `t${x}`]);
+    expect(texts('.ur-title')).toEqual([x, x]);
   });
 });

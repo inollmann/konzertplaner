@@ -302,6 +302,46 @@ export function ratableActs(tour, concert) {
   return [...new Set([].concat(tour.artist || [], concert.artist || [], concert.support_present || []).filter(Boolean))];
 }
 
+/**
+ * Alle Acts eines Events, die sich bewerten lassen: Headliner, Supports in der
+ * Reihenfolge der Tour, beim Festival die Bands.
+ * @param {any} ev
+ * @returns {string[]}
+ */
+export function eventActs(ev) {
+  if (ev.event_type === 'festival') return [...new Set((ev.bands_to_watch || []).filter(Boolean))];
+  const acts = new Set((ev.concerts || []).flatMap(c => ratableActs(ev, c)));
+  return [...new Set([].concat(ev.artist || [], ev.support || [], ...acts))].filter(act => acts.has(act));
+}
+
+/** Ist ein Termin (oder Festival) vorbei? Ohne Datum nie. */
+export function isDone(c, todayIso) {
+  const end = c.end_date || c.date;
+  return !!end && end < todayIso;
+}
+
+/**
+ * Ist das ganze Event vorbei? Erst dann bietet die Detailansicht das Bewerten an.
+ * @param {any} ev
+ * @param {string} todayIso
+ */
+export function isEventPast(ev, todayIso) {
+  const latest = eventLatestDate(ev);
+  return !!latest && latest < todayIso;
+}
+
+/**
+ * Termin, zu dem die Bewertungen eines Events zählen: der erste vergangene mit
+ * eigenem Ticket, sonst der erste vergangene, sonst der erste überhaupt.
+ * @param {any[]} concerts
+ * @param {string} todayIso
+ */
+export function ratedConcert(concerts, todayIso) {
+  const sorted = [...concerts].sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
+  const past = sorted.filter(c => isDone(c, todayIso));
+  return past.find(c => (c.tags || []).includes('tickets')) || past[0] || sorted[0];
+}
+
 /** Vergleichsform eines Artist-Namens. */
 export const artistKey = name => String(name || '').trim().toLowerCase();
 

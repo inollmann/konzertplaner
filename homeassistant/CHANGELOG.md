@@ -19,6 +19,10 @@
   oder Jahr. „Nach Event“ zeigt je Show eine Karte mit Poster und allen bewerteten Acts. Die
   Diagramme liegen am Handy nebeneinander zum Wischen, ihre Einträge öffnen sich direkt am Balken.
 - Shows: Eine Bewertung zählt je Event nur noch einmal, auch bei Touren mit mehreren Terminen.
+- Shows: Ein Hinweis zeigt vergangene Events, bei denen du noch keinen Act bewertet hast. Aufgeklappt
+  führt jedes direkt zum Bewerten.
+- Artist-Karte: Auch hier steht jede Bewertung nur noch einmal je Event, und bei Touren mit mehreren
+  Headlinern zählen alle.
 - Shows: Bei Touren mit mehreren Headlinern erscheinen alle. In der Detailansicht lassen sie sich jetzt
   auch alle bewerten.
 - Fehlt ein Support an einem Termin, steht das direkt dort („ohne …“). Wählst du bei einem Termin

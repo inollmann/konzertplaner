@@ -3,28 +3,29 @@
 //
 // Vorgabe: plans/shows.md. Eine Bewertung gehört zu Event + Act
 // (`state.ratings[eventId][act] = 1..10`) und erscheint genau einmal.
-// `ratedShows()` sammelt je Event den maßgeblichen Termin und die
+// `collectShows()` sammelt je Event den maßgeblichen Termin und die
 // bewerteten Acts. Daraus entstehen Zeilen je Act oder, bei „Nach Event“,
-// Karten je Show, dazu die Diagramme über der Liste.
+// Karten je Show, dazu die Diagramme über der Liste. Vergangene Events ganz
+// ohne Bewertung stehen im Hinweis unter der Bedienleiste.
 //
 // Art, Gruppierung und Sortierung liegen in filters.js. Die Filter der
 // Konzertliste gelten hier nicht.
 //
 // Klicks laufen über Listener auf den Containern. Ein Event öffnet das
 // globale `openEventModal(ev)` (globals.js), sonst entstünde ein
-// Kreisimport. `hideHistogramTooltip` ruft auch main.js auf (Klick
+// Kreisimport; der Hinweis öffnet die Detailansicht (`openDetail`). `hideHistogramTooltip` ruft auch main.js auf (Klick
 // daneben, Escape).
 // ══════════════════════════════════════════════════════════════════════
 
 import { state, getEvent } from './state.js';
-import { esc, fmtDateLong, fmtDateShort, fmtPrice, favouriteCheck, imgUrl, localIso, parseDate, pipColor, ratableActs } from './utils.js';
+import { esc, fmtDateLong, fmtDateShort, fmtPrice, favouriteCheck, imgUrl, localIso, parseDate, pipColor, eventActs, isEventPast, ratedConcert } from './utils.js';
 import { getShowsType, getShowsCategory, getShowsSort } from './filters.js';
 import { icon } from './icons.js';
-import { getRating } from './ratings.js';
-import { actHtml, actListHtml, favText, isDone, isRange } from './list.js';
+import { ratedActs } from './ratings.js';
+import { actHtml, actListHtml, favText, isRange } from './list.js';
 
 /**
- * Ein Event mit mindestens einer Bewertung.
+ * Ein Event mit Acts, die sich bewerten lassen.
  * @typedef {object} Show
  * @property {any} ev
  * @property {boolean} fest
@@ -32,10 +33,11 @@ import { actHtml, actListHtml, favText, isDone, isRange } from './list.js';
  * @property {string[]} heads Headliner, beim Festival leer
  * @property {string} title
  * @property {number|null} price
- * @property {{act: string, rating: number}[]} acts in der Reihenfolge des Events
+ * @property {{act: string, rating: number}[]} acts bewertete, in der Reihenfolge des Events
  */
 /** @typedef {{act: string, rating: number, show: Show}} Row */
 
+let _unratedWired = false;
 let _showsClickWired = false;
 const _histClickWired = new Set();
 /** Einträge hinter den Balken, je Diagramm. @type {Record<string, Map<string, Row[]>>} */
@@ -46,40 +48,34 @@ let _histOpen = null;
 const byText = (a, b) => a.localeCompare(b, 'de');
 const OPEN_DATE = 'Datum offen';
 
+/** Nur gemerkt, nirgends ein Ticket: Dort war man vermutlich nicht. */
+function onlyWatched(ev) {
+  const tags = (ev.event_type === 'festival' ? [ev] : ev.concerts).flatMap(c => c.tags || []);
+  return tags.includes('watchlist') && !tags.includes('tickets');
+}
+
 /**
- * Termin, zu dem die Bewertungen eines Events zählen: der erste vergangene mit
- * eigenem Ticket, sonst der erste vergangene, sonst der erste überhaupt.
- * @param {any[]} concerts
- * @param {string} todayIso
+ * Events der gewählten Art: `rated` mit mindestens einer Bewertung, `unrated`
+ * vergangene ganz ohne.
+ * @returns {{rated: Show[], unrated: Show[]}}
  */
-export function ratedConcert(concerts, todayIso) {
-  const sorted = [...concerts].sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
-  const past = sorted.filter(c => isDone(c, todayIso));
-  return past.find(c => (c.tags || []).includes('tickets')) || past[0] || sorted[0];
-}
-
-/** Acts eines Events: Headliner, Supports in der Reihenfolge der Tour, beim Festival die Bands. */
-function eventActs(ev, heads) {
-  if (ev.event_type === 'festival') return [...new Set((ev.bands_to_watch || []).filter(Boolean))];
-  const acts = new Set((ev.concerts || []).flatMap(c => ratableActs(ev, c)));
-  return [...new Set([...heads, ...(ev.support || []), ...acts])].filter(act => acts.has(act));
-}
-
-/** Alle Events mit Bewertung, die zur gewählten Art passen. @returns {Show[]} */
-function ratedShows() {
+function collectShows() {
   const type = getShowsType(), todayIso = localIso(new Date());
-  return state.allEvents.flatMap(ev => {
+  /** @type {Show[]} */ const rated = [];
+  /** @type {Show[]} */ const unrated = [];
+  for (const ev of state.allEvents) {
     const fest = ev.event_type === 'festival';
-    if (type !== 'both' && (type === 'festival') !== fest) return [];
+    if (type !== 'both' && (type === 'festival') !== fest) continue;
+    if (!eventActs(ev).length) continue;
     const heads = fest ? [] : [].concat(ev.artist || []).filter(Boolean);
-    const acts = eventActs(ev, heads)
-      .map(act => ({ act, rating: Math.round(Number(getRating(String(ev.id), act))) }))
-      .filter(a => a.rating >= 1 && a.rating <= 10);
-    if (!acts.length) return [];
+    const acts = ratedActs(ev);
     const c = fest ? ev : ratedConcert(ev.concerts, todayIso);
     const price = parseFloat(c.price);
-    return [{ ev, fest, c, heads, acts, title: (fest ? ev.name : heads.join(' + ')) || 'Ohne Titel', price: Number.isNaN(price) ? null : price }];
-  });
+    const show = { ev, fest, c, heads, acts, title: (fest ? ev.name : heads.join(' + ')) || 'Ohne Titel', price: Number.isNaN(price) ? null : price };
+    if (acts.length) rated.push(show);
+    else if (isEventPast(ev, todayIso) && !onlyWatched(ev)) unrated.push(show);
+  }
+  return { rated, unrated };
 }
 
 /** Vergleich mit Richtung; fehlende Werte stehen immer hinten. */
@@ -149,7 +145,45 @@ function headerHtml(title, n, one, many) {
   return title ? `<div class="list-month-header"><span>${esc(title)}</span><small>${n} ${n === 1 ? one : many}</small></div>` : '';
 }
 
-/** Render the Shows tab: list (rows or cards) and histograms. */
+/**
+ * Hinweis auf vergangene Events ohne jede Bewertung. Knopf und Liste bleiben beim
+ * Neuzeichnen stehen, damit Aufklappen, Fokus und Scrollstand erhalten bleiben.
+ * @param {Show[]} shows
+ */
+function renderUnrated(shows) {
+  const box = document.getElementById('shows-unrated');
+  const toggle = box.querySelector('button'), list = document.getElementById('shows-unrated-list');
+  if (!_unratedWired) {
+    _unratedWired = true;
+    toggle.addEventListener('click', () => {
+      list.hidden = !list.hidden;
+      toggle.setAttribute('aria-expanded', String(!list.hidden));
+    });
+    list.addEventListener('click', e => {
+      const row = /** @type {HTMLElement} */ (/** @type {Element} */ (e.target).closest('[data-event-id]'));
+      if (row) window.openDetail?.(row.dataset.eventId);
+    });
+  }
+  box.hidden = !shows.length;
+  toggle.querySelector('.unrated-text').textContent = shows.length === 1
+    ? '1 vergangenes Event ist noch nicht bewertet'
+    : `${shows.length} vergangene Events sind noch nicht bewertet`;
+
+  const rows = () => /** @type {HTMLElement[]} */ ([...list.children]);
+  const active = /** @type {HTMLElement} */ (document.activeElement);
+  const index = rows().indexOf(active);
+  list.innerHTML = sortItems(shows, 'date-desc', { show: s => s, name: s => s.title, ratings: () => [] }).map(({ ev, c, title }) =>
+    `<button class="unrated-row" type="button" data-event-id="${esc(ev.id)}" aria-label="${esc(`${title}. ${whenWhereText(c)}`)}">
+      <span class="ur-title">${esc(title)}</span>
+      <span class="ur-meta"><span>${dateText(c)}</span>${c.city ? `<span>${esc(c.city)}</span>` : ''}</span>
+    </button>`).join('');
+  if (index < 0) return;
+  // Der Fokus bleibt auf dem Event oder rückt auf das nächste.
+  const left = rows();
+  (left.find(r => r.dataset.eventId === active.dataset.eventId) || left[Math.min(index, left.length - 1)])?.focus({ preventScroll: true });
+}
+
+/** Render the Shows tab: hint, list (rows or cards) and histograms. */
 export function renderShows() {
   const container = document.getElementById('shows-list');
   if (!_showsClickWired) {
@@ -163,7 +197,8 @@ export function renderShows() {
   }
   hideHistogramTooltip();
 
-  const shows = ratedShows();
+  const { rated: shows, unrated } = collectShows();
+  renderUnrated(unrated);
   const rows = shows.flatMap(show => show.acts.map(a => ({ ...a, show })));
   renderHistograms(rows);
   if (!rows.length) {

@@ -414,6 +414,35 @@ header {
 
 /* ─── Shows Tab ───────────────────────────────────────────────────── */
 .shows-container { padding: 0; }
+/* Hinweis auf vergangene Events ohne Bewertung, zum Aufklappen */
+.unrated { margin-bottom: var(--space-8); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
+.unrated[hidden], .unrated-list[hidden] { display: none; }
+.unrated button { width: 100%; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background var(--dur-fast); }
+.unrated button:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.unrated button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius-lg); }
+.unrated .unrated-toggle { display: flex; align-items: center; gap: var(--space-5); min-height: 44px; padding: var(--space-4) var(--space-7); font-size: 14px; }
+.unrated-toggle .ic { flex-shrink: 0; color: var(--muted); }
+.unrated-text { flex: 1; min-width: 0; text-wrap: balance; }
+.unrated-chevron { transition: transform var(--dur-fast); }
+[aria-expanded="true"] > .unrated-chevron { transform: rotate(90deg); }
+/* Sechseinhalb Zeilen: Die angeschnittene zeigt, dass es weitergeht. */
+.unrated-list { max-height: 286px; overflow-y: auto; scrollbar-width: thin; border-top: 1px solid var(--border); }
+.unrated .unrated-row { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) 190px; align-items: center; column-gap: var(--space-9); min-height: 44px; padding: var(--space-4) var(--space-7); }
+.unrated-row + .unrated-row { border-top: 1px solid var(--border); }
+.ur-title, .ur-meta > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ur-title { font: 400 19px/1.2 'Bebas Neue', sans-serif; letter-spacing: .6px; }
+.ur-meta { display: contents; font-size: var(--text-sm); color: var(--muted); }
+.ur-meta > * { grid-row: 1; grid-column: 2; }
+.ur-meta > :first-child { grid-column: 3; text-align: right; }
+@media (max-width: 900px) {
+  /* Titel, darunter Datum · Stadt */
+  .unrated-list { max-height: 322px; }
+  .unrated .unrated-row { grid-template-columns: minmax(0, 1fr); row-gap: var(--space-1); min-height: 56px; }
+  .ur-meta { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ur-meta > * + *::before { content: " · "; }
+}
+/* Ohne Stern passt der Satz am Handy in eine Zeile. */
+@media (max-width: 640px) { .unrated-toggle .ic:first-child { display: none; } }
 .histograms-section {
   display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-8); margin-bottom: var(--space-10);
 }

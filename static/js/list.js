@@ -18,7 +18,7 @@
 // ══════════════════════════════════════════════════════════════════════
 
 import { state, getEvent } from './state.js';
-import { esc, localIso, parseDate, fmtDateShort, fmtDateLong, fmtPrice, wallLayout, eventLatestDate, eventEarliestDate, venueMapHtml, nextUpcomingDate, daysBetween, fmtCountdown, fmtMonthHeader, concertLineup, ratableActs, favouriteCheck, favouritesFirst, jsArg, safeUrl, imgUrl } from './utils.js';
+import { esc, localIso, parseDate, fmtDateShort, fmtDateLong, fmtPrice, wallLayout, eventLatestDate, eventEarliestDate, venueMapHtml, nextUpcomingDate, daysBetween, fmtCountdown, fmtMonthHeader, concertLineup, ratableActs, isDone, isEventPast, favouriteCheck, favouritesFirst, jsArg, safeUrl, imgUrl } from './utils.js';
 import { isMe, nameList, otherMembers, sharingEnabled } from './access.js';
 import { avatarStackHtml, concertPeople, eventPeople, peopleText, showsPeople } from './avatar.js';
 import { ownRequestsHtml, duplicateHintHtml } from './sharing.js';
@@ -269,11 +269,6 @@ function lineupDiff(all, { supports, assumed }) {
   if (assumed || !missing.length) return null;
   if (!supports.length) return { word: 'ohne Support', names: [] };
   return supports.length < missing.length ? { word: 'nur mit', names: supports } : { word: 'ohne', names: missing };
-}
-
-export function isDone(c, todayIso) {
-  const end = c.end_date || c.date;
-  return !!end && end < todayIso;
 }
 
 export const isRange = c => !!c.date && c.end_date > c.date;
@@ -558,7 +553,7 @@ export function buildDetailHTML(ev) {
 
   if (ev.event_type === 'festival') {
     const todayIsoF = localIso(new Date());
-    const evIsPastF = !!(eventLatestDate(ev) && eventLatestDate(ev) < todayIsoF);
+    const evIsPastF = isEventPast(ev, todayIsoF);
     const allBandsF = ev.bands_to_watch||[];
     const d = parseDate(ev.date);
     const endLabel = ev.end_date ? `<div class="date-end">${icon('arrow-right')} ${fmtDateShort(ev.end_date)}</div>` : '';
@@ -629,7 +624,7 @@ export function buildDetailHTML(ev) {
   // Tour
   const concerts = ev.concerts || [];
   const todayIso2 = localIso(new Date());
-  const evIsPast2 = !!(eventLatestDate(ev) && eventLatestDate(ev) < todayIso2);
+  const evIsPast2 = isEventPast(ev, todayIso2);
   const concHtml = concerts.map(c => {
     const d = parseDate(c.date);
     const endLabel = c.end_date ? `<div class="date-end">${icon('arrow-right')} ${fmtDateShort(c.end_date)}</div>` : '';
