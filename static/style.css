@@ -426,7 +426,7 @@ header {
 .unrated-chevron { transition: transform var(--dur-fast); }
 [aria-expanded="true"] > .unrated-chevron { transform: rotate(90deg); }
 /* Sechseinhalb Zeilen: Die angeschnittene zeigt, dass es weitergeht. */
-.unrated-list { max-height: 286px; overflow-y: auto; scrollbar-width: thin; border-top: 1px solid var(--border); }
+.unrated-list { max-height: 286px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted) 60%, transparent) transparent; border-top: 1px solid var(--border); }
 .unrated .unrated-row { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) 190px; align-items: center; column-gap: var(--space-9); min-height: 44px; padding: var(--space-4) var(--space-7); }
 .unrated-row + .unrated-row { border-top: 1px solid var(--border); }
 .ur-title, .ur-meta > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -486,7 +486,11 @@ button.histogram-bar:focus-visible { outline-offset: -2px; }
   .histograms-section::-webkit-scrollbar { display: none; }
   .histogram-card { flex: 0 0 86%; max-width: 420px; scroll-snap-align: start; }
   /* Sechseinhalb Balken: Der angeschnittene zeigt, dass es weitergeht. */
-  .histogram-bars { max-height: 206px; overflow-y: auto; scrollbar-width: thin; }
+  .histogram-bars {
+    max-height: 206px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted) 60%, transparent) transparent;
+    /* Die Scrollleiste liegt im Rand der Karte, nicht über den Zahlen. */
+    margin-right: calc(-1 * var(--space-8)); padding-right: var(--space-8);
+  }
 }
 .histogram-tooltip {
   position: fixed; background: var(--surface); border: 1px solid var(--border);
@@ -2031,18 +2035,25 @@ input.search-input::placeholder { color: var(--muted); }
 
 /* ─── Phone breakpoint ────────────────────────────────────────────── */
 @media (max-width: 480px) {
-  /* Header: tighten gap */
-  header { gap: var(--space-4); }
-  .header-left { gap: var(--space-5); }
-
-  /* Logo: smaller */
-  .logo { font-size: var(--display-md); letter-spacing: var(--ls-display); }
+  /* Kopfzeile rückt zusammen, damit „Eventim-Suche“ ins Suchfeld passt. */
+  header, .header-left, .header-right { gap: var(--space-3); }
+  .logo { font-size: var(--display-md); letter-spacing: 1px; }
+  input.search-input { padding-left: 28px; padding-right: var(--space-2); }
+  input.search-input::placeholder { font-size: 13px; }
 
   /* Timeline/Road: hide event-skip buttons on very small screens */
   .timeline-today-btn { font-size: 11px; padding: 2px 8px; }
 
   /* Poster wall: kleinerer Abstand */
   .poster-wall { gap: var(--space-4); }
+}
+
+/* Schmale Handys: Der Text sagt schon „Suche“, die Lupe macht ihm Platz. */
+@media (max-width: 400px) {
+  .logo { font-size: 1.1rem; }
+  .search-wrap .search-glass { display: none; }
+  input.search-input { padding-left: var(--space-3); }
+  input.search-input::placeholder { font-size: 12px; }
 }
 
 /* ─── Unrecognized venues (map tab) ────────────────────────────────── */

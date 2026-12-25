@@ -247,12 +247,15 @@ describe('Hinweis auf unbewertete Events', () => {
   const toggle = () => box().querySelector('button');
   const hint = () => (box().hidden ? '' : text(toggle()));
   const one = '1 vergangenes Event ist noch nicht bewertet';
-  const past = (id, extra = {}) => tour(id, 'A', [C('2023-01-01', { support_present: ['S1', 'S2'], ...extra })]);
+  /** Mit eigenem Ticket, wenn nichts anderes angegeben ist. */
+  const CT = (date, extra) => C(date, { tags: ['tickets'], ...extra });
+  const festT = (id, bands, extra) => fest(id, bands, { tags: ['tickets'], ...extra });
+  const past = (id, extra = {}) => tour(id, 'A', [CT('2023-01-01', { support_present: ['S1', 'S2'], ...extra })]);
 
   it('counts only events without a single rating', () => {
     show([past('t')], {});
     expect(hint()).toBe(one);
-    show([past('t'), past('u'), fest('f', ['F'])], { x: { A: 5 } });
+    show([past('t'), past('u'), festT('f', ['F'])], { x: { A: 5 } });
     expect(hint()).toBe('3 vergangene Events sind noch nicht bewertet');
     show([past('t')], { t: { S2: 4 } });
     expect(hint()).toBe('');
@@ -262,37 +265,35 @@ describe('Hinweis auf unbewertete Events', () => {
     expect(hint()).toBe(one);
   });
 
-  it('leaves out watched-only events, but not those without a tag', () => {
-    show([past('t', { tags: ['watchlist'] }), fest('f', ['F'], { tags: ['watchlist'] })], {});
+  it('names only events with an own ticket', () => {
+    show([past('t', { tags: [] }), past('u', { tags: ['watchlist'] }), fest('f', ['F']), fest('g', ['F'], { tags: ['watchlist'] })], {});
     expect(hint()).toBe('');
-    show([past('t', { tags: [] })], {});
-    expect(hint()).toBe(one);
     show([past('t', { tags: ['watchlist', 'tickets'] })], {});
     expect(hint()).toBe(one);
-    show([tour('t', 'A', [C('2023-01-01', { tags: ['watchlist'] }), C('2023-01-02', { tags: ['tickets'] })])], {});
+    show([tour('t', 'A', [C('2023-01-01'), C('2023-01-02', { tags: ['tickets'] })])], {});
     expect(hint()).toBe(one);
   });
 
   it('leaves out what cannot be rated', () => {
-    show([fest('f', [])], {});
+    show([festT('f', [])], {});
     expect(hint()).toBe('');
     const open = [
-      tour('a', 'A', [C('2023-01-01'), C('2999-01-01')]), // läuft noch
-      tour('b', 'A', [C('')]),
+      tour('a', 'A', [CT('2023-01-01'), CT('2999-01-01')]), // läuft noch
+      tour('b', 'A', [CT('')]),
       tour('c', 'A', []),
-      fest('f', ['F'], { end_date: '2999-01-01' }),
+      festT('f', ['F'], { end_date: '2999-01-01' }),
     ];
     show(open, {});
     expect(hint()).toBe('');
     // Dieselbe Grenze wie in der Detailansicht.
-    for (const ev of [...open, past('t'), fest('g', ['F'])]) {
+    for (const ev of [...open, past('t'), festT('g', ['F'])]) {
       show([ev], {});
       expect(hint() !== '').toBe(buildDetailHTML(ev).includes('rating-row'));
     }
   });
 
   it('follows the type filter and shows without any rating', () => {
-    const events = [past('t'), past('u'), fest('f', ['F'])];
+    const events = [past('t'), past('u'), festT('f', ['F'])];
     show(events, {}, { type: 'festival' });
     expect(hint()).toBe(one);
     show(events, {}, { type: 'tour' });
@@ -302,7 +303,7 @@ describe('Hinweis auf unbewertete Events', () => {
 
   it('lists date, title and city, newest first, and opens the detail view', () => {
     window.openDetail = vi.fn();
-    show([past('t'), fest('f', ['F']), tour('u', ['A', 'B'], [C('2022-01-01'), C('2022-01-02', { city: 'Wien', tags: ['tickets'] })])], {});
+    show([past('t'), festT('f', ['F']), tour('u', ['A', 'B'], [C('2022-01-01'), CT('2022-01-02', { city: 'Wien' })])], {});
     expect(all('.unrated-row').map(r => [text(r.querySelector('.ur-title')), ...[...r.querySelectorAll('.ur-meta > *')].map(text)])).toEqual([
       ['Open Air', '13.–16. Aug. 2023', 'Wacken'], ['A', '1. Jan. 2023', 'Köln'], ['A + B', '2. Jan. 2022', 'Wien'],
     ]);
@@ -337,7 +338,7 @@ describe('Hinweis auf unbewertete Events', () => {
 
   it('escapes everything', () => {
     const x = '<img src=x onerror=alert(1)>"\'';
-    show([tour(`t${x}`, x, [C('2023-01-01', { city: x, venue: x })]), fest(`f${x}`, [x], { name: x, city: x })], {});
+    show([tour(`t${x}`, x, [CT('2023-01-01', { city: x, venue: x })]), festT(`f${x}`, [x], { name: x, city: x })], {});
     expect(box().querySelectorAll('img, [onerror]')).toHaveLength(0);
     expect(/** @type {any[]} */ (all('.unrated-row')).map(r => r.dataset.eventId)).toEqual([`f${x}`, `t${x}`]);
     expect(texts('.ur-title')).toEqual([x, x]);
