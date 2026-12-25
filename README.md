@@ -126,7 +126,7 @@ Jedes Konto kann seinen Freunden pro Monat einen Song empfehlen. Man wählt ihn 
 YOUTUBE_API_KEY='…' python main.py
 ```
 
-Ein Rechnungskonto ist nicht nötig, Kosten entstehen nicht: Sind die 100 Suchen pro Tag verbraucht, lehnt YouTube weitere ab. Das Home-Assistant-Add-on hat dafür die Option `youtube_api_key`. An YouTube und MusicBrainz gehen bei der Suche nur Interpret und Titel.
+Ein Rechnungskonto ist nicht nötig, Kosten entstehen nicht: Sind die 100 Suchen pro Tag verbraucht, lehnt YouTube weitere ab. Das Home-Assistant-Add-on hat dafür die Option `youtube_api_key`. An YouTube und MusicBrainz gehen bei der Suche nur Interpret und Titel. Vorschaubilder lädt der Server, der Browser verbindet sich erst beim Abspielen mit YouTube.
 
 ---
 

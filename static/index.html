@@ -964,10 +964,11 @@
 
 <!-- Friends tab -->
 <main id="tab-friends" style="display:none">
+  <nav id="song-stories" aria-label="Songs deiner Freunde" onclick="songClick(event)" hidden></nav>
   <div class="friends-layout">
     <aside id="friends-people" aria-label="Personen"></aside>
     <div class="friends-main">
-      <section id="friends-songs" aria-labelledby="songs-heading" onclick="songClick(event)" hidden>
+      <section id="friends-songs" aria-labelledby="songs-heading" onclick="songClick(event)" onauxclick="songClick(event)" hidden>
         <div class="songs-head">
           <h2 id="songs-heading">Song des Monats</h2>
           <div class="songs-months">

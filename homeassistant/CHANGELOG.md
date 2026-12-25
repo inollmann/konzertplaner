@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.1
+
+- Song des Monats: Eine Leiste oben im Tab „Freunde“ zeigt, welche Songs du noch nicht gehört
+  hast (farbiger Rand, vorne) und welche schon (grauer Rand). Antippen springt zum Song. Als
+  gehört gilt er, sobald du ihn abspielst oder auf YouTube öffnest. Das siehst nur du.
+- Karten und Suchtreffer zeigen das Vorschaubild des Videos. Es kommt über deinen eigenen
+  Server, der Browser verbindet sich weiterhin erst beim Abspielen mit YouTube.
+- Karten in einer Reihe sind gleich hoch.
+
 ## 0.7.0
 
 - Setlists in der Eventkarte: was gespielt wurde, oder vor dem Konzert, was voraussichtlich

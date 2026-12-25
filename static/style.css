@@ -2042,12 +2042,14 @@ input.search-input::placeholder { color: var(--muted); }
 .songs-months { display: flex; align-items: center; gap: var(--space-4); font-size: var(--text-sm); }
 #songs-month { min-width: 112px; text-align: center; }
 .songs-months [aria-disabled="true"] { opacity: .35; cursor: default; }
-#songs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: var(--space-6); align-items: start; }
+#songs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: var(--space-6); }
 .song-card {
-  min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-8); padding: var(--space-6) var(--space-7);
+  min-width: 0; display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-6) var(--space-7);
+  scroll-margin-top: calc(var(--header-h) + var(--space-6));
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
 }
-.song-card > :is(div:not(.song-player), p) { flex: 1 1 100%; min-width: 0; }
+.song-card.is-target { outline: 2px solid var(--accent); outline-offset: 2px; }
+.song-card > .btn-sm { align-self: flex-start; }
 .song-card.is-next { grid-column: 1 / -1; border: 1px dashed var(--muted); }
 .song-next-title { flex: 1; min-width: 0; font: 400 var(--display-sm)/1.2 'Bebas Neue', sans-serif; letter-spacing: var(--ls-display); }
 .song-question { font-size: var(--text-md); color: var(--text); line-height: 1.5; }
@@ -2055,15 +2057,31 @@ input.search-input::placeholder { color: var(--muted); }
 .songs-start { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-8); font-size: var(--text-sm); color: var(--muted); line-height: 1.5; }
 .songs-start p { flex: 1 1 260px; }
 .song-card.is-mine { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
-.song-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
+.song-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); min-height: 32px; }
 .song-person { flex: 1; min-width: 0; font-size: var(--text-sm); color: var(--muted); overflow-wrap: anywhere; }
 .song-title { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
 .song-comment { font-size: 14px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; white-space: pre-line; }
+.song-card > a { align-self: flex-start; margin-top: auto; }
 .song-card > a, .song-fallback a { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 32px; font-size: var(--text-sm); color: var(--link); }
 :is(#friends-songs, #song-modal) .btn-sm { min-height: 32px; font-family: inherit; }
-:is(#friends-songs, #song-modal) :is(button, a, summary, input[type=radio], iframe):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.song-player:has(iframe) { flex: 1 1 100%; min-width: 0; }
-.is-next .song-player iframe { max-width: 480px; }
+:is(#friends-songs, #song-modal) :is(button, a, summary, input[type=radio], iframe, .song-card):focus-visible, .story:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.song-thumb, .song-novideo { width: 100%; aspect-ratio: 16 / 9; border-radius: var(--radius-md); }
+.song-thumb { position: relative; display: block; padding: 0; overflow: hidden; background: var(--surface3); border: none; cursor: pointer; }
+/* Das Bild ist 4:3 mit schwarzen Balken, der Zuschnitt auf 16:9 entfernt sie. */
+.song-thumb img, .story-img img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.song-play {
+  position: absolute; inset: 0; margin: auto; width: 48px; height: 48px; display: grid; place-items: center;
+  border-radius: var(--radius-full); background: rgb(0 0 0 / .65); color: #fff; font-size: 22px; transition: background .15s, color .15s;
+}
+.song-thumb:hover .song-play { background: var(--accent); color: var(--btn-text); }
+.song-novideo { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-3); background: var(--surface2); color: var(--muted); font-size: var(--text-sm); }
+.song-novideo .ic { font-size: 28px; }
+@media (min-width: 700px) {
+  /* Bild links, alles andere rechts untereinander; die letzte Zeile nimmt den Rest der Bildhöhe. */
+  .is-next:has(> .song-player, > .song-novideo) { display: grid; grid-template: repeat(5, auto) 1fr / min(360px, 45%) minmax(0, 1fr); column-gap: var(--space-7); align-items: start; }
+  .is-next > :is(.song-player, .song-novideo) { grid-area: 1 / 1 / -1 / 2; }
+  .is-next:has(> .song-player, > .song-novideo) > :not(.song-player, .song-novideo) { grid-column: 2; }
+}
 /* Kleiner als 200 px erlaubt YouTube den Player nicht. */
 .song-player iframe { display: block; width: 100%; aspect-ratio: 16 / 9; min-height: 200px; border: none; border-radius: var(--radius-md); background: #000; }
 .songs-info, .song-status { font-size: var(--text-sm); color: var(--muted); line-height: 1.5; }
@@ -2071,9 +2089,11 @@ input.search-input::placeholder { color: var(--muted); }
 .song-status:empty, #song-results:empty { display: none; }
 #song-search { align-self: flex-start; }
 #song-search:disabled { opacity: .5; cursor: default; }
-.song-candidate { padding: var(--space-6) var(--space-7); margin-bottom: var(--space-4); background: var(--surface2); border: 1px solid transparent; border-radius: var(--radius-md); }
+.song-candidate { padding: var(--space-6) var(--space-7); margin-bottom: var(--space-4); background: var(--surface2); border: 1px solid transparent; border-radius: var(--radius-md); display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: var(--space-4) var(--space-6); align-items: start; }
+.song-candidate:has(iframe) { grid-template-columns: minmax(0, 1fr); }
+.song-candidate .song-play { width: 36px; height: 36px; font-size: 18px; }
 .song-candidate:has(:checked) { border-color: var(--accent); }
-.song-candidate label { display: flex; align-items: flex-start; gap: var(--space-5); margin-bottom: var(--space-4); font-size: 14px; color: var(--text); text-transform: none; letter-spacing: 0; cursor: pointer; }
+.song-candidate label { display: flex; align-items: flex-start; gap: var(--space-5); margin: 0; font-size: 14px; color: var(--text); text-transform: none; letter-spacing: 0; cursor: pointer; }
 .song-candidate label > span { min-width: 0; overflow-wrap: anywhere; }
 .song-candidate input { flex-shrink: 0; width: 16px; height: 16px; margin-top: 2px; accent-color: var(--accent); }
 .song-candidate-title, .song-candidate .acc-row-sub { display: block; }
@@ -2082,4 +2102,18 @@ input.search-input::placeholder { color: var(--muted); }
 .song-fallback[hidden] { display: none; }
 .song-legal { font-size: 12px; color: var(--muted); }
 .song-legal a { color: var(--link); }
-.song-player .btn-sm, #song-search { background: var(--surface3); color: var(--text); }
+#song-search { background: var(--surface3); color: var(--text); }
+
+/* Leiste über dem Tab: ungehörte Songs mit Akzentring vorn, gehörte dünn und grau dahinter. */
+#song-stories { display: flex; gap: var(--space-6); margin-bottom: var(--space-8); padding: 4px 4px var(--space-2); overflow-x: auto; scrollbar-width: none; }
+#song-stories::-webkit-scrollbar { display: none; }
+#song-stories[hidden] { display: none; }
+.story { flex: 0 0 88px; min-width: 0; padding: 0; background: none; border: none; border-radius: var(--radius-md); color: var(--text); font-family: inherit; font-size: 12px; cursor: pointer; }
+.story-ring { position: relative; display: block; width: 76px; height: 76px; margin: 0 auto var(--space-3); padding: 3px; border: 3px solid var(--accent); border-radius: var(--radius-full); }
+.story-img { position: relative; display: grid; place-items: center; width: 100%; height: 100%; overflow: hidden; border-radius: var(--radius-full); background: var(--surface3); color: var(--muted); font-size: 24px; }
+/* Im quadratischen Ausschnitt blieben die schwarzen Balken sonst sichtbar. */
+.story-img img { transform: scale(1.35); }
+.story .avatar { position: absolute; left: -6px; bottom: -4px; border-radius: var(--radius-full); box-shadow: 0 0 0 3px var(--bg); }
+.story-name { display: block; overflow: hidden; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+.story.is-heard { color: var(--muted); }
+.is-heard .story-ring { padding: 4px; border: 2px solid color-mix(in srgb, var(--muted) 55%, transparent); }

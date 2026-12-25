@@ -274,6 +274,17 @@ class SongPick(SQLModel, table=True):
     updated_at: datetime = _tz_datetime(default_factory=_utcnow)
 
 
+class SongHeard(SQLModel, table=True):
+    """`user_id` has listened to the song `owner_id` picked. Only for `user_id`."""
+
+    __tablename__ = "song_heard"
+
+    user_id: str = Field(primary_key=True)
+    owner_id: str = Field(primary_key=True)
+    month: str = Field(primary_key=True)  # 'YYYY-MM'
+    heard_at: datetime = _tz_datetime(default_factory=_utcnow)
+
+
 class SetlistCache(SQLModel, table=True):
     """Short-lived answers of web services (`services.py`)."""
 

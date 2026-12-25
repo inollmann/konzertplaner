@@ -54,13 +54,15 @@ class Pace:
             self._next = time.monotonic() + self._seconds
 
 
-def fetch(url: str, headers: dict[str, str]) -> bytes:
+def fetch(
+    url: str, headers: dict[str, str], limit: int = _MAX_JSON, timeout: float = _TIMEOUT
+) -> bytes:
     """The body of `url`; raises OSError (with `code` for HTTP errors), ValueError
     or HTTPException on failure."""
     headers = {"Accept": "application/json", "User-Agent": "concert-planner/1.0"} | headers
-    with _opener.open(urllib.request.Request(url, headers=headers), timeout=_TIMEOUT) as r:
-        data = r.read(_MAX_JSON + 1)
-        if len(data) > _MAX_JSON:
+    with _opener.open(urllib.request.Request(url, headers=headers), timeout=timeout) as r:
+        data = r.read(limit + 1)
+        if len(data) > limit:
             raise OSError("response too large")
         return data
 

@@ -27,6 +27,7 @@ from models import (
     Friendship,
     Image,
     Notification,
+    SongHeard,
     SongPick,
     TicketRequest,
     User,
@@ -390,12 +391,14 @@ def delete_user(user_id: str, acting_id: str) -> None:
             EventTag,
             Notification,
             ArtistFollow,
+            SongHeard,
             SongPick,
             UserKv,
             UserSession,
             UserInvite,
         ):
             s.execute(delete(model).where(model.user_id == user_id))
+        s.execute(delete(SongHeard).where(SongHeard.owner_id == user_id))
         for model, column in (
             (Notification, "actor_id"),
             (EventMember, "added_by"),

@@ -15,7 +15,7 @@ import db
 import events
 import services
 import songs
-from models import Notification, SetlistCache, SongPick
+from models import Notification, SetlistCache, SongHeard, SongPick
 
 KEY = "geheimer-schluessel"
 NOW = datetime(2026, 12, 15, 12, tzinfo=UTC)
@@ -525,6 +525,7 @@ def test_pick_becomes_visible_with_the_month(web, people, clock):
         "can_start": True,
         "mine": None,
         "friends": [],
+        "stories": [],
         "months": [MONTH],
     }
     assert listed(ann) == before
@@ -537,8 +538,10 @@ def test_pick_becomes_visible_with_the_month(web, people, clock):
     clock[0] = JANUARY
     after = {"month": NEXT, "current": NEXT, "next": {"month": "2027-02", "song": None}}
     after |= {"months": [NEXT]}
-    assert listed(ann) == after | {"can_start": False, "mine": mine, "friends": []}
-    assert listed(bob) == after | {"can_start": True, "mine": None, "friends": [mine]}
+    assert listed(ann) == after | {"can_start": False, "mine": mine, "friends": [], "stories": []}
+    theirs = [mine | {"heard": False}]
+    after |= {"can_start": True, "mine": None}
+    assert listed(bob) == after | {"friends": theirs, "stories": theirs}
     people.ask("ann", "cat")  # not accepted yet
     for stranger in ("cat", "admin"):
         assert listed(people[stranger])["friends"] == [] and news(people[stranger]) == []
@@ -621,6 +624,155 @@ def test_disabled_friend(people):
     assert news(people["bob"]) == [READY]
     people["admin"].put(f"/api/users/{people.ids['ann']}", json={"disabled": True})
     assert listed(people["bob"])["friends"] == [] and news(people["bob"]) == []
+
+
+# ── Heard ─────────────────────────────────────────────────────────────────────
+
+
+def hear(people, name, owner, month=MONTH, status=200):
+    url = f"/api/songs/{month}/heard"
+    response = people[name].put(url, json={"user_id": people.ids[owner]})
+    assert response.status_code == status, response.text
+    return response.get_json()
+
+
+def heard_rows():
+    with db.session() as s:
+        return [(h.user_id, h.owner_id, h.month) for h in s.exec(select(SongHeard))]
+
+
+def test_heard_is_private(people):
+    people.befriend("cat", "ann")
+    people.befriend("cat", "bob")
+    pick(people["ann"], MONTH)
+    pick(people["bob"], MONTH)
+    before = {name: people[name].get("/api/songs").text for name in ("ann", "cat")}
+    for _ in range(2):  # as often as you like
+        assert hear(people, "bob", "ann") == {"ok": True}
+    assert heard_rows() == [(people.ids["bob"], people.ids["ann"], MONTH)]
+    [song] = listed(people["bob"])["friends"]
+    assert song["heard"] is True and listed(people["bob"])["stories"] == [song]
+    assert "heard" not in listed(people["bob"])["mine"]
+    assert {name: people[name].get("/api/songs").text for name in before} == before
+    assert people["ann"].get("/api/notifications").text.count("heard") == 0
+
+
+def test_heard_only_for_visible_songs_of_friends(people, clock):
+    pick(people["ann"], MONTH)
+    pick(people["ann"])
+    missing = hear(people, "bob", "cat", status=404)
+    assert hear(people, "bob", "ann", NEXT, status=404) == missing  # still secret
+    hear(people, "ann", "ann", status=404)
+    hear(people, "cat", "ann", status=404)
+    hear(people, "admin", "ann", status=404)
+    hear(people, "bob", "ann", "2026-13", status=400)
+    for body in ({}, {"user_id": 5}):
+        assert people["bob"].put(f"/api/songs/{MONTH}/heard", json=body).status_code == 400
+    assert heard_rows() == []
+    clock[0] = JANUARY
+    hear(people, "bob", "ann", NEXT)
+    hear(people, "bob", "ann", MONTH)
+
+
+def test_heard_after_the_song_or_the_friendship_is_gone(people):
+    pick(people["ann"], MONTH)
+    hear(people, "bob", "ann")
+    people["bob"].delete(f"/api/friends/{people.ids['ann']}")
+    hear(people, "bob", "ann", status=404)
+    assert listed(people["bob"])["stories"] == []
+    people.befriend("ann", "bob")
+    assert listed(people["bob"])["stories"][0]["heard"] is True
+    people["ann"].delete(f"/api/songs/{MONTH}")
+    assert listed(people["bob"])["stories"] == []
+    hear(people, "bob", "ann", status=404)
+
+
+@pytest.mark.parametrize("deleted", ["ann", "bob"])
+def test_heard_of_a_deleted_account(people, deleted):
+    pick(people["ann"], MONTH)
+    hear(people, "bob", "ann")
+    people["admin"].delete(f"/api/users/{people.ids[deleted]}")
+    assert heard_rows() == []
+
+
+def test_stories_while_browsing_an_old_month(people, clock):
+    people.befriend("cat", "bob")
+    pick(people["ann"], MONTH, title="Old")
+    pick(people["cat"], title="C")
+    pick(people["ann"], title="A")
+    pick(people["bob"])
+    clock[0] = JANUARY
+    hear(people, "bob", "ann", MONTH)
+    now, old = listed(people["bob"]), listed(people["bob"], MONTH)
+    assert [(s["title"], s["heard"]) for s in now["stories"]] == [("A", False), ("C", False)]
+    assert now["friends"] == now["stories"] == old["stories"]
+    assert [(s["title"], s["heard"]) for s in old["friends"]] == [("Old", True)]
+    assert (old["mine"], now["mine"]["title"]) == (None, "Song")
+
+
+# ── Preview images ────────────────────────────────────────────────────────────
+
+JPEG = b"\xff\xd8\xff\xe0picture"
+THUMB = f"/api/song-thumb/{VIDEO}"
+
+
+@pytest.fixture
+def image_server(monkeypatch):
+    """Answers instead of i.ytimg.com below `services.fetch`."""
+    server = {"body": JPEG, "error": None, "asked": []}
+
+    class Opener:
+        def open(self, request, timeout):
+            assert timeout <= 5
+            server["asked"].append((request.full_url, dict(request.header_items())))
+            if server["error"]:
+                raise server["error"]
+            return BytesIO(server["body"])
+
+    monkeypatch.setenv("YOUTUBE_API_KEY", KEY)
+    monkeypatch.setattr(services, "_opener", Opener())
+    return server
+
+
+def test_thumbnail(accounts, image_server):
+    response = accounts.admin.get(THUMB)
+    assert (response.status_code, response.data, response.mimetype) == (200, JPEG, "image/jpeg")
+    assert response.headers["Cache-Control"] == "private, max-age=86400"
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    [(url, headers)] = image_server["asked"]
+    assert url == f"https://i.ytimg.com/vi/{VIDEO}/hqdefault.jpg"
+    assert headers["Accept"] == "image/jpeg" and KEY not in str(headers)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"error": HTTPError("", 302, "", {}, None)},  # what a refused redirect becomes
+        {"error": HTTPError("", 404, "", {}, BytesIO(JPEG))},
+        {"error": TimeoutError()},
+        {"body": b"<html><script>"},
+        {"body": b""},
+        {"body": JPEG + b"x" * 1024 * 1024},
+    ],
+)
+def test_thumbnail_failures(accounts, image_server, answer):
+    image_server.update(answer)
+    response = accounts.admin.get(THUMB)
+    assert (response.status_code, response.mimetype) == (404, "application/json")
+    assert response.headers["Cache-Control"] == "no-store"
+
+
+@pytest.mark.parametrize(
+    "bad", ["kurz", "abcdefghijkl", "abcdefghij.", "abcdefghij%0A", "..%2Fabcdefgh"]
+)
+def test_thumbnail_needs_a_valid_id(accounts, image_server, bad):
+    assert accounts.admin.get(f"/api/song-thumb/{bad}").status_code == 404
+    assert image_server["asked"] == []
+
+
+def test_thumbnail_needs_a_login(accounts, app, image_server):
+    assert app.test_client().get(THUMB).status_code == 401
+    assert image_server["asked"] == []
 
 
 # ── Notifications ─────────────────────────────────────────────────────────────
@@ -781,6 +933,8 @@ def test_local_mode(client):
         ("POST", "/api/songs/search"),
         ("PUT", f"/api/songs/{MONTH}"),
         ("DELETE", f"/api/songs/{MONTH}"),
+        ("PUT", f"/api/songs/{MONTH}/heard"),
+        ("GET", f"/api/song-thumb/{VIDEO}"),
     ):
         response = client.open(url, method=method, json={})
         assert response.status_code == 404 and "Anmeldung" in response.get_json()["error"]
