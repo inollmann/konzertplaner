@@ -110,6 +110,12 @@ describe('tab', () => {
     expect(calls).toContainEqual(['/api/friends/requests', 'POST']);
   });
 
+  it('read-only view names dates without support', () => {
+    const ev = tour('t', ['2026-07-01', '2026-07-02'], [anna]);
+    ev.support = ['Op']; ev.concerts[1].no_support = true;
+    expect(friendEventHtml(ev).match(/ohne Support/g)).toHaveLength(1);
+  });
+
   it('read-only view escapes and shows no own actions', () => {
     const ev = tour('t', ['2026-07-01'], [anna]);
     ev.artist = [evil]; ev.concerts[0].venue = evil; ev.concerts[0].attendees = [{ ...anna, status: 'tickets' }];

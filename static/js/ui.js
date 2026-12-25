@@ -1,7 +1,7 @@
 // ══════════════════════════════════════════════════════════════════════
 // ui.js — generic DOM/UI helpers shared across modules
 //
-// Modal, drawer, lightbox, popover, poster and tab-switching plumbing.
+// Modal, drawer, lightbox, popover and tab-switching plumbing.
 // No domain logic lives here. switchTab updates DOM tab state and
 // state.currentTab, then dispatches a `tabchange` CustomEvent so main.js
 // can run the tab-specific renders (renderList/renderCalendar/initMap/…)
@@ -11,6 +11,19 @@
 import { state } from './state.js';
 import { esc, fmtDateLong, fmtPrice, imgUrl, jsArg } from './utils.js';
 import { icon } from './icons.js';
+
+/**
+ * Es gibt nur eine Filterleiste: in der Konzertliste steht sie in deren
+ * Bedienleiste, auf allen anderen Tabs unter der Tab-Leiste.
+ * @param {string} tab
+ */
+function placeFilterBar(tab) {
+  const bar = document.getElementById('filter-bar');
+  const slot = document.getElementById('list-filters');
+  if (!slot) return;
+  if (tab === 'list') slot.append(bar);
+  else document.getElementById('shows-filter-bar').before(bar);
+}
 
 /**
  * Activate a top-level tab: set `state.currentTab`, toggle `.active` on the
@@ -34,6 +47,7 @@ export function switchTab(tab, el) {
   document.getElementById('tab-shows').style.display      = tab === 'shows'      ? 'block' : 'none';
   document.getElementById('tab-favourites').style.display = tab === 'favourites' ? 'block' : 'none';
   document.getElementById('tab-friends').style.display    = tab === 'friends'    ? 'block' : 'none';
+  placeFilterBar(tab);
   document.getElementById('filter-bar').style.display =
     (tab === 'favourites' || tab === 'shows' || tab === 'friends') ? 'none' : 'flex';
   document.getElementById('shows-filter-bar').style.display =
@@ -103,20 +117,6 @@ export function closeDrawerOnBg(e) {
 /** Force-close the side drawer. */
 export function closeDrawer() {
   document.getElementById('drawer-backdrop').classList.remove('open');
-}
-
-/**
- * Build the HTML for an event poster, or a styled placeholder when no poster
- * is set. The poster img opens the lightbox on click.
- * @param {string} poster image UUID
- * @param {string} placeholder text/symbol for the placeholder tile
- * @returns {string}
- */
-export function posterEl(poster, placeholder) {
-  if (!poster) return `<div class="event-poster-placeholder">${placeholder}</div>`;
-  return `<img class="event-poster" src="${imgUrl(poster)}" alt=""
-    onclick="event.stopPropagation();openLightbox(${jsArg(imgUrl(poster))})" title="Poster vergrößern"
-    style="cursor:zoom-in">`;
 }
 
 /**

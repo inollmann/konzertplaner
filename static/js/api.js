@@ -429,6 +429,7 @@ export async function promptAddSupport(eventId, concertId) {
   if (!conc.support_present.includes(name.trim())) {
     conc.support_present.push(name.trim());
   }
+  conc.no_support = false;
   try {
     await patchEvent(ev);
     window.dispatchEvent(new CustomEvent('datachange'));

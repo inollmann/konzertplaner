@@ -360,7 +360,8 @@ function termHtml(item, acts, people, festival) {
       <div class="concert-venue">${esc(item.venue) || '–'}</div>
       <div class="concert-city">${icon('map-pin')} ${esc(item.city)}</div>
       ${item.time ? `<div class="concert-time">${icon('clock')} ${esc(item.time)} Uhr</div>` : ''}
-      ${acts.length ? `<div class="concert-support-acts">${acts.map(a => `<span class="act-chip">${esc(a)}</span>`).join('')}</div>` : ''}
+      ${acts.length ? `<div class="concert-support-acts">${acts.map(a => `<span class="act-chip">${esc(a)}</span>`).join('')}</div>`
+        : item.no_support ? '<div class="concert-support-acts" style="color:var(--muted)">ohne Support</div>' : ''}
       ${item.price || link ? `<div class="friend-term-extra">${item.price ? `<span>${fmtPrice(item.price)}</span>` : ''}${link ? `<a href="${esc(link)}" target="_blank" rel="noopener" class="ticket-link-btn">Ticketlink</a>` : ''}</div>` : ''}
       ${people.length ? `<div class="detail-people-row">${avatarStackHtml(people, { size: 28 })}<span class="detail-people-text">${esc(peopleText(people))}</span></div>` : ''}
     </div>

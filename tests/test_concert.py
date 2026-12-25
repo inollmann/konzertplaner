@@ -559,6 +559,7 @@ def test_concert_to_dict_keys_and_values():
         "tour_name",
         "artist",
         "support_present",
+        "no_support",
         "ticket_link",
         "eventim_id",
     }
@@ -575,6 +576,13 @@ def test_concert_to_dict_keys_and_values():
     assert d["artist"] == "Band"
     assert d["support_present"] == ["Op"]
     assert d["ticket_link"] == "http://x"
+
+
+def test_concert_no_support_round_trip():
+    c = Concert(date="d", city="c", venue="v", no_support=True)
+    assert Concert.from_dict(c.to_dict()).no_support is True
+    old = {k: v for k, v in c.to_dict().items() if k != "no_support"}
+    assert Concert.from_dict(old).no_support is False
 
 
 def test_concert_round_trip_to_dict_from_dict():

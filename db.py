@@ -230,7 +230,9 @@ def event_to_row(event: Event) -> EventRow:
                 {
                     k: v
                     for k, v in c.to_dict().items()
-                    if k != "tags" and not (k == "eventim_id" and v is None)
+                    if k != "tags"
+                    and not (k == "eventim_id" and v is None)
+                    and not (k == "no_support" and not v)
                 }
                 for c in event.concerts
             ],

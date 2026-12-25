@@ -118,6 +118,9 @@
 html, body { height: 100%; background: var(--bg); color: var(--text);
   font-family: 'DM Sans', sans-serif; font-size: 15px; }
 
+/* Nur für Screenreader */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
 /* ─── Unstyled button reset ─────────────────────────────────────────── */
 /* Use on <button> elements that replace clickable <div>s for a11y.
    Removes default browser button chrome and inherits the app's typography
@@ -244,7 +247,7 @@ header {
 
 /* ─── Filter bar ───────────────────────────────────────────────────── */
 .filter-bar { display: flex; align-items: center; gap: var(--space-5); padding: var(--space-7) var(--space-12) var(--space-7) 54px; flex-wrap: wrap; }
-.filter-bar span { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
+.filter-bar > span { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
 .filter-chip {
   padding: var(--space-2) var(--space-7); border-radius: var(--radius-pill); border: 1px solid var(--border);
   background: none; color: var(--muted); font-size: var(--text-sm); cursor: pointer; transition: all var(--dur-med); white-space: nowrap;
@@ -264,7 +267,7 @@ header {
 .filter-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-5); }
 
 /* ─── List tab controls (sub-tabs + sort) ─────────────────────────── */
-main#tab-list { padding-top: 0; }
+main#tab-list { padding-top: var(--space-8); }
 #event-list { padding-top: var(--space-9); }
 #event-list.event-rows { display: flex; flex-direction: column; gap: var(--space-8); }
 .list-month-header {
@@ -288,24 +291,58 @@ main#tab-list { padding-top: 0; }
 .list-subtab.active {
   color: var(--accent); border-bottom-color: var(--accent);
 }
-.list-sort { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); padding-bottom: var(--space-4); }
-.list-sort > span { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
 
-/* ── List view toggle ── */
-.list-view-toggle {
-  display: flex; gap: var(--space-1); padding-bottom: var(--space-4);
+/* Bedienleiste der Konzertliste: ab 1101 px eine Zeile, darunter die Filter in einer
+   zweiten, die seitlich scrollt statt umzubrechen. */
+.list-bar { display: flex; align-items: center; gap: var(--space-6); margin-bottom: var(--space-8); }
+.list-when, .list-sort { display: flex; flex-shrink: 0; height: 40px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-pill); font-size: 14px; }
+.list-when { padding: 3px; }
+.list-when button {
+  padding: 0 var(--space-8); background: none; border: none; border-radius: var(--radius-pill);
+  color: var(--muted); font: 500 14px 'DM Sans', sans-serif; cursor: pointer; transition: color var(--dur-med), background var(--dur-med);
 }
+.list-when button.active { background: var(--surface3); color: var(--text); }
+/* Der Innenabstand lässt Platz für Fokusrahmen und Tippflächen, die das Scrollen sonst abschneidet. */
+.list-filters { flex: 1; min-width: 0; margin: calc(-1 * var(--space-2)); padding: var(--space-2); overflow-x: auto; scrollbar-width: none; }
+.list-filters::-webkit-scrollbar { display: none; }
+.list-filters .filter-bar { flex-wrap: nowrap; gap: var(--space-4); padding: 0; }
+.list-filters .filter-chip { position: relative; flex-shrink: 0; height: 34px; font-family: inherit; }
+.list-filters .filter-chip::after { content: ""; position: absolute; inset: calc(-1 * var(--space-2)); }
+.list-filters :is(.filter-bar > span, .filter-sep, .chip-long) { display: none; }
+.list-sort { position: relative; align-items: center; }
+.list-sort > .ic { margin-left: var(--space-7); }
+.list-sort > select { width: auto; height: 100%; padding: 0 var(--space-7) 0 var(--space-4); appearance: none; background: none; border: none; cursor: pointer; }
+.list-sort option { background: var(--surface); }
+.list-sort-short { display: none; }
+.list-sort:has(select:focus-visible), .list-bar button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.list-view-toggle { display: flex; flex-shrink: 0; gap: var(--space-2); }
 .view-toggle-btn {
-  width: 32px; height: 32px; border: var(--space-1) solid var(--border);
+  width: 40px; height: 40px; border: 1px solid var(--border);
   border-radius: var(--radius-md); background: none; color: var(--muted);
   font-size: var(--text-lg); cursor: pointer; display: flex; align-items: center; justify-content: center;
   transition: color var(--dur-fast), border-color var(--dur-fast);
 }
 .view-toggle-btn:hover { color: var(--text); border-color: var(--text); }
 .view-toggle-btn.active { color: var(--accent); border-color: var(--accent); }
-.filter-chip.active-list-sort {
-  border-color: var(--accent); color: var(--accent);
-  background: color-mix(in srgb,var(--accent) 8%,transparent);
+
+@media (max-width: 1100px) {
+  .list-bar { flex-wrap: wrap; row-gap: var(--space-5); }
+  .list-filters { order: 1; flex: 1 0 100%; }
+  .list-sort { margin-left: auto; }
+}
+@media (max-width: 640px) {
+  .list-bar { column-gap: var(--space-3); }
+  .list-when button { padding: 0 clamp(6px, 4.4vw - 6px, 14px); }
+  .list-filters .filter-bar { gap: var(--space-3); }
+  .list-filters .filter-chip { padding: 0 11px; }
+  .list-filters .filter-chip .ic { display: none; }
+  /* Nur der Kurztext ist sichtbar, das Menü liegt unsichtbar darüber. 16px verhindern das Hineinzoomen auf dem iPhone. */
+  .list-sort { gap: var(--space-3); padding: 0 var(--space-6); }
+  .list-sort > .ic { margin: 0; }
+  .list-sort-short { display: inline; }
+  .list-sort > select { position: absolute; inset: 0; width: 100%; opacity: 0; font-size: 16px; }
+  .view-toggle-btn.active { display: none; }
 }
 
 /* ─── Shows Tab ───────────────────────────────────────────────────── */
@@ -458,16 +495,6 @@ main { padding: var(--space-10) var(--space-12); min-height: calc(100vh - 174px)
 }
 .poster-card-meta svg { width: 12px; height: 12px; vertical-align: -1px; }
 
-.event-poster { width: 96px; height: 96px; object-fit: cover; border-radius: var(--radius-md); flex-shrink: 0; }
-.event-poster-placeholder {
-  width: 96px; height: 96px; border-radius: var(--radius-md); background: var(--surface2);
-  display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 26px; color: var(--muted);
-}
-.event-meta { flex: 1; min-width: 0; }
-.event-title { font-family: 'Bebas Neue', sans-serif; font-size: var(--display-md); letter-spacing: var(--ls-display); line-height: 1; }
-.event-subtitle { font-size: 12px; color: var(--muted); margin-top: var(--space-1); text-transform: uppercase; letter-spacing: 1px; }
-.event-support { font-size: var(--text-sm); color: var(--text); margin-top: var(--space-2); }
-.event-support span { color: var(--muted); }
 .event-actions { display: flex; gap: var(--space-3); }
 .btn-icon {
   background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius-md);
@@ -521,131 +548,106 @@ main { padding: var(--space-10) var(--space-12); min-height: calc(100vh - 174px)
   background: color-mix(in srgb,var(--link-soldout) 8%,transparent);
 }
 
-/* ─── Tour-Zeilen (list view) ──────────────────────────────────────── */
-.tour-row { display: grid; grid-template-columns: clamp(100px, 9vw, 140px) minmax(0, 1fr); align-items: stretch; }
-/* Poster gibt über seine natürliche Höhe die Mindesthöhe der Karte vor; ist die
-   Karte höher, füllt es per cover die volle Höhe (Crop links/rechts statt Lücke). */
-.tour-row > .event-poster { width: 100%; height: 100%; align-self: stretch; border-radius: 0; object-fit: cover; display: block; }
-.tour-row > .event-poster-placeholder { width: 100%; height: 100%; min-height: calc(clamp(100px, 9vw, 140px) * 1.5); align-self: stretch; border-radius: 0; }
-.row-main { min-width: 0; display: flex; flex-direction: column; }
-.row-head { padding: var(--space-6) var(--space-9); border-bottom: 1px solid var(--border); }
-.row-head-line { display: flex; align-items: center; gap: var(--space-5); min-width: 0; }
-.row-head-line .event-title { min-width: 0; overflow-wrap: anywhere; }
-.row-head-line .row-countdown { margin: 0 0 0 auto; padding-left: var(--space-5); white-space: nowrap; }
-.row-head-sub { margin-top: var(--space-2); font-size: var(--text-sm); color: var(--muted); }
-.row-head-sub .event-subtitle { display: inline; margin: 0; font-size: inherit; letter-spacing: .5px; }
-.row-head-sub .event-support { display: inline; margin: 0; color: var(--muted); }
-.row-badge { display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-2); }
-.row-countdown {
-  display: inline-block; font-size: var(--text-xs); font-weight: 600;
-  text-transform: uppercase; letter-spacing: 1px; color: var(--accent);
+/* ─── Karten der Konzertliste ──────────────────────────────────────── */
+.ecard { display: grid; grid-template-columns: 140px minmax(0, 1fr); --cr-pad: var(--space-9); --cr-date-w: 122px; --cr-gap: var(--space-8); }
+.ecard:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ec-poster {
+  position: relative; min-height: 168px; overflow: hidden;
+  display: grid; place-items: center; background: var(--surface2); color: var(--muted); font-size: 26px;
 }
-.row-body { flex: 1; min-width: 0; display: flex; align-items: stretch; }
-/* Zellen mit Trennlinien: Wrapper schneidet die jeweils erste Linie (links/oben) ab */
-.cells { overflow: hidden; width: 100%; }
-.tile-grid, .row-detail { margin-left: -1px; margin-top: -1px; }
-.tile-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
-.cell { border-left: 1px solid var(--border); border-top: 1px solid var(--border); padding: var(--space-5) var(--space-7); min-width: 0; }
-.date-tile { display: flex; flex-direction: column; gap: var(--space-1); }
-.date-tile.is-done { opacity: .45; }
-.date-tile-more { align-items: center; justify-content: center; color: var(--muted); font-size: var(--text-sm); }
-.tile-date { display: flex; align-items: baseline; gap: var(--space-2); white-space: nowrap; }
-.tile-weekday, .tile-month { font-size: var(--text-xs); color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
-.tile-day { font-family: 'Bebas Neue', sans-serif; font-size: var(--display-md); line-height: 1; color: var(--tour); }
-.tile-city { font-weight: 700; font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tile-venue { font-size: var(--text-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tile-foot { display: flex; align-items: center; gap: var(--space-3); font-size: var(--text-xs); color: var(--muted); min-height: 16px; }
-.tile-mark { display: inline-flex; width: 16px; height: 16px; align-items: center; justify-content: center; border-radius: var(--radius-pill); font-size: 10px; }
-.tile-time { margin-right: auto; }
-.tile-mark:first-of-type { margin-left: auto; }
-/* Konzertblöcke: Datum | Ort | Lineup | Preis als Einheit; Blöcke teilen sich die Breite */
-.row-body { position: relative; }
-.blocks { display: flex; width: 100%; min-width: 0; }
-.cblock { flex: 1 1 0; min-width: 0; container-type: inline-size; container-name: cb; }
-.cblock + .cblock { border-left: 2px solid color-mix(in srgb, var(--muted) 55%, var(--border)); }
-.cblock.is-done { opacity: .45; }
-.cb-grid { display: flex; align-items: stretch; height: 100%; }
-.cb-grid > * { min-width: 0; padding: var(--space-5) var(--space-7); border-left: 1px solid var(--border); display: flex; flex-direction: column; justify-content: center; }
-.cb-grid > .cb-date { border-left: 0; flex: 0 0 auto; width: 112px; min-width: 112px; height: auto; padding: var(--space-5) var(--space-6); }
-.cb-loc { flex: 1 1 0; }
-.cb-lineup { flex: 1.4 1 0; gap: var(--space-3); }
-.cb-grid > .cb-side { flex: 0 0 176px; width: 176px; align-items: flex-start; gap: var(--space-4); }
-.cb-price { font-size: 16px; font-weight: 600; color: var(--text); line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.cb-price.is-empty { color: var(--muted); font-weight: 400; opacity: .6; }
-.cb-price-row { display: flex; align-items: center; gap: var(--space-4); flex-shrink: 0; }
-.cb-pills { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
-.cb-pill, .cb-btn { display: inline-flex; align-items: center; gap: var(--space-2); height: 24px; padding: 0 var(--space-5); border-radius: var(--radius-pill); font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap; box-sizing: border-box; }
-.cb-pill svg, .cb-btn svg { width: 13px; height: 13px; flex-shrink: 0; }
-.cb-btn { background: var(--surface3); color: var(--link); border: 1px solid var(--border); text-decoration: none; transition: border-color var(--dur-fast), background var(--dur-fast); }
-.cb-btn:hover { border-color: var(--link); background: color-mix(in srgb, var(--link) 10%, var(--surface3)); }
-.lu-head { font-family: 'Bebas Neue', sans-serif; font-size: var(--display-md); line-height: 1.05; letter-spacing: .5px; color: var(--tour); overflow-wrap: anywhere; }
-.lu-plus { color: var(--muted); }
-.lu-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.lu-with { font-size: var(--text-sm); color: var(--muted); margin-right: var(--space-1); }
-.lu-chip { font-size: 13px; line-height: 1.4; padding: 2px var(--space-5); border-radius: var(--radius-pill); border: 1px solid color-mix(in srgb, var(--text) 18%, var(--border)); color: var(--text); background: var(--surface2); }
-.lu-chips.is-assumed .lu-chip { border-style: dashed; }
-/* Festival: Die Chips füllen die freie Fläche, ohne die Karte selbst höher zu machen. */
-.cb-grid > .cb-lineup.is-fest { justify-content: stretch; }
-.cb-grid > .cb-lineup.is-fest { position: relative; flex: 3 1 0; min-height: 76px; }
-.lu-bands { position: absolute; inset: var(--space-5) var(--space-7); align-content: center; overflow: hidden; }
-.lu-bands .lu-chip { white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; }
-.lu-chip[hidden] { display: none; }
-.lu-band { color: var(--festival); border-color: color-mix(in srgb, var(--festival) 30%, transparent); background: color-mix(in srgb, var(--festival) 10%, transparent); }
-.lu-more { color: var(--muted); font-weight: 600; }
+/* Füllt die Fläche immer ganz, zu lange Seiten werden beschnitten. */
+.ec-poster img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; cursor: zoom-in; }
+.ec-head { min-width: 0; padding: var(--space-7) var(--cr-pad) var(--space-6); overflow-wrap: anywhere; }
+.ec-eyebrow { margin-bottom: var(--space-3); font-size: var(--text-xs); font-weight: 600; line-height: 1.2; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
+.ec-type { color: var(--festival); }
+.ec-title, .ec-acts { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.ec-title { max-height: 2.1em; font: 400 26px/1.05 'Bebas Neue', sans-serif; letter-spacing: var(--ls-display); }
+.ec-sub, .ec-acts { margin-top: 3px; font-size: 14px; line-height: 1.45; }
+.ec-sub { color: var(--muted); }
+.ec-acts { max-height: 2.9em; }
+/* Ein Name bricht nur um, wenn er allein breiter als die Zeile ist. */
+.act-name { display: inline-block; max-width: 100%; vertical-align: top; }
+
+.ec-rows { min-width: 0; }
+.crow, .ec-more { border-top: 1px solid var(--border); }
+.crow {
+  display: grid; grid-template-columns: var(--cr-date-w) minmax(0, 1fr) auto; align-items: center; column-gap: var(--cr-gap);
+  min-width: 0; min-height: 56px; padding: var(--space-4) var(--cr-pad);
+}
+.crow.is-done > * { opacity: .45; }
+.cr-date { font-size: var(--text-sm); }
+.cr-date b { font: 400 24px/1 'Bebas Neue', sans-serif; letter-spacing: .5px; color: var(--tour); white-space: nowrap; }
+.festival .cr-date b { color: var(--festival); }
+.cr-weekday, .cr-year { color: var(--muted); }
+.cr-main { min-width: 0; line-height: 1.4; }
+.cr-place, .cr-diff, .ec-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cr-place { font-size: 14px; }
+.cr-place b { font-weight: 600; }
+.cr-facts, .cr-diff { font-size: var(--text-sm); }
+.cr-facts { color: var(--muted); }
+.cr-facts a { position: relative; color: var(--link); text-decoration: none; white-space: nowrap; border-radius: var(--radius-sm); }
+.cr-facts a:hover { text-decoration: underline; }
+.cr-facts a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cr-facts a::after { content: ""; position: absolute; inset: calc(-1 * var(--space-4)); } /* größere Tippfläche */
+.cr-facts .ic { width: 11px; height: 11px; vertical-align: -1px; }
+.cr-side { display: flex; }
+.cr-tag { display: inline-flex; align-items: center; gap: var(--space-2); height: 24px; padding: 0 9px; border-radius: var(--radius-pill); font-size: 12px; font-weight: 500; white-space: nowrap; }
+.cr-tag.is-tickets { color: var(--tickets-color); background: color-mix(in srgb, var(--tickets-color) 13%, transparent); }
+.cr-tag.is-watchlist { color: var(--watch-color); background: color-mix(in srgb, var(--watch-color) 13%, transparent); }
+.ec-more { padding: var(--space-5) var(--cr-pad); font-size: var(--text-sm); color: var(--muted); }
+.ecard.is-wide .ec-rows { grid-column: 1 / -1; }
+
+@media (min-width: 641px) {
+  .ecard:not(.is-wide) { grid-template-rows: auto 1fr; }
+  .ecard:not(.is-wide) .ec-poster { grid-row: 1 / -1; min-height: 186px; }
+  .ec-rows { align-self: end; container-type: inline-size; }
+  /* Wochentag hängend: was nicht in die Zeile passt, beginnt unter dem Tag. */
+  .cr-date { padding-left: 25px; }
+  .cr-weekday, .cr-year { font-size: 12px; }
+  .cr-weekday { display: inline-block; width: 21px; margin-left: -25px; }
+  .cr-weekday-end { display: none; }
+  .cr-month { white-space: nowrap; }
+  .cr-year { display: block; line-height: 1; }
+  .cr-side { align-items: center; gap: var(--cr-gap); }
+  .is-wide .ec-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .is-wide .crow:nth-child(even) { border-left: 1px solid var(--border); }
+  .is-wide :is(.ec-more, .crow:last-child:nth-child(odd)) { grid-column: 1 / -1; }
+  /* Schmale Zeilen (in zwei Spalten zählt die halbe Breite): kleinere Spalten, sonst fester Platz für den Status. */
+  @container (max-width: 520px) { .crow { --cr-date-w: 84px; --cr-gap: var(--space-5); } }
+  @container (max-width: 680px) {
+    .is-wide .cr-side { flex-direction: column-reverse; align-items: flex-end; gap: var(--space-2); }
+    .is-wide .cr-side > :empty, .is-wide .cr-tag > span { display: none; } /* vom Status bleibt das Zeichen */
+  }
+  @container (max-width: 1100px) { .is-wide .crow { --cr-date-w: 84px; --cr-gap: var(--space-5); --cr-pad: var(--space-7); } }
+  @container (min-width: 520.02px) { .ecard:not(.is-wide) .cr-status { min-width: 104px; text-align: right; } }
+  @container (min-width: 1100.02px) { .cr-status { min-width: 104px; text-align: right; } }
+}
+@media (max-width: 640px) {
+  .ecard { grid-template-columns: 96px minmax(0, 1fr); --cr-pad: var(--space-7); --cr-date-w: 50px; --cr-gap: var(--space-6); }
+  .ecard.has-range { --cr-date-w: 62px; }
+  .ec-poster { min-height: 128px; }
+  .ec-head { padding-top: var(--space-6); }
+  .ec-title { font-size: 24px; }
+  .ec-rows { grid-column: 1 / -1; }
+  .crow { min-height: 66px; }
+  .cr-date { display: grid; justify-items: center; gap: var(--space-1); font-size: var(--text-xs); line-height: 1; color: var(--muted); }
+  .cr-side { flex-direction: column-reverse; align-items: flex-end; gap: var(--space-2); }
+  .cr-side > :empty { display: none; }
+  .ec-more { padding-left: calc(var(--cr-pad) + var(--cr-date-w) + var(--cr-gap)); }
+}
+
 /* Dialog "Artist zu Favoriten hinzufügen" */
 .fav-result-title { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin-top: var(--space-6); }
 .fav-result-done { color: var(--fav-color); font-size: 12px; white-space: nowrap; }
 #fav-search-results .btn-sm { flex-shrink: 0; }
-/* Favoriten in Lineups */
-.is-fav { color: var(--fav-color); }
-.is-fav svg { width: .85em; height: .85em; vertical-align: -.08em; }
-.lu-chip.is-fav, .band-chip.is-fav, .act-chip.is-fav { color: var(--fav-color); border-color: color-mix(in srgb, var(--fav-color) 55%, transparent); background: color-mix(in srgb, var(--fav-color) 12%, transparent); }
-.lu-chips.is-assumed .lu-chip { cursor: help; }
-/* Mittlere Breite: Festival-Lineup in eigener Zeile unter Ort und Preis */
-@container cb (min-width: 520.02px) and (max-width: 720px) {
-  .cb-grid:has(> .is-fest) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr); }
-  .cb-grid:has(> .is-fest) > .cb-date { grid-row: 1 / span 2; }
-  .cb-grid > .cb-lineup.is-fest { grid-column: 2 / -1; grid-row: 2; border-top: 1px solid var(--border); }
-  .cb-grid > .cb-lineup.is-fest.is-long { min-height: 100px; }
-}
-/* Schmale Blöcke: Datum links, Rest gestapelt rechts */
-@container cb (max-width: 520px) {
-  .cb-grid { display: grid; grid-template-columns: auto minmax(0, 1fr); }
-  .cb-grid > .cb-date { grid-column: 1; grid-row: 1 / span 4; }
-  .cb-grid > :not(.cb-date) { grid-column: 2; border-left: 1px solid var(--border); border-top: 1px solid var(--border); padding: var(--space-4) var(--space-6); }
-  .cb-grid > .cb-date + * { border-top: 0; }
-  .cb-grid > .cb-side { flex: 1 1 auto; width: auto; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: var(--space-3); }
-  .cb-pills { flex-direction: row; flex-wrap: wrap; min-width: 0; gap: var(--space-2); }
-  .cb-pill { padding: 0 var(--space-4); gap: var(--space-2); }
-  .cb-price-row { gap: var(--space-3); }
-  .cb-btn { width: 24px; padding: 0; justify-content: center; flex-shrink: 0; }
-  .cb-grid > .cb-lineup.is-fest { min-height: 70px; }
-  .cb-grid > .cb-lineup.is-fest.is-long { min-height: 148px; }
-  .lu-bands { inset: var(--space-4) var(--space-6); }
-  .cb-btn-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .cb-grid > .cb-date { padding: var(--space-5) var(--space-6); width: auto; min-width: 76px; }
-}
-/* Kachel-Modus (zu wenig Platz pro Block) */
-.tour-row .cells { display: none; }
-.tour-row.is-compact .cells { display: block; }
-.tour-row.is-compact .blocks { display: none; }
-.row-body[data-blocks] .blocks { display: flex; }
-.row-body[data-blocks] .cells { display: none; }
-.tour-row.is-compact .row-body[data-blocks] .blocks { display: none; }
-.tour-row.is-compact .row-body[data-blocks] .cells { display: block; }
-.concert-support-acts.clamp { margin-top: 0; max-height: 3.6em; overflow: hidden; }
-@media (max-width: 700px) {
-  .tour-row { grid-template-columns: 80px minmax(0, 1fr); }
-  .row-head { padding: var(--space-5) var(--space-6); }
-  .cell { padding: var(--space-4) var(--space-5); }
-}
+/* Favoriten in Lineups: der Name steht in Akzentfarbe (Chips: siehe .act-chip) */
+.is-fav { color: var(--accent); }
 
 /* shared date block */
 .date-block { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; height: 100%; }
 .date-day   { font-family: 'Bebas Neue', sans-serif; font-size: var(--display-lg); line-height: 1; color: var(--tour); }
 .festival-date .date-day { color: var(--festival); }
 .date-month { font-size: var(--text-xs); color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
-.date-weekday { font-size: var(--text-xs); color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
 .date-year  { font-size: var(--text-xs); color: var(--muted); }
 .date-end   { font-size: 10px; color: var(--muted); margin-top: var(--space-1); }
 
@@ -661,8 +663,6 @@ main { padding: var(--space-10) var(--space-12); min-height: calc(100vh - 174px)
 .venue-map-link:hover { text-decoration: underline; }
 .venue-map-zoom { font-size: 12px; color: var(--muted); text-decoration: none; cursor: pointer; }
 .venue-map-zoom:hover { color: var(--accent); }
-.concert-where { font-size: var(--text-sm); color: var(--muted); margin-top: var(--space-1); }
-.concert-where svg { width: 12px; height: 12px; vertical-align: -1px; }
 .concert-extra { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); margin-top: var(--space-3); }
 .concert-time  { font-size: 12px; color: var(--muted); margin-top: var(--space-1); }
 .concert-support-acts { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
@@ -1058,7 +1058,6 @@ textarea { resize: vertical; min-height: 72px; }
   padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--surface3); color: var(--text);
   font-size: 11px; font-weight: 600; margin-left: var(--space-2) !important;
 }
-.date-tile .avatar-stack { margin-top: var(--space-2); align-self: flex-start; }
 .poster-card-meta .avatar svg { width: 70%; height: 70%; vertical-align: 0; }
 .detail-people { grid-column: 1 / -1; margin-top: var(--space-6); }
 .detail-people-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-4) var(--space-6); }
@@ -1574,6 +1573,7 @@ input[type=color] {
   background: color-mix(in srgb,var(--tour) 10%,transparent);
   color: var(--tour); border: 1px solid color-mix(in srgb,var(--tour) 25%,transparent);
 }
+:is(.band-chip, .act-chip).is-fav { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 30%, transparent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .btn-add-support {
   font-size: var(--text-xs); padding: var(--space-1) var(--space-4); border-radius: var(--radius-sm);
   background: var(--surface2); border: 1px dashed var(--muted);

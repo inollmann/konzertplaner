@@ -235,6 +235,55 @@ export async function uploadBlobIfNeeded(which) {
 }
 
 // ── Concert blocks ───────────────────────────────────────────────────
+/** @typedef {{act: string, checked: boolean, extra: boolean}} SupportChoice */
+
+/**
+ * Auswahl der Supports für einen Termin. „Nicht angegeben“ heißt: alle dabei.
+ * Acts, die nur beim Termin stehen (extra), bleiben so beim Speichern erhalten.
+ * @param {string[]} support Supports der Tour
+ * @param {any} [concert]
+ * @returns {SupportChoice[]}
+ */
+export function supportChoices(support, concert) {
+  const present = concert?.support_present || [];
+  const all = !present.length && !concert?.no_support;
+  return [
+    ...support.map(act => ({ act, checked: all || present.includes(act), extra: false })),
+    ...present.filter(act => !support.includes(act)).map(act => ({ act, checked: true, extra: true })),
+  ];
+}
+
+/**
+ * Auswahl nach einer Änderung der Tour-Supports: Bisheriges bleibt, neue Acts
+ * sind dabei, außer es waren ausdrücklich alle abgewählt.
+ * @param {SupportChoice[]} before
+ * @param {string[]} support
+ * @returns {SupportChoice[]}
+ */
+export function updatedChoices(before, support) {
+  const none = before.length > 0 && !before.some(c => c.checked);
+  return [
+    ...support.map(act => ({ act, checked: before.find(c => c.act === act)?.checked ?? !none, extra: false })),
+    ...before.filter(c => c.extra && !support.includes(c.act)),
+  ];
+}
+
+/** @param {SupportChoice[]} choices @returns {string} */
+function supportChecksHtml(choices) {
+  if (!choices.length) return '';
+  return `<div class="form-group full">
+        <label>Support bei diesem Termin</label>
+        <div class="support-checks">
+          ${choices.map(({ act, checked, extra }) => `
+            <label class="sup-check">
+              <input type="checkbox" class="cb-sup" data-act="${esc(act)}" ${extra ? 'data-extra' : ''} ${checked ? 'checked' : ''}>
+              <div class="check-box">${icon('check')}</div>
+              <span>${esc(act)}</span>
+            </label>`).join('')}
+        </div>
+      </div>`;
+}
+
 /**
  * Append a new concert-block to the tour form, optionally prefilled from an
  * existing concert dict. Support-act checkboxes are seeded from the current
@@ -250,20 +299,7 @@ export function addConcertBlock(prefill) {
     div.dataset.concertId = prefill.id;
   }
 
-  const currentSupport = pillState.support.tags;
-  const presentList = prefill?.support_present ?? [...currentSupport];
-  const supChecks = currentSupport.length
-    ? `<div class="form-group full">
-        <label>Support bei diesem Termin</label>
-        <div class="support-checks">
-          ${currentSupport.map(act => `
-            <label class="sup-check">
-              <input type="checkbox" class="cb-sup" data-act="${esc(act)}" ${presentList.includes(act)?'checked':''}>
-              <div class="check-box">${icon('check')}</div>
-              <span>${esc(act)}</span>
-            </label>`).join('')}
-        </div>
-      </div>` : '';
+  const supChecks = supportChecksHtml(supportChoices(pillState.support.tags, prefill));
 
   div.innerHTML = `
     <div class="cb-head">
@@ -531,6 +567,7 @@ export async function saveEvent() {
           price:    b.querySelector('.cb-price').value||null,
           ticket_link: b.querySelector('.cb-ticketlink')?.value?.trim()||null,
           tags, support_present: supPresent,
+          no_support: pillState.support.tags.length > 0 && !supPresent.length,
         });
       }
       payload = {
@@ -628,33 +665,15 @@ export function renderPills(which) {
 
 /**
  * Rebuild the per-concert-block support-act checkboxes to match the current
- * support pills, defaulting all present.
+ * support pills, keeping what was chosen per concert.
  */
 export function updateConcertBlockSupportChecks() {
-  const currentSupport = pillState.support.tags;
   document.querySelectorAll('.concert-block').forEach(block => {
-    const existingGroup = block.querySelector('.form-group.full');
-    if (existingGroup && existingGroup.querySelector('.support-checks')) {
-      existingGroup.remove();
-    }
-    if (currentSupport.length > 0) {
-      const presentList = [...currentSupport];
-      const supChecks = `<div class="form-group full">
-        <label>Support bei diesem Termin</label>
-        <div class="support-checks">
-          ${currentSupport.map(act => `
-            <label class="sup-check">
-              <input type="checkbox" class="cb-sup" data-act="${esc(act)}" ${presentList.includes(act)?'checked':''}>
-              <div class="check-box">${icon('check')}</div>
-              <span>${esc(act)}</span>
-            </label>`).join('')}
-        </div>
-      </div>`;
-      const firstFormGroup = block.querySelector('.form-grid > .form-group');
-      if (firstFormGroup) {
-        firstFormGroup.insertAdjacentHTML('afterend', supChecks);
-      }
-    }
+    const before = [...block.querySelectorAll('.cb-sup')].map(cb =>
+      ({ act: cb.dataset.act, checked: cb.checked, extra: 'extra' in cb.dataset }));
+    block.querySelector('.support-checks')?.closest('.form-group').remove();
+    block.querySelector('.form-grid > .form-group')
+      ?.insertAdjacentHTML('afterend', supportChecksHtml(updatedChoices(before, pillState.support.tags)));
   });
 }
 

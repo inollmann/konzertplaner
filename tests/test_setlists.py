@@ -58,6 +58,12 @@ def test_slots_follow_the_support_order_and_who_is_present():
     assert setlists.slots(tour, second)[2:] == [("D", "main_support", 45), ("E", "opener", 30)]
 
 
+def test_no_support_leaves_only_the_headliner():
+    tour = Tour(artist=["A"], support=["C"])
+    concert = tour.add_concert("2026-12-07", "Köln", "X", no_support=True)
+    assert setlists.slots(tour, concert) == [("A", "headliner", None)]
+
+
 def test_festival_slots():
     festival = Festival("F", bands_to_watch=["A", "B"])
     assert setlists.slots(festival) == [("A", "festival", 45), ("B", "festival", 45)]

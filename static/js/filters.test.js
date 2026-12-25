@@ -11,7 +11,7 @@ vi.mock('./state.js', () => ({
   getEvent: () => undefined,
 }));
 
-import { eventVisible, getListSort } from './filters.js';
+import { eventVisible, getListSort, setListSort, switchListSubTab } from './filters.js';
 import { state } from './state.js';
 
 const pastFestival = { event_type: 'festival', name: 'Past Fest', date: '2000-06-15', tags: [] };
@@ -122,5 +122,26 @@ describe('getListSort', () => {
     state.listSubTab = 'past';
     state.listSortPast = 'name-asc';
     expect(getListSort()).toBe('name-asc');
+  });
+});
+
+describe('sort menu of the list', () => {
+  beforeEach(() => {
+    document.body.innerHTML = `<button id="lsub-upcoming" class="active"></button><button id="lsub-past"></button>
+      <div id="list-sort"><svg><use href="#i-arrow-up"/></svg><span class="list-sort-short">Datum</span>
+      <select>${['date-asc', 'date-desc', 'price-asc', 'price-desc'].map(v => `<option value="${v}"></option>`).join('')}</select></div>`;
+  });
+  const shown = () => [document.querySelector('select').value, document.querySelector('.list-sort-short').textContent, document.querySelector('use').getAttribute('href')];
+
+  it('shows the chosen sort in short form', () => {
+    setListSort('price-desc');
+    expect(state.listSortUpcoming).toBe('price-desc');
+    expect(shown()).toEqual(['price-desc', 'Preis', '#i-arrow-down']);
+  });
+  it('shows the stored sort of the other sub-tab', () => {
+    switchListSubTab('past');
+    expect(shown()).toEqual(['date-desc', 'Datum', '#i-arrow-down']);
+    expect(document.getElementById('lsub-past').getAttribute('aria-pressed')).toBe('true');
+    expect(document.getElementById('lsub-upcoming').className).toBe('');
   });
 });

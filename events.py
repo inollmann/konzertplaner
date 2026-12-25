@@ -638,7 +638,7 @@ def _merge_concerts(target: Tour, source: Tour, names: Names) -> dict[str, str]:
         keys.append(_concert_key(names, c))
         match = next((existing[k] for k in keys if k in existing), None)
         if match:
-            _fill(match, c, ("price", "ticket_link", "time", "eventim_id"))
+            _fill(match, c, ("price", "ticket_link", "time", "eventim_id", "no_support"))
             match.tags = _union(match.tags, c.tags)
             moved[c.id] = match.id
             continue
@@ -655,6 +655,7 @@ def _merge_concerts(target: Tour, source: Tour, names: Names) -> dict[str, str]:
         target.concerts.append(new)
         target.support = _union(target.support, new.support_present)
         moved[c.id] = new.id
+    target.clean_no_support()
     if len(target.concerts) > MAX_ITEMS:
         raise ApiError(400, "Das Event hätte zu viele Konzerte.")
     return moved

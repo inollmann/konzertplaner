@@ -120,20 +120,7 @@
   <button class="tab" id="tab-btn-friends" onclick="switchTab('friends',this)">Freunde</button>
 </div>
 
-<!-- ── Filter bar ─────────────────────────────────────────────────── -->
-<div class="filter-bar" id="filter-bar">
-  <span>Filter:</span>
-  <div class="filter-group" id="date-filter-group" style="display:none">
-  <button class="filter-chip active-upcoming" id="chip-upcoming" onclick="toggleDateFilter('upcoming')"><svg class="ic" aria-hidden="true"><use href="#i-calendar"/></svg> Anstehende Events</button>
-  <button class="filter-chip active-past" id="chip-past" onclick="toggleDateFilter('past')"><svg class="ic" aria-hidden="true"><use href="#i-calendar"/></svg> Vergangene Events</button>
-  <div class="filter-sep"></div>
-  </div>
-  <button class="filter-chip active-tour" id="chip-tour" onclick="toggleEventTypeFilter('tour')"><svg class="ic" aria-hidden="true"><use href="#i-guitar"/></svg> Konzerte</button>
-  <button class="filter-chip active-festival" id="chip-festival" onclick="toggleEventTypeFilter('festival')"><svg class="ic" aria-hidden="true"><use href="#i-tent"/></svg> Festivals</button>
-  <div class="filter-sep"></div>
-  <button class="filter-chip" id="chip-tickets"   onclick="toggleFilter('tickets')"><svg class="ic" aria-hidden="true"><use href="#i-ticket"/></svg> Tickets gekauft</button>
-  <button class="filter-chip" id="chip-watchlist" onclick="toggleFilter('watchlist')"><svg class="ic" aria-hidden="true"><use href="#i-bookmark"/></svg> Merkliste</button>
-</div>
+<!-- #filter-bar steht beim Laden in der Konzertliste; auf anderen Tabs hängt switchTab() sie hierher um. -->
 
 <!-- ── Shows filter bar (hidden by default) ───────────────────────── -->
 <div class="filter-bar" id="shows-filter-bar" style="display:none">
@@ -161,21 +148,39 @@
 
 <!-- ── List Tab ───────────────────────────────────────────────────── -->
 <main id="tab-list">
-  <div class="list-controls">
-    <div class="list-subtabs">
-      <button class="list-subtab active" id="lsub-upcoming" onclick="switchListSubTab('upcoming')">Anstehende Events</button>
-      <button class="list-subtab" id="lsub-past" onclick="switchListSubTab('past')">Vergangene Events</button>
+  <div class="list-bar">
+    <div class="list-when" role="group" aria-label="Zeitraum">
+      <button class="active" id="lsub-upcoming" aria-pressed="true" onclick="switchListSubTab('upcoming')">Anstehend</button>
+      <button id="lsub-past" aria-pressed="false" onclick="switchListSubTab('past')">Vergangen</button>
     </div>
-    <div class="list-view-toggle">
-      <button class="view-toggle-btn active" id="lview-list" onclick="switchListView('list')" title="Listenansicht">☰</button>
-      <button class="view-toggle-btn" id="lview-wall" onclick="switchListView('wall')" title="Posterwand">▦</button>
+    <div class="list-filters" id="list-filters">
+      <div class="filter-bar" id="filter-bar">
+        <span>Filter:</span>
+        <div class="filter-group" id="date-filter-group" style="display:none">
+        <button class="filter-chip active-upcoming" id="chip-upcoming" onclick="toggleDateFilter('upcoming')"><svg class="ic" aria-hidden="true"><use href="#i-calendar"/></svg> Anstehende Events</button>
+        <button class="filter-chip active-past" id="chip-past" onclick="toggleDateFilter('past')"><svg class="ic" aria-hidden="true"><use href="#i-calendar"/></svg> Vergangene Events</button>
+        <div class="filter-sep"></div>
+        </div>
+        <button class="filter-chip active-tour" id="chip-tour" onclick="toggleEventTypeFilter('tour')"><svg class="ic" aria-hidden="true"><use href="#i-guitar"/></svg> Konzerte</button>
+        <button class="filter-chip active-festival" id="chip-festival" onclick="toggleEventTypeFilter('festival')"><svg class="ic" aria-hidden="true"><use href="#i-tent"/></svg> Festivals</button>
+        <div class="filter-sep"></div>
+        <button class="filter-chip" id="chip-tickets"   onclick="toggleFilter('tickets')"><svg class="ic" aria-hidden="true"><use href="#i-ticket"/></svg> Tickets<span class="chip-long"> gekauft</span></button>
+        <button class="filter-chip" id="chip-watchlist" onclick="toggleFilter('watchlist')"><svg class="ic" aria-hidden="true"><use href="#i-bookmark"/></svg> Merkliste</button>
+      </div>
     </div>
-    <div class="list-sort">
-      <span>Sortierung:</span>
-      <button class="filter-chip active-list-sort" id="lsort-date-asc" onclick="setListSort('date-asc')">Datum <svg class="ic" aria-hidden="true"><use href="#i-arrow-up"/></svg></button>
-      <button class="filter-chip" id="lsort-date-desc" onclick="setListSort('date-desc')">Datum <svg class="ic" aria-hidden="true"><use href="#i-arrow-down"/></svg></button>
-      <button class="filter-chip" id="lsort-price-asc" onclick="setListSort('price-asc')">Preis <svg class="ic" aria-hidden="true"><use href="#i-arrow-up"/></svg></button>
-      <button class="filter-chip" id="lsort-price-desc" onclick="setListSort('price-desc')">Preis <svg class="ic" aria-hidden="true"><use href="#i-arrow-down"/></svg></button>
+    <div class="list-sort" id="list-sort">
+      <svg class="ic" aria-hidden="true"><use href="#i-arrow-up"/></svg>
+      <span class="list-sort-short" aria-hidden="true">Datum</span>
+      <select aria-label="Sortierung" onchange="setListSort(this.value)">
+        <option value="date-asc">Datum: nächste zuerst</option>
+        <option value="date-desc">Datum: späteste zuerst</option>
+        <option value="price-asc">Preis: günstigste zuerst</option>
+        <option value="price-desc">Preis: teuerste zuerst</option>
+      </select>
+    </div>
+    <div class="list-view-toggle" role="group" aria-label="Ansicht">
+      <button class="view-toggle-btn active" id="lview-list" aria-pressed="true" onclick="switchListView('list')" title="Listenansicht" aria-label="Listenansicht">☰</button>
+      <button class="view-toggle-btn" id="lview-wall" aria-pressed="false" onclick="switchListView('wall')" title="Posterwand" aria-label="Posterwand">▦</button>
     </div>
   </div>
   <div id="event-list"></div>

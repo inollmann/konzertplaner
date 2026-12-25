@@ -246,10 +246,14 @@ export function setShowsSort(sort) {
   window.dispatchEvent(new CustomEvent('showsfilterchange'));
 }
 
-function highlightListSort(sort) {
-  document.querySelectorAll('[id^="lsort-"]').forEach(el => el.classList.remove('active-list-sort'));
-  const chip = document.getElementById('lsort-' + sort);
-  if (chip) chip.classList.add('active-list-sort');
+/** Auswahlmenü und Kurztext (Handy) der Sortierung an `sort` anpassen. */
+function showListSort(sort) {
+  const box = document.getElementById('list-sort');
+  if (!box) return;
+  const [by, dir] = sort.split('-');
+  box.querySelector('select').value = sort;
+  box.querySelector('.list-sort-short').textContent = by === 'price' ? 'Preis' : 'Datum';
+  box.querySelector('use').setAttribute('href', dir === 'asc' ? '#i-arrow-up' : '#i-arrow-down');
 }
 
 /**
@@ -263,28 +267,30 @@ export function getListSort() {
 /**
  * Switch the Konzertliste-tab between the 'upcoming' and 'past' sub-views:
  * update `state.listSubTab`, toggle the `lsub-` button active class,
- * re-highlight the sort chip for the newly active sub-tab's stored sort,
+ * show the newly active sub-tab's stored sort in the menu,
  * then dispatch a `listviewchange` event.
  * @param {'upcoming'|'past'} sub
  */
 export function switchListSubTab(sub) {
   state.listSubTab = sub;
-  document.querySelectorAll('.list-subtab').forEach(el => el.classList.remove('active'));
-  const btn = document.getElementById('lsub-' + sub);
-  if (btn) btn.classList.add('active');
-  highlightListSort(getListSort());
+  for (const key of ['upcoming', 'past']) {
+    const btn = document.getElementById('lsub-' + key);
+    btn?.classList.toggle('active', key === sub);
+    btn?.setAttribute('aria-pressed', String(key === sub));
+  }
+  showListSort(getListSort());
   window.dispatchEvent(new CustomEvent('listviewchange'));
 }
 
 /**
  * Set the Konzertliste-tab sort key for the currently active sub-tab
- * (writes to `state.listSortUpcoming` or `state.listSortPast`), highlight
- * the matching `lsort-` chip, then dispatch a `listviewchange` event.
+ * (writes to `state.listSortUpcoming` or `state.listSortPast`), show it
+ * in the menu, then dispatch a `listviewchange` event.
  * @param {string} sort
  */
 export function setListSort(sort) {
   if (state.listSubTab === 'upcoming') state.listSortUpcoming = sort;
   else state.listSortPast = sort;
-  highlightListSort(sort);
+  showListSort(sort);
   window.dispatchEvent(new CustomEvent('listviewchange'));
 }

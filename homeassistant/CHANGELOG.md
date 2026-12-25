@@ -8,6 +8,12 @@
 - Karten und Suchtreffer zeigen das Vorschaubild des Videos. Es kommt über deinen eigenen
   Server, der Browser verbindet sich weiterhin erst beim Abspielen mit YouTube.
 - Karten in einer Reihe sind gleich hoch.
+- Konzertliste aufgeräumt, vor allem am Handy: Jede Karte ist gleich aufgebaut, mit einer Zeile je
+  Termin. Filter und Sortierung brechen nicht mehr um, die Sortierung ist jetzt ein Menü. Lange
+  Touren zeigen höchstens vier Termine, deine markierten zuerst; der Rest steht in der Detailansicht.
+- Fehlt ein Support an einem Termin, steht das direkt dort („ohne …“). Wählst du bei einem Termin
+  alle Supports ab, gilt er als „ohne Support“.
+- Favoriten stehen in Events in der Akzentfarbe statt in Gold mit Stern.
 
 ## 0.7.0
 

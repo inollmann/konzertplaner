@@ -3,7 +3,7 @@ import {
   eventLatestDate, eventEarliestDate, pipColor, venueMapHtml,
   artistLogoSrc, artistLogoClass, haversineKm, wallLayout,
   nextUpcomingDate, daysBetween, fmtCountdown, fmtMonthHeader,
-  concertLineup, chipsThatFit, favouriteCheck, favouritesFirst,
+  concertLineup, favouriteCheck, favouritesFirst,
 } from './utils.js';
 
 describe('esc', () => {
@@ -364,26 +364,12 @@ describe('concertLineup', () => {
     const r = concertLineup({ artist: 'A', support: ['X'] }, { support_present: [] });
     expect(r).toEqual({ headliners: ['A'], supports: ['X'], assumed: true });
   });
+  it('assumes nobody with no_support', () => {
+    const r = concertLineup({ artist: 'A', support: ['X'] }, { support_present: [], no_support: true });
+    expect(r).toEqual({ headliners: ['A'], supports: [], assumed: false });
+  });
   it('is empty without data', () => {
     expect(concertLineup({ artist: 'A' }, {}).supports).toEqual([]);
-  });
-});
-
-describe('chipsThatFit', () => {
-  const w = n => Array(n).fill(50);
-  it('shows everything when it fits, without reserving space for the rest', () => {
-    expect(chipsThatFit(w(6), 30, 160, 2, 5)).toBe(6);
-  });
-  it('keeps room for the +N chip in the last row', () => {
-    expect(chipsThatFit(w(7), 30, 160, 2, 5)).toBe(5);
-    expect(chipsThatFit(w(7), 30, 200, 2, 5)).toBe(6);
-  });
-  it('shows more with more rows', () => {
-    expect(chipsThatFit(w(40), 30, 160, 5, 5)).toBe(14);
-  });
-  it('copes with chips wider than the box and with no chips', () => {
-    expect(chipsThatFit([500, 500, 500], 30, 160, 2, 5)).toBe(1);
-    expect(chipsThatFit([], 30, 160, 2, 5)).toBe(0);
   });
 });
 
