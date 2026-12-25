@@ -426,7 +426,7 @@ header {
 .unrated-chevron { transition: transform var(--dur-fast); }
 [aria-expanded="true"] > .unrated-chevron { transform: rotate(90deg); }
 /* Sechseinhalb Zeilen: Die angeschnittene zeigt, dass es weitergeht. */
-.unrated-list { max-height: 286px; overflow-y: auto; scrollbar-width: thin; border-top: 1px solid var(--border); }
+.unrated-list { max-height: 286px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted) 60%, transparent) transparent; border-top: 1px solid var(--border); }
 .unrated .unrated-row { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) 190px; align-items: center; column-gap: var(--space-9); min-height: 44px; padding: var(--space-4) var(--space-7); }
 .unrated-row + .unrated-row { border-top: 1px solid var(--border); }
 .ur-title, .ur-meta > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -486,7 +486,11 @@ button.histogram-bar:focus-visible { outline-offset: -2px; }
   .histograms-section::-webkit-scrollbar { display: none; }
   .histogram-card { flex: 0 0 86%; max-width: 420px; scroll-snap-align: start; }
   /* Sechseinhalb Balken: Der angeschnittene zeigt, dass es weitergeht. */
-  .histogram-bars { max-height: 206px; overflow-y: auto; scrollbar-width: thin; }
+  .histogram-bars {
+    max-height: 206px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted) 60%, transparent) transparent;
+    /* Die Scrollleiste liegt im Rand der Karte, nicht über den Zahlen. */
+    margin-right: calc(-1 * var(--space-8)); padding-right: var(--space-8);
+  }
 }
 .histogram-tooltip {
   position: fixed; background: var(--surface); border: 1px solid var(--border);
