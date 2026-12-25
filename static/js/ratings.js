@@ -11,7 +11,7 @@
 // ══════════════════════════════════════════════════════════════════════
 
 import { state, getEvent } from './state.js';
-import { esc, localIso, eventLatestDate, fmtDateShort, pipColor, jsArg } from './utils.js';
+import { artistKey, esc, eventActs, fmtDateShort, jsArg, localIso, pipColor, ratedConcert } from './utils.js';
 import { icon } from './icons.js';
 import { saveRating } from './api.js';
 
@@ -110,33 +110,43 @@ export function renderDetailRatings(eventId, actNames) {
 }
 
 /**
- * Build a compact summary of an artist's past-event ratings for the
+ * Bewertete Acts eines Events in dessen Reihenfolge, mit den Namen aus dem Event.
+ * @param {any} ev
+ * @returns {{act: string, rating: number}[]}
+ */
+export function ratedActs(ev) {
+  return eventActs(ev)
+    .map(act => ({ act, rating: Math.round(Number(getRating(String(ev.id), act))) }))
+    .filter(a => a.rating >= 1 && a.rating <= 10);
+}
+
+/**
+ * Bewertungen eines Artists, eine je Event, mit dem maßgeblichen Termin.
+ * Groß- und Kleinschreibung im Namen ist egal.
+ * @param {string} name
+ * @returns {{title: string, fest: boolean, date: string, venue: string, rating: number}[]} nicht HTML-escaped
+ */
+function artistRatings(name) {
+  const key = artistKey(name), todayIso = localIso(new Date());
+  return state.allEvents.flatMap(ev => {
+    const hit = ratedActs(ev).find(a => artistKey(a.act) === key);
+    if (!hit) return [];
+    const fest = ev.event_type === 'festival';
+    const c = fest ? ev : ratedConcert(ev.concerts, todayIso);
+    const title = fest ? ev.name : [].concat(ev.artist || []).filter(Boolean).join(' + ');
+    return [{ title, fest, date: fmtDateShort(c.date), venue: c.venue, rating: hit.rating }];
+  });
+}
+
+/**
+ * Build a compact summary of an artist's ratings for the
  * catalogue view. Returns '' when the artist has no ratings.
  * @param {string} name
  * @returns {string}
  */
 export function artistRatingsSummary(name) {
-  const entries = [];
-  const todayIso = localIso(new Date());
-  state.allEvents.forEach(ev => {
-    const latest = eventLatestDate(ev);
-    if (!latest || latest >= todayIso) return;
-    if (ev.event_type === 'tour') {
-      ev.concerts.forEach(c => {
-        const allActs = [c.artist, ...(c.support_present||[])];
-        if (allActs.some(a => a && a.toLowerCase() === name.toLowerCase())) {
-          const r = getRating(ev.id, name);
-          const artistLabel = Array.isArray(ev.artist) ? ev.artist.join(' + ') : ev.artist;
-          if (r !== null) entries.push({ label: `${esc(artistLabel)} · ${fmtDateShort(c.date)}`, rating: r });
-        }
-      });
-    } else if (ev.event_type === 'festival') {
-      if ((ev.bands_to_watch||[]).some(b => b.toLowerCase() === name.toLowerCase())) {
-        const r = getRating(ev.id, name);
-        if (r !== null) entries.push({ label: `${esc(ev.name)} · ${fmtDateShort(ev.date)}`, rating: r });
-      }
-    }
-  });
+  const entries = artistRatings(name)
+    .map(({ title, date, rating }) => ({ label: [esc(title), date].filter(Boolean).join(' · '), rating }));
   if (!entries.length) return '';
   return entries.map(e => {
     const pips = Array.from({length:10}, (_,i) => {
@@ -155,48 +165,30 @@ export function artistRatingsSummary(name) {
 }
 
 /**
- * Build the ratings block for the artist detail popup, listing each past
- * appearance with its rating. Returns '' when the artist has no ratings.
+ * Build the ratings block for the artist detail popup, listing each rated
+ * event once. Returns '' when the artist has no ratings.
  * @param {string} name
  * @returns {string}
  */
 export function artistDetailRatingsHtml(name) {
-  const entries = [];
-  const todayIso = localIso(new Date());
-  state.allEvents.forEach(ev => {
-    const latest = eventLatestDate(ev);
-    if (!latest || latest >= todayIso) return;
-    if (ev.event_type === 'tour') {
-      ev.concerts.forEach(c => {
-        const allActs = [c.artist, ...(c.support_present||[])];
-        if (allActs.some(a => a && a.toLowerCase() === name.toLowerCase())) {
-          const r = getRating(ev.id, name);
-          const artistLabel = Array.isArray(ev.artist) ? ev.artist.join(' + ') : ev.artist;
-          if (r !== null) entries.push({ label: `${esc(artistLabel)} – ${fmtDateShort(c.date)}`, sublabel: esc(c.venue), rating: r });
-        }
-      });
-    } else if (ev.event_type === 'festival') {
-      if ((ev.bands_to_watch||[]).some(b => b.toLowerCase() === name.toLowerCase())) {
-        const r = getRating(ev.id, name);
-        if (r !== null) entries.push({ label: esc(ev.name), sublabel: fmtDateShort(ev.date), rating: r });
-      }
-    }
-  });
+  const entries = artistRatings(name).map(({ title, fest, date, venue, rating }) => (fest
+    ? { label: esc(title), sublabel: date, rating }
+    : { label: [esc(title), date].filter(Boolean).join(' – '), sublabel: esc(venue), rating }));
   if (!entries.length) return '';
   const rows = entries.map(e => {
     const pips = Array.from({length:10}, (_,i) => {
       const pos = i+1;
       const col = pipColor(e.rating, pos);
       const style = col ? `background:${col};border-color:${col}` : '';
-      return `<div class="rating-pip" style="${style};cursor:default"></div>`;
+      return `<div class="rating-pip" style="${style};cursor:default;flex:0 1 20px;min-width:0"></div>`;
     }).join('');
     const col = pipColor(e.rating, e.rating);
     return `<div style="display:flex;align-items:center;gap:10px;padding:5px 0;border-bottom:1px solid var(--border)">
-      <div style="flex:1;min-width:0">
+      <div style="flex:1 1 45%;min-width:0;overflow-wrap:anywhere">
         <div style="font-size:13px;color:var(--text)">${e.label}</div>
         <div style="font-size:11px;color:var(--muted)">${e.sublabel}</div>
       </div>
-      <div style="display:flex;gap:3px;flex-shrink:0">${pips}</div>
+      <div style="display:flex;gap:3px;flex:0 1 auto;min-width:0">${pips}</div>
       <strong style="color:${col};width:32px;text-align:right;flex-shrink:0;font-size:13px">${e.rating}/10</strong>
     </div>`;
   }).join('');

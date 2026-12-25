@@ -18,7 +18,7 @@ const mine = (extra = {}) => pick({ person: { id: 'me', name: 'Me', avatar: null
 const cand = (video_id, extra = {}) => ({ video_id, title: `Video ${video_id}`, channel: 'Kanal', duration: 245, official: false, ...extra });
 
 /** Antwort von `/api/songs`. */
-const list = (extra = {}) => ({ month: NOW, current: NOW, next: { month: NEXT, song: null }, can_start: false, mine: null, friends: [], months: [NOW], ...extra });
+const list = (extra = {}) => ({ month: NOW, current: NOW, next: { month: NEXT, song: null }, can_start: false, mine: null, friends: [], stories: [], months: [NOW], ...extra });
 
 /** Kleiner Server; `answers` überschreibt Antworten je „METHODE Pfad“. */
 let calls, answers;
@@ -43,6 +43,8 @@ afterEach(() => {
 });
 
 const show = async extra => { answers.list = list(extra); await songs.renderSongs(); return $('songs-grid'); };
+/** Adressen aller eingebundenen Bilder und Rahmen. */
+const sources = () => [...document.querySelectorAll('[src]')].map(el => el.getAttribute('src'));
 const click = (sel, root = document) => root.querySelector(sel).click();
 const type = (id, value) => { $(id).value = value; $(id).dispatchEvent(new Event('input', { bubbles: true })); };
 const save = () => $('song-save');
@@ -71,7 +73,7 @@ describe('section', () => {
     expect([...grid.querySelectorAll('.song-title')].map(t => t.textContent)).toEqual(['Polaris – Lucid', 'Polaris – Nightmare']);
     expect(grid.textContent).toContain('Laut hören');
     expect(grid.querySelector('a').getAttribute('href')).toBe(`https://www.youtube.com/watch?v=${ID}`);
-    expect(document.querySelector('iframe, img, [src]')).toBeNull();
+    expect(sources()).toEqual([`/api/song-thumb/${ID}`, `/api/song-thumb/${ID}`]);
     expect($('friends-songs').hidden).toBe(false);
     expect(calls[0][1]).toBe('/api/songs');
   });
@@ -85,7 +87,8 @@ describe('section', () => {
     expect(first.querySelector('.song-title').textContent).toBe(`${evil} – ${evil}`);
     click('[data-song-action="play"]', first);
     expect(grid.querySelector('iframe').title).toBe(`${evil} – ${evil}`);
-    expect(grid.querySelector('img')).toBeNull();
+    expect(sources().filter(src => !src.startsWith('https://www.youtube-nocookie.com/'))).toEqual([]);
+    expect(second.textContent).toContain('Kein Video');
     expect(second.querySelector('[data-song-action="play"]')).toBeNull();
     expect(second.querySelector('a').getAttribute('href')).toBe('https://www.youtube.com/results?search_query=Polaris%20Lucid');
   });
@@ -258,7 +261,115 @@ describe('player', () => {
     expect(card.textContent).toContain('Dein Song im Januar');
     expect(card.textContent).not.toContain('änderbar');
     songs.stopSong();
-    expect(card.querySelectorAll('[data-song-action="play"]')).toHaveLength(1);
+    expect(card.querySelectorAll('[data-song-action="play"] img')).toHaveLength(1);
+  });
+
+  it('stays usable when the thumbnail is missing', async () => {
+    const grid = await show({ friends: [pick()] });
+    grid.querySelector('.song-thumb img').dispatchEvent(new Event('error'));
+    expect(grid.querySelector('img')).toBeNull();
+    plays()[0].click();
+    expect(grid.querySelector('iframe')).not.toBeNull();
+  });
+});
+
+describe('stories', () => {
+  // Eigene Personen: Angehörtes merkt sich das Modul über die Tests hinweg.
+  const ben = { id: 'ben', name: 'Ben', avatar: null }, clara = { id: 'clara', name: evil, avatar: null };
+  const friends = [pick({ heard: true }), pick({ person: ben, artist: 'Allt', video_id: ID2, heard: false }), pick({ person: clara, artist: evil, video_id: null, heard: false })];
+  const bar = () => $('song-stories');
+  const names = () => [...bar().children].map(b => b.querySelector('.story-name').textContent + (b.classList.contains('is-heard') ? '*' : ''));
+  const puts = () => calls.filter(c => c[0] === 'PUT');
+  const card = person => [...$('songs-grid').children].find(el => el.dataset.key?.startsWith(`${person.id}|`));
+
+  it('lists unheard songs first and names the state', async () => {
+    await show({ friends, stories: friends });
+    expect(bar().hidden).toBe(false);
+    expect(names()).toEqual(['Allt', evil, 'Polaris*']);
+    expect(bar().children[0].getAttribute('aria-label')).toBe('Allt – Lucid, von Ben, noch nicht gehört');
+    expect(bar().children[1].getAttribute('aria-label')).toBe(`${evil} – Lucid, von ${evil}, noch nicht gehört`);
+    expect(bar().children[2].getAttribute('aria-label')).toBe('Polaris – Lucid, von Anna, gehört');
+    expect(bar().querySelectorAll('img')).toHaveLength(2);
+  });
+
+  it('is hidden without songs or without the feature', async () => {
+    await show({ mine: mine() });
+    expect(bar().hidden).toBe(true);
+    await show({ stories: friends });
+    state.features = {};
+    await songs.renderSongs();
+    expect(bar().hidden).toBe(true);
+  });
+
+  it('counts playing once, at once and despite older answers', async () => {
+    await show({ friends, stories: friends });
+    let release;
+    answers.save = () => new Promise(r => { release = () => r(json({ ok: true })); });
+    click('.song-thumb', card(ben));
+    expect(names()).toEqual([evil, 'Polaris*', 'Allt*']);
+    expect(puts()).toEqual([['PUT', `/api/songs/${NOW}/heard`, { user_id: 'ben' }]]);
+    await songs.renderSongs();
+    expect(names()).toEqual([evil, 'Polaris*', 'Allt*']);
+    release();
+    await flush();
+    songs.stopSong();
+    click('.song-thumb', card(ben));
+    click('.song-thumb', card(anna));
+    expect(puts()).toHaveLength(1);
+  });
+
+  it('counts links, also with the middle button, and falls back when saving fails', async () => {
+    const stories = [pick({ person: { ...ben, id: 'd' }, video_id: null, heard: false })];
+    await show({ friends: stories, stories });
+    const link = card({ id: 'd' }).querySelector('a');
+    link.addEventListener('click', e => e.preventDefault());
+    link.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, button: 2 }));
+    expect(puts()).toEqual([]);
+    answers.save = () => json({ error: 'Kaputt' }, 500);
+    link.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, button: 1 }));
+    expect(names()).toEqual(['Polaris*']);
+    await flush();
+    expect(names()).toEqual(['Polaris']);
+    answers.save = null;
+    link.click();
+    await flush();
+    expect(names()).toEqual(['Polaris*']);
+    expect(puts()).toHaveLength(2);
+  });
+
+  it('ignores own songs and the picker', async () => {
+    await show({ mine: mine(), next: { month: NEXT, song: mine({ video_id: ID3 }) }, friends, stories: friends });
+    document.querySelectorAll('.is-next .song-thumb, .is-mine .song-thumb').forEach(b => b.click());
+    click('[data-song-action="pick"]');
+    click('#song-results [data-song-action="play"]');
+    expect(document.querySelector('#song-results iframe')).not.toBeNull();
+    expect(puts()).toEqual([]);
+  });
+
+  it('jumps to the card, back from an earlier month, without playing', async () => {
+    const months = [NOW, '2020-05'];
+    answers.list = url => json(url.endsWith('2020-05') ? list({ month: '2020-05', months, stories: friends }) : list({ months, friends, stories: friends }));
+    await songs.openSongs('2020-05');
+    expect(names()).toHaveLength(3);
+    [...bar().children].find(el => el.dataset.key === `a|${ID}`).click();
+    await flush();
+    expect($('songs-month').textContent).toBe('Dezember 2030');
+    expect(document.activeElement).toBe(card(anna));
+    expect(card(anna).classList.contains('is-target')).toBe(true);
+    expect(document.querySelector('iframe')).toBeNull();
+    expect(puts()).toEqual([]);
+  });
+
+  it('keeps focus and scroll position when redrawn', async () => {
+    const stories = friends.map((s, i) => ({ ...s, person: { ...s.person, id: `f${i}` } }));
+    await show({ stories });
+    bar().children[1].focus();
+    bar().scrollLeft = 40;
+    const { key } = document.activeElement.dataset;
+    await show({ stories: [pick({ person: { ...anna, id: 'neu' }, heard: false }), ...stories.map(s => ({ ...s, heard: true }))] });
+    expect(document.activeElement.dataset.key).toBe(key);
+    expect(bar().contains(document.activeElement)).toBe(true);
+    expect(bar().scrollLeft).toBe(40);
   });
 });
 
@@ -272,7 +383,7 @@ describe('picker', () => {
     expect(box.querySelector('.song-candidate').textContent).toContain('Vorschlag');
     expect(box.textContent).toContain('Kanal · 4:05 · Offiziell');
     expect(box.querySelector('details').textContent).toContain('Andere Version?');
-    expect(document.querySelector('iframe, img')).toBeNull();
+    expect(sources()).toEqual([`/api/song-thumb/${ID}`, `/api/song-thumb/${ID2}`]);
     type('song-comment', ' Hört das ');
     expect(save().textContent).toBe('Das ist der richtige Song');
     save().click();

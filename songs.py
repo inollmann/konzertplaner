@@ -28,7 +28,7 @@ from sqlmodel import Session, select
 import db
 import events
 import services
-from models import Notification, SongPick
+from models import Notification, SongHeard, SongPick
 from services import dicts, text
 from validation import ApiError, clean_text
 
@@ -468,6 +468,28 @@ def search_song(user_id: str, data: dict) -> dict:
     return result | found | {"status": "ok" if found["candidates"] else "none"}
 
 
+_THUMB = "https://i.ytimg.com/vi/{}/hqdefault.jpg"
+_MAX_THUMB = 1024 * 1024
+_THUMB_TIMEOUT = 5
+
+
+def song_thumb(video_id: str) -> bytes | None:
+    """The preview image of a video as JPEG, None if there is none. It is fetched
+    here so that the browser tells Google nothing before a video is played."""
+    if not _VIDEO_ID.fullmatch(video_id):
+        return None
+    try:
+        data = services.fetch(
+            _THUMB.format(video_id),
+            {"Accept": "image/jpeg"},
+            limit=_MAX_THUMB,
+            timeout=_THUMB_TIMEOUT,
+        )
+    except (OSError, ValueError, HTTPException):
+        return None
+    return data if data.startswith(b"\xff\xd8\xff") else None
+
+
 def _search_url(artist: str, title: str) -> str:
     query = urllib.parse.urlencode({"search_query": f"{artist} {title}"})
     return f"https://www.youtube.com/results?{query}"
@@ -504,6 +526,11 @@ def _pick_json(pick: SongPick, people: dict[str, dict]) -> dict:
     }
 
 
+def _shown(user_ids: Iterable[str], current: str) -> tuple:
+    """Conditions for the picks that are not secret anymore and not deleted."""
+    return SongPick.user_id.in_(user_ids), SongPick.month <= current, SongPick.artist != ""
+
+
 def _can_start(s: Session, user_id: str, current: str) -> bool:
     """Whoever never had a song may once choose one for the current month too."""
     query = select(SongPick.month).where(SongPick.user_id == user_id, SongPick.month <= current)
@@ -512,7 +539,8 @@ def _can_start(s: Session, user_id: str, current: str) -> bool:
 
 def list_songs(user_id: str, month: str | None) -> dict:
     """The own pick and those of the friends in one month, by default the current
-    one, and the own pick for the next month, which nobody else may know of."""
+    one, and the own pick for the next month, which nobody else may know of.
+    `stories` are always the friends' picks of the current month."""
     current = month_of(db.utcnow())
     month = month or current
     _require_month(month)
@@ -520,20 +548,26 @@ def list_songs(user_id: str, month: str | None) -> dict:
         raise ApiError(400, "Die Songs dieses Monats sind noch geheim.")
     upcoming = next_month(current)
     with db.session() as s:
-        visible = (
-            SongPick.user_id.in_({user_id, *s.exec(db.friends_of(user_id))}),
-            SongPick.month <= current,
-            SongPick.artist != "",
-        )
+        visible = _shown({user_id, *s.exec(db.friends_of(user_id))}, current)
         months = {current, *s.exec(select(SongPick.month).where(*visible))}
         people = db.load_people(s)
-        mine, friends = None, []
-        for pick in s.exec(select(SongPick).where(*visible, SongPick.month == month)):
-            if pick.user_id == user_id:
-                mine = _pick_json(pick, people)
-            else:
-                friends.append(_pick_json(pick, people))
-        friends.sort(key=lambda p: (p["person"]["name"].casefold(), p["person"]["id"]))
+        heard = set(
+            s.exec(
+                select(SongHeard.owner_id, SongHeard.month).where(
+                    SongHeard.user_id == user_id, SongHeard.month.in_({month, current})
+                )
+            )
+        )
+        mine, friends = None, {month: [], current: []}
+        for pick in s.exec(select(SongPick).where(*visible, SongPick.month.in_(friends))):
+            song = _pick_json(pick, people)
+            if pick.user_id != user_id:
+                song["heard"] = (pick.user_id, pick.month) in heard
+                friends[pick.month].append(song)
+            elif pick.month == month:
+                mine = song
+        for picks in friends.values():
+            picks.sort(key=lambda p: (p["person"]["name"].casefold(), p["person"]["id"]))
         planned = s.get(SongPick, (user_id, upcoming))
         return {
             "month": month,
@@ -541,7 +575,8 @@ def list_songs(user_id: str, month: str | None) -> dict:
             "next": {"month": upcoming, "song": _pick_json(planned, people) if planned else None},
             "can_start": _can_start(s, user_id, current),
             "mine": mine,
-            "friends": friends,
+            "friends": friends[month],
+            "stories": friends[current],
             "months": sorted(months, reverse=True),
         }
 
@@ -600,6 +635,18 @@ def delete_song(user_id: str, month: str) -> None:
             pick.updated_at = db.utcnow()
 
 
+def mark_heard(user_id: str, owner_id: str, month: str) -> None:
+    """Remember that the account listened to the song of a friend."""
+    _require_month(month)
+    with db.write_session() as s:
+        shown = _shown(db.friends_of(user_id), month_of(db.utcnow()))
+        pick = select(SongPick).where(*shown, SongPick.user_id == owner_id, SongPick.month == month)
+        if not s.exec(pick).first():
+            raise ApiError(404, "Song nicht gefunden")
+        if not s.get(SongHeard, (user_id, owner_id, month)):
+            s.add(SongHeard(user_id=user_id, owner_id=owner_id, month=month))
+
+
 # ── Notifications ─────────────────────────────────────────────────────────────
 
 
@@ -614,9 +661,7 @@ def song_news(user_id: str) -> set[tuple[str, str]]:
         friends = s.exec(db.friends_of(user_id)).all()
         if not friends:
             return set()
-        shown = select(SongPick.month).where(
-            SongPick.user_id.in_(friends), SongPick.month <= current, SongPick.artist != ""
-        )
+        shown = select(SongPick.month).where(*_shown(friends, current))
         news = {("songs_ready", month) for month in s.exec(shown)}
         if month_ends_soon(now) and not s.get(SongPick, (user_id, upcoming)):
             news.add(("song_reminder", upcoming))

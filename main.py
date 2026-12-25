@@ -61,7 +61,15 @@ from friends import (
     request_friend,
 )
 from setlists import FESTIVAL_MINUTES, choose_band, event_setlists
-from songs import delete_song, list_songs, save_song, search_song, song_news
+from songs import (
+    delete_song,
+    list_songs,
+    mark_heard,
+    save_song,
+    search_song,
+    song_news,
+    song_thumb,
+)
 from upgrade import init_db
 from validation import ApiError, clean_note, clean_tags
 
@@ -638,6 +646,24 @@ def save_song_route(month):
 def delete_song_route(month):
     delete_song(_song_user(), month)
     return jsonify({"ok": True})
+
+
+@app.route("/api/songs/<month>/heard", methods=["PUT"])
+def mark_heard_route(month):
+    mark_heard(_song_user(), _text_field(json_body(), "user_id"), month)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/song-thumb/<video_id>")
+def get_song_thumb_route(video_id):
+    _song_user()
+    data = song_thumb(video_id)
+    if not data:
+        response = jsonify({"error": "Kein Vorschaubild"})
+        response.headers["Cache-Control"] = "no-store"
+        return response, 404
+    headers = {"Cache-Control": "private, max-age=86400"}
+    return Response(data, mimetype="image/jpeg", headers=headers)
 
 
 # ── Catalogue: Artists ────────────────────────────────────────────────────────

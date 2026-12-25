@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.8.0
+
+- Song des Monats: Eine Leiste oben im Tab „Freunde“ zeigt, welche Songs du noch nicht gehört
+  hast (farbiger Rand, vorne) und welche schon (grauer Rand). Antippen springt zum Song. Als
+  gehört gilt er, sobald du ihn abspielst oder auf YouTube öffnest. Das siehst nur du.
+- Karten und Suchtreffer zeigen das Vorschaubild des Videos. Es kommt über deinen eigenen
+  Server, der Browser verbindet sich weiterhin erst beim Abspielen mit YouTube.
+- Karten in einer Reihe sind gleich hoch.
+- Konzertliste aufgeräumt, vor allem am Handy: Jede Karte ist gleich aufgebaut, mit einer Zeile je
+  Termin. Filter und Sortierung brechen nicht mehr um, die Sortierung ist jetzt ein Menü. Lange
+  Touren zeigen höchstens vier Termine, deine markierten zuerst; der Rest steht in der Detailansicht.
+- Neue Navigation: Am Handy schwebt unten eine durchscheinende Leiste mit Symbolen, auf Tablet und
+  Computer steht links eine Säule mit Menü, Tabs, Benachrichtigungen und deinem Profilbild.
+- Die Kopfzeile bleibt beim Scrollen stehen. Das Datum über der Straße ist auch im hellen Design lesbar.
+- Filter sehen überall gleich aus. In „Shows“ sind Gruppierung und Sortierung jetzt zwei Menüs.
+- „Shows“ neu aufgebaut: Jede Bewertung ist eine Zeile mit farbiger Note, unterteilt nach Bewertung
+  oder Jahr. „Nach Event“ zeigt je Show eine Karte mit Poster und allen bewerteten Acts. Die
+  Diagramme liegen am Handy nebeneinander zum Wischen, ihre Einträge öffnen sich direkt am Balken.
+- Shows: Eine Bewertung zählt je Event nur noch einmal, auch bei Touren mit mehreren Terminen.
+- Shows: Ein Hinweis zeigt vergangene Events, bei denen du noch keinen Act bewertet hast. Aufgeklappt
+  führt jedes direkt zum Bewerten.
+- Artist-Karte: Auch hier steht jede Bewertung nur noch einmal je Event, und bei Touren mit mehreren
+  Headlinern zählen alle.
+- Shows: Bei Touren mit mehreren Headlinern erscheinen alle. In der Detailansicht lassen sie sich jetzt
+  auch alle bewerten.
+- Fehlt ein Support an einem Termin, steht das direkt dort („ohne …“). Wählst du bei einem Termin
+  alle Supports ab, gilt er als „ohne Support“.
+- Favoriten stehen in Events in der Akzentfarbe statt in Gold mit Stern.
+
 ## 0.7.0
 
 - Setlists in der Eventkarte: was gespielt wurde, oder vor dem Konzert, was voraussichtlich

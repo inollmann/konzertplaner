@@ -3,9 +3,10 @@
 //
 // Gewählt wird für den nächsten Monat, änderbar bis zum Stichtag. Welcher Monat
 // gerade läuft, sagt allein der Server, nie die Uhr des Geräts.
-// Der Player lädt erst nach einem Klick, vorher geht nichts an Google, und es
-// spielt immer nur ein Video. Beim Neuzeichnen bleibt ein laufendes Video samt
-// Karte im Dokument: schon ein Verschieben würde den iframe neu laden.
+// Der Player lädt erst nach einem Klick, vorher geht nichts an Google (die
+// Vorschaubilder liefert der eigene Server), und es spielt immer nur ein Video.
+// Beim Neuzeichnen bleibt ein laufendes Video samt Karte im Dokument: schon ein
+// Verschieben würde den iframe neu laden.
 // Alle Texte der Antworten sind fremde Inhalte und werden escaped.
 // ══════════════════════════════════════════════════════════════════════
 
@@ -32,6 +33,8 @@ let _loading = Promise.resolve();
 let _player = /** @type {any} */ (null);
 /** Offenes Auswahl-Fenster; `search` ist die jüngste Suche, ältere verfallen. */
 let _picker = /** @type {{month: string, search: object|null, saving: boolean}|null} */ (null);
+/** Hier angehörte Songs (`heardKey`), auch solange der Server es noch nicht weiß. */
+const _heard = new Set();
 /** Gezeichneter Inhalt je Karte. */
 const _html = new WeakMap();
 
@@ -68,13 +71,21 @@ export function fmtDuration(seconds) {
 
 // ── Player ────────────────────────────────────────────────────────────
 
-/** Platz für ein Video, zunächst nur mit Knopf. */
+/** Platz für ein Video, zunächst mit Vorschaubild als Knopf. */
 function playerHtml(id, title, label = 'Abspielen') {
-  return `<div class="song-player" data-video="${esc(id)}" data-title="${esc(title)}" data-label="${label}">${playButton(title, label)}</div>`;
+  return `<div class="song-player" data-video="${esc(id)}" data-title="${esc(title)}" data-label="${label}">${playButton(id, title, label)}</div>`;
 }
 
-const playButton = (title, label) =>
-  `<button type="button" class="btn-sm" data-song-action="play" aria-label="${esc(`${label}: ${title}`)}">${icon('play')} ${label}</button>`;
+const playButton = (id, title, label) =>
+  `<button type="button" class="song-thumb" data-song-action="play" aria-label="${esc(`${label}: ${title}`)}">${thumb(id)}<span class="song-play">${icon('play')}</span></button>`;
+
+const thumb = id => `<img src="/api/song-thumb/${esc(id)}" alt="" loading="lazy">`;
+
+// Ohne Bild bleibt die neutrale Fläche dahinter.
+document.addEventListener('error', e => {
+  const img = /** @type {any} */ (e.target);
+  if (img?.matches?.('.song-thumb img, .story-img img')) img.remove();
+}, true);
 
 function play(host) {
   stopSong();
@@ -88,7 +99,10 @@ function play(host) {
 
 /** Laufendes Video beenden. */
 export function stopSong() {
-  if (_player) _player.innerHTML = playButton(_player.dataset.title, _player.dataset.label);
+  if (_player) {
+    const { video, title, label } = _player.dataset;
+    _player.innerHTML = playButton(video, title, label);
+  }
   _player = null;
 }
 
@@ -107,7 +121,7 @@ async function load() {
   const section = $('friends-songs');
   if (!section) return;
   section.hidden = !state.features.songs;
-  if (section.hidden) return;
+  if (section.hidden) { $('song-stories').hidden = true; return; }
   const request = _request = {};
   _error = '';
   draw();
@@ -148,7 +162,71 @@ function draw() {
     btn.setAttribute('aria-disabled', String(!btn.dataset.month));
   }
   syncCards($('songs-grid'), cards(month));
+  drawStories();
 }
+
+// ── Leiste mit den Songs des laufenden Monats ─────────────────────────
+
+const friendKey = s => `${s.person?.id}|${s.video_id}`;
+const heardKey = (month, song) => `${month}|${friendKey(song)}`;
+const isHeard = (month, song) => song.heard || _heard.has(heardKey(month, song));
+
+/** Noch nicht angehörte Songs zuerst; Scrollposition und Fokus bleiben. */
+function drawStories() {
+  const bar = $('song-stories');
+  const stories = (_data?.stories || []).map(song => ({ song, heard: isHeard(_data.current, song) }));
+  const sorted = [...stories.filter(s => !s.heard), ...stories.filter(s => s.heard)];
+  const { scrollLeft } = bar;
+  const focused = bar.contains(document.activeElement) && /** @type {HTMLElement} */ (document.activeElement).dataset.key;
+  bar.hidden = !sorted.length;
+  syncCards(bar, sorted.map(({ song, heard }) => ({ key: friendKey(song), html: storyHtml(song, heard) })));
+  bar.scrollLeft = scrollLeft;
+  if (focused) /** @type {any} */ ([...bar.children]).find(el => el.dataset.key === focused)?.focus({ preventScroll: true });
+}
+
+function storyHtml(song, heard) {
+  const id = videoId(song.video_id);
+  const label = `${songName(song)}, von ${song.person?.name}, ${heard ? 'gehört' : 'noch nicht gehört'}`;
+  return `<button type="button" class="story${heard ? ' is-heard' : ''}" data-song-action="story" aria-label="${esc(label)}">
+    <span class="story-ring"><span class="story-img">${icon('music')}${id ? thumb(id) : ''}</span>${avatarHtml(song.person, { size: 26, decorative: true })}</span>
+    <span class="story-name">${esc(song.artist)}</span>
+  </button>`;
+}
+
+/** Zur Karte eines Songs aus der Leiste springen, notfalls erst zurück in den laufenden Monat. @param {string} key */
+async function openStory(key) {
+  if (_month || _data.month !== _data.current) {
+    stopSong();
+    _month = '';
+    await renderSongs();
+  }
+  const card = /** @type {any} */ ([...$('songs-grid').children]).find(el => el.dataset.key === key);
+  if (!card) return;
+  const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  card.scrollIntoView?.({ block: 'start', behavior: calm ? 'auto' : 'smooth' });
+  card.tabIndex = -1;
+  card.focus({ preventScroll: true });
+  card.classList.add('is-target');
+  setTimeout(() => card.classList.remove('is-target'), 2000);
+}
+
+/** Song eines Freundes als angehört merken; eigene Songs zählen nicht. @param {any} card */
+async function markHeard(card) {
+  const { month, friends } = _data;
+  const song = friends.find(s => friendKey(s) === card?.dataset.key);
+  if (!song || isHeard(month, song)) return;
+  const key = heardKey(month, song);
+  _heard.add(key);
+  drawStories();
+  try {
+    await apiCall(`/api/songs/${month}/heard`, 'PUT', { user_id: song.person.id });
+  } catch {
+    _heard.delete(key);
+    drawStories();
+  }
+}
+
+// ── Karten ────────────────────────────────────────────────────────────
 
 /** @returns {{key: string, html: string}[]} */
 function cards(month) {
@@ -166,7 +244,7 @@ function cards(month) {
     if (can_start) out.push({ key: 'start', html: startHtml(current) });
   }
   if (mine) out.push({ key: own(month, mine), html: cardHtml(mine, month) });
-  out.push(...friends.map(s => ({ key: `${s.person?.id}|${s.video_id}`, html: cardHtml(s) })));
+  out.push(...friends.map(s => ({ key: friendKey(s), html: cardHtml(s) })));
   if (!friends.length) {
     out.push({ key: 'info', html: `<p class="songs-info">${mine || month === current
       ? `Von deinen Freunden gibt es für ${monthOnly(month)} keinen Song.` : 'In diesem Monat hat niemand einen Song gewählt.'}</p>` });
@@ -213,6 +291,7 @@ const iconBtn = (action, name, label, cls = '') =>
 /** Karte für den nächsten Monat, noch änderbar und nur für einen selbst sichtbar. */
 function nextHtml({ month, song }) {
   return `<article class="song-card is-next">
+    ${song ? mediaHtml(song) : ''}
     <div class="song-head">
       <h3 class="song-next-title">Dein Song für ${monthOnly(month)}</h3>
       <span class="acc-chip">Nur für dich sichtbar</span>
@@ -232,6 +311,7 @@ const startHtml = month => `<div class="songs-start">
 /** Karte eines feststehenden Songs. @param {any} song @param {string} [ownMonth] gesetzt beim eigenen Song */
 function cardHtml(song, ownMonth = '') {
   return `<article class="song-card${ownMonth ? ' is-mine' : ''}">
+    ${mediaHtml(song)}
     <div class="song-head">
       ${avatarHtml(song.person, { size: 28, decorative: true })}
       <span class="song-person">${ownMonth ? `Dein Song im ${monthOnly(ownMonth)}` : esc(song.person?.name)}</span>
@@ -241,18 +321,25 @@ function cardHtml(song, ownMonth = '') {
   </article>`;
 }
 
-/** Titel, Kommentar, Player und Link. Der Player muss direktes Kind der Karte sein (siehe syncCards). */
+/** Player oder Hinweis. Der Player muss direktes Kind der Karte sein (siehe syncCards). */
+function mediaHtml(song) {
+  const id = videoId(song.video_id);
+  return id ? playerHtml(id, songName(song)) : `<div class="song-novideo">${icon('music')}<span>Kein Video</span></div>`;
+}
+
+/** Titel, Kommentar und Link. */
 function songHtml(song) {
   const id = videoId(song.video_id);
-  const name = songName(song);
-  return `<p class="song-title">${esc(name)}</p>
+  return `<p class="song-title">${esc(songName(song))}</p>
     ${song.comment ? `<p class="song-comment">${esc(song.comment)}</p>` : ''}
-    ${id ? playerHtml(id, name) : ''}
     <a href="${esc(id ? `https://www.youtube.com/watch?v=${id}` : searchUrl(song))}" target="_blank" rel="noopener">${id ? 'Auf YouTube öffnen' : 'Auf YouTube suchen'} ${icon('arrow-up-right')}</a>`;
 }
 
-/** Alle Klicks im Bereich und im Auswahl-Fenster. @param {any} e */
+/** Alle Klicks in Leiste, Bereich und Auswahl-Fenster; `auxclick` nur für Links mit der mittleren Taste. @param {any} e */
 export function songClick(e) {
+  const link = e.target.closest('.song-card > a');
+  if (link && e.button < 2) markHeard(link.parentElement);
+  if (e.type === 'auxclick') return;
   const btn = e.target.closest('[data-song-action]');
   if (!btn) return;
   switch (btn.dataset.songAction) {
@@ -271,9 +358,11 @@ export function songClick(e) {
       // Gespeichert wird, was zuletzt angehört wurde.
       const radio = btn.closest('.song-candidate')?.querySelector('input');
       if (radio) { radio.checked = true; onSongChoice(); }
+      markHeard(btn.closest('.song-card'));
       play(btn.closest('.song-player'));
       break;
     }
+    case 'story': openStory(btn.dataset.key); break;
     case 'fallback': showFallback(true); $('song-link').focus(); break;
   }
 }
@@ -390,10 +479,10 @@ function drawResults({ candidates, confident = false, current = false, search_ur
 function candidateHtml(c, checked = false, badge = '') {
   const meta = [c.channel, fmtDuration(c.duration), c.official ? 'Offiziell' : ''].filter(Boolean).join(' · ');
   return `<div class="song-candidate">
+    ${playerHtml(c.video_id, c.title, 'Reinhören')}
     <label><input type="radio" name="song-video" value="${esc(c.video_id)}"${checked ? ' checked' : ''}>
       <span>${badge ? `<span class="acc-chip">${badge}</span>` : ''}
         <span class="song-candidate-title">${esc(c.title)}</span><span class="acc-row-sub">${esc(meta)}</span></span></label>
-    ${playerHtml(c.video_id, c.title, 'Reinhören')}
   </div>`;
 }
 

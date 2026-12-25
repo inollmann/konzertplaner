@@ -112,14 +112,16 @@ export function parseDate(iso) {
 }
 
 /**
- * Short German date, e.g. `15. Jan`; mit `weekday` z. B. `Fr., 14. Nov.`.
+ * Short German date, e.g. `15. Jan`; mit `weekday` z. B. `Fr., 14. Nov.`, mit `year` z. B. `15. Jan. 2026`.
  * @param {string} iso
- * @param {{weekday?: boolean}} [opts]
+ * @param {{weekday?: boolean, year?: boolean}} [opts]
  */
-export function fmtDateShort(iso, { weekday = false } = {}) {
+export function fmtDateShort(iso, { weekday = false, year = false } = {}) {
   if (!iso) return '';
   /** @type {Intl.DateTimeFormatOptions} */
-  const o = weekday ? { weekday: 'short', day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short' };
+  const o = { day: 'numeric', month: 'short' };
+  if (weekday) o.weekday = 'short';
+  if (year) o.year = 'numeric';
   return new Date(iso + 'T12:00:00').toLocaleDateString('de-DE', o);
 }
 
@@ -275,6 +277,7 @@ export function venueMapHtml(venue, city, zoom = 15) {
 /**
  * Lineup eines Konzerts: Headliner (tour.artist, String oder Array) und Supports.
  * Supports = concert.support_present, sonst Fallback auf tour.support (assumed=true).
+ * Bei concert.no_support ist ausdrücklich niemand dabei.
  * @param {any} tour
  * @param {any} concert
  * @returns {{headliners: string[], supports: string[], assumed: boolean}}
@@ -283,30 +286,60 @@ export function concertLineup(tour, concert) {
   const headliners = [].concat((tour && tour.artist) || []).filter(Boolean);
   const present = ((concert && concert.support_present) || []).filter(Boolean);
   if (present.length) return { headliners, supports: present, assumed: false };
+  if (concert?.no_support) return { headliners, supports: [], assumed: false };
   const fallback = [].concat((tour && tour.support) || []).filter(Boolean);
   return { headliners, supports: fallback, assumed: fallback.length > 0 };
 }
 
 /**
- * Wie viele Chips passen in `rows` umbrechende Zeilen? Bleiben welche übrig,
- * ist am Ende Platz für den "+N"-Chip reserviert.
- * @param {number[]} widths Breiten der Chips
- * @param {number} moreWidth Breite des "+N"-Chips
- * @param {number} width verfügbare Breite
- * @param {number} rows
- * @param {number} gap
- * @returns {number}
+ * Acts, die sich bei einem Termin bewerten lassen: alle Headliner, dann die Supports.
+ * Quelle für die Detailansicht und den Tab „Shows“.
+ * @param {any} tour
+ * @param {any} concert
+ * @returns {string[]}
  */
-export function chipsThatFit(widths, moreWidth, width, rows, gap) {
-  let row = 1, x = 0, best = 0;
-  for (let i = 0; i < widths.length; i++) {
-    const w = Math.min(widths[i], width);
-    if (x && x + gap + w > width + 0.5) { row++; x = 0; }
-    if (row > rows) return best;
-    x += (x ? gap : 0) + w;
-    if (row < rows || x + gap + moreWidth <= width + 0.5) best = i + 1;
-  }
-  return widths.length;
+export function ratableActs(tour, concert) {
+  return [...new Set([].concat(tour.artist || [], concert.artist || [], concert.support_present || []).filter(Boolean))];
+}
+
+/**
+ * Alle Acts eines Events, die sich bewerten lassen: Headliner, Supports in der
+ * Reihenfolge der Tour, beim Festival die Bands.
+ * @param {any} ev
+ * @returns {string[]}
+ */
+export function eventActs(ev) {
+  if (ev.event_type === 'festival') return [...new Set((ev.bands_to_watch || []).filter(Boolean))];
+  const acts = new Set((ev.concerts || []).flatMap(c => ratableActs(ev, c)));
+  return [...new Set([].concat(ev.artist || [], ev.support || [], ...acts))].filter(act => acts.has(act));
+}
+
+/** Ist ein Termin (oder Festival) vorbei? Ohne Datum nie. */
+export function isDone(c, todayIso) {
+  const end = c.end_date || c.date;
+  return !!end && end < todayIso;
+}
+
+/**
+ * Ist das ganze Event vorbei? Erst dann bietet die Detailansicht das Bewerten an.
+ * @param {any} ev
+ * @param {string} todayIso
+ */
+export function isEventPast(ev, todayIso) {
+  const latest = eventLatestDate(ev);
+  return !!latest && latest < todayIso;
+}
+
+/**
+ * Termin, zu dem die Bewertungen eines Events zählen: der erste vergangene mit
+ * eigenem Ticket, sonst der erste vergangene, sonst der erste überhaupt.
+ * @param {any[]} concerts
+ * @param {string} todayIso
+ */
+export function ratedConcert(concerts, todayIso) {
+  const sorted = [...concerts].sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
+  const past = sorted.filter(c => isDone(c, todayIso));
+  return past.find(c => (c.tags || []).includes('tickets')) || past[0] || sorted[0];
 }
 
 /** Vergleichsform eines Artist-Namens. */

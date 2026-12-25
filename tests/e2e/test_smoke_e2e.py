@@ -26,8 +26,33 @@ def test_app_loads(page, live_server):
     _goto(page, live_server)
     expect(page).to_have_title("Konzertplaner")
     expect(page.locator(".logo")).to_contain_text("KONZERT")
-    for tab_name in ["Konzertliste", "Kalender", "Karte", "Shows", "Favoriten"]:
-        expect(page.get_by_role("button", name=tab_name)).to_be_visible()
+    for tab_name in ["Liste", "Kalender", "Karte", "Shows", "Favoriten"]:
+        expect(page.get_by_role("button", name=tab_name, exact=True)).to_be_visible()
+
+
+def test_phone_bar_does_not_cover_content(page, live_server):
+    page.set_viewport_size({"width": 360, "height": 640})
+    for i in range(6):
+        page.request.post(
+            f"{live_server}/api/events",
+            data={
+                "event_type": "festival",
+                "name": f"Fest {i}",
+                "city": "Köln",
+                "date": FUTURE_DATE,
+            },
+        )
+    _goto(page, live_server)
+    last = page.locator("#event-list .event-card").last
+    expect(last).to_be_visible()
+    # Menu and bell are in the header here, in the rail on wide screens.
+    expect(page.locator("header #notif-btn")).to_be_visible()
+    page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+    card, bar = last.bounding_box(), page.locator("#tabs").bounding_box()
+    assert card["y"] + card["height"] + 12 <= bar["y"]
+    # The header stays in place even at the end of a long page.
+    assert page.evaluate("window.scrollY") > 0
+    assert page.locator("header").bounding_box()["y"] == 0
 
 
 def test_empty_state_shown(page, live_server):
@@ -44,7 +69,7 @@ def test_tab_switching(page, live_server):
     expect(page.locator("#tab-calendar")).to_be_visible()
     expect(page.locator("#tab-list")).to_be_hidden()
     # Switch back
-    page.get_by_role("button", name="Konzertliste").click()
+    page.get_by_role("button", name="Liste", exact=True).click()
     expect(page.locator("#tab-list")).to_be_visible()
     expect(page.locator("#tab-calendar")).to_be_hidden()
 

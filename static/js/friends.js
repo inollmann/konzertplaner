@@ -150,8 +150,10 @@ function setHtml(id, html) {
 }
 
 function draw() {
+  const scrolled = $('friends-who')?.scrollLeft;
   setHtml('friends-people', peopleHtml());
   setHtml('friends-feed', feedHtml());
+  if (scrolled) $('friends-who')?.scrollTo(scrolled, 0);
   const people = $('friends-people');
   const feed = $('friends-feed');
   if (people) people.onclick = onPeopleClick;
@@ -272,11 +274,11 @@ export function setFriendsWhen(when) { _when = when; draw(); }
 export function setFriendsWho(who) { _who = who; draw(); }
 
 function feedControlsHtml() {
-  const whenBtn = (key, label) => `<button type="button" class="list-subtab${_when === key ? ' active' : ''}" aria-pressed="${_when === key}" onclick="setFriendsWhen('${key}')">${label}</button>`;
+  const whenBtn = (key, label) => `<button type="button" class="${_when === key ? 'active' : ''}" aria-pressed="${_when === key}" onclick="setFriendsWhen('${key}')">${label}</button>`;
   const chip = (id, label) => `<button type="button" class="filter-chip${_who === id ? ' active-friend' : ''}" aria-pressed="${_who === id}" onclick="setFriendsWho(${jsArg(id)})">${label}</button>`;
   const chips = _lists.friends.length > 1
-    ? `<div class="friends-chips">${chip('', 'Alle')}${_lists.friends.map(f => chip(f.id, esc(f.name))).join('')}</div>` : '';
-  return `<div class="list-controls friends-controls"><div class="list-subtabs">${whenBtn('upcoming', 'Anstehend')}${whenBtn('past', 'Vergangen')}</div></div>${chips}`;
+    ? `<div class="list-filters" id="friends-who"><div class="filter-bar">${chip('', 'Alle')}${_lists.friends.map(f => chip(f.id, esc(f.name))).join('')}</div></div>` : '';
+  return `<div class="list-bar"><div class="list-when" role="group" aria-label="Zeitraum">${whenBtn('upcoming', 'Anstehend')}${whenBtn('past', 'Vergangen')}</div></div>${chips}`;
 }
 
 function emptyFeedHtml() {
@@ -360,7 +362,8 @@ function termHtml(item, acts, people, festival) {
       <div class="concert-venue">${esc(item.venue) || '–'}</div>
       <div class="concert-city">${icon('map-pin')} ${esc(item.city)}</div>
       ${item.time ? `<div class="concert-time">${icon('clock')} ${esc(item.time)} Uhr</div>` : ''}
-      ${acts.length ? `<div class="concert-support-acts">${acts.map(a => `<span class="act-chip">${esc(a)}</span>`).join('')}</div>` : ''}
+      ${acts.length ? `<div class="concert-support-acts">${acts.map(a => `<span class="act-chip">${esc(a)}</span>`).join('')}</div>`
+        : item.no_support ? '<div class="concert-support-acts" style="color:var(--muted)">ohne Support</div>' : ''}
       ${item.price || link ? `<div class="friend-term-extra">${item.price ? `<span>${fmtPrice(item.price)}</span>` : ''}${link ? `<a href="${esc(link)}" target="_blank" rel="noopener" class="ticket-link-btn">Ticketlink</a>` : ''}</div>` : ''}
       ${people.length ? `<div class="detail-people-row">${avatarStackHtml(people, { size: 28 })}<span class="detail-people-text">${esc(peopleText(people))}</span></div>` : ''}
     </div>

@@ -50,15 +50,16 @@ export function deviceLabel(ua) {
 
 // ── Menü und Abmelden ─────────────────────────────────────────────────
 
-/** Menü passend zum angemeldeten Konto: Profil unten links, Admin-Einträge, Abmelden. */
+/** Menü passend zum angemeldeten Konto: Profil unten links (auch in der Säule), Admin-Einträge, Abmelden. */
 export function updateAccountMenu() {
   $('account-menu').hidden = !sharingEnabled();
   $('drawer-users').hidden = !(sharingEnabled() && isAdmin());
   $('drawer-admin').hidden = !isAdmin();
   $('drawer-design-tool').hidden = !isAdmin();
   $('drawer-footer').hidden = !sharingEnabled();
+  $('nav-me').hidden = !sharingEnabled();
   if (!state.user) return;
-  $('drawer-avatar').innerHTML = avatarHtml(selfPerson(), { size: 36, decorative: true });
+  $('drawer-avatar').innerHTML = $('nav-me').innerHTML = avatarHtml(selfPerson(), { size: 36, decorative: true });
   $('drawer-name').textContent = state.user.first_name || state.user.name;
 }
 

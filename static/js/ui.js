@@ -1,7 +1,7 @@
 // ══════════════════════════════════════════════════════════════════════
 // ui.js — generic DOM/UI helpers shared across modules
 //
-// Modal, drawer, lightbox, popover, poster and tab-switching plumbing.
+// Modal, drawer, lightbox, popover and tab-switching plumbing.
 // No domain logic lives here. switchTab updates DOM tab state and
 // state.currentTab, then dispatches a `tabchange` CustomEvent so main.js
 // can run the tab-specific renders (renderList/renderCalendar/initMap/…)
@@ -13,33 +13,37 @@ import { esc, fmtDateLong, fmtPrice, imgUrl, jsArg } from './utils.js';
 import { icon } from './icons.js';
 
 /**
- * Activate a top-level tab: set `state.currentTab`, toggle `.active` on the
- * tab buttons, show/hide the matching `<main>` panel and the filter bars,
- * then dispatch a `tabchange` CustomEvent on `window` (detail = tab) so
- * main.js can perform the tab-specific render / default-filter setup
- * (e.g. renderList, renderCalendar, initMap, renderShows, renderFavourites,
- * timelineToday). This split keeps ui.js free of render-module imports.
+ * Es gibt nur eine Filterleiste, sie hängt in der Zeile des Tabs, der sie braucht.
+ * @param {string} tab
+ */
+function placeFilterBar(tab) {
+  document.getElementById(tab + '-filters')?.append(document.getElementById('filter-bar'));
+  const dates = document.getElementById('date-filter-group');
+  if (dates) dates.hidden = tab !== 'map';
+}
+
+/**
+ * Activate a top-level tab: set `state.currentTab`, mark the tab button
+ * (`.active`, `aria-current`), show the matching `<main>` panel, place the
+ * filter bar, then dispatch a `tabchange` CustomEvent on `window`
+ * (detail = tab) so main.js can perform the tab-specific render /
+ * default-filter setup (e.g. renderList, renderCalendar, initMap,
+ * renderShows, renderFavourites). This split keeps ui.js free of
+ * render-module imports.
  * @param {string} tab
  * @param {HTMLElement} el the clicked tab button
  */
 export function switchTab(tab, el) {
   state.currentTab = tab;
-  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-  el.classList.add('active');
-  // Am Handy scrollt die Leiste: der gewählte Tab soll sichtbar sein.
-  el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-  document.getElementById('tab-list').style.display       = tab === 'list'       ? 'block' : 'none';
-  document.getElementById('tab-calendar').style.display  = tab === 'calendar'   ? 'block' : 'none';
-  document.getElementById('tab-map').style.display        = tab === 'map'        ? 'block' : 'none';
-  document.getElementById('tab-shows').style.display      = tab === 'shows'      ? 'block' : 'none';
-  document.getElementById('tab-favourites').style.display = tab === 'favourites' ? 'block' : 'none';
-  document.getElementById('tab-friends').style.display    = tab === 'friends'    ? 'block' : 'none';
-  document.getElementById('filter-bar').style.display =
-    (tab === 'favourites' || tab === 'shows' || tab === 'friends') ? 'none' : 'flex';
-  document.getElementById('shows-filter-bar').style.display =
-    tab === 'shows' ? 'flex' : 'none';
-  const dateGroup = document.getElementById('date-filter-group');
-  if (dateGroup) dateGroup.style.display = tab === 'map' ? 'inline-flex' : 'none';
+  document.querySelectorAll('.tab').forEach(t => {
+    t.classList.toggle('active', t === el);
+    if (t === el) t.setAttribute('aria-current', 'page');
+    else t.removeAttribute('aria-current');
+  });
+  for (const key of ['list', 'calendar', 'map', 'shows', 'favourites', 'friends']) {
+    document.getElementById('tab-' + key).style.display = key === tab ? 'block' : 'none';
+  }
+  placeFilterBar(tab);
   window.dispatchEvent(new CustomEvent('tabchange', { detail: tab }));
 }
 
@@ -103,20 +107,6 @@ export function closeDrawerOnBg(e) {
 /** Force-close the side drawer. */
 export function closeDrawer() {
   document.getElementById('drawer-backdrop').classList.remove('open');
-}
-
-/**
- * Build the HTML for an event poster, or a styled placeholder when no poster
- * is set. The poster img opens the lightbox on click.
- * @param {string} poster image UUID
- * @param {string} placeholder text/symbol for the placeholder tile
- * @returns {string}
- */
-export function posterEl(poster, placeholder) {
-  if (!poster) return `<div class="event-poster-placeholder">${placeholder}</div>`;
-  return `<img class="event-poster" src="${imgUrl(poster)}" alt=""
-    onclick="event.stopPropagation();openLightbox(${jsArg(imgUrl(poster))})" title="Poster vergrößern"
-    style="cursor:zoom-in">`;
 }
 
 /**

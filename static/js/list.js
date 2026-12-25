@@ -3,10 +3,10 @@
 //
 // Owns the "list" tab rendering: renderList splits state.allEvents into
 // upcoming/past and renders the active sub-tab (`state.listSubTab`), and
-// renderTourCard / renderFestCard / renderConcertRow build the card HTML.
+// renderTourCard / renderFestCard build the card HTML: Kopf mit Poster und
+// Lineup, darunter je Termin eine Zeile (Vorgabe: plans/konzertliste.md).
 // The detail panel (openDetail / closeDetail / closeDetailOnBg /
-// buildDetailHTML) lives here too because it shares the same card-row
-// helpers and rating rendering.
+// buildDetailHTML) lives here too.
 //
 // Many buttons emit inline `onclick` handlers that call functions exposed
 // on `window` by globals.js — openDetail, openLightbox,
@@ -18,11 +18,10 @@
 // ══════════════════════════════════════════════════════════════════════
 
 import { state, getEvent } from './state.js';
-import { esc, localIso, parseDate, fmtDateShort, fmtDateLong, fmtPrice, wallLayout, eventLatestDate, eventEarliestDate, venueMapHtml, nextUpcomingDate, daysBetween, fmtCountdown, fmtMonthHeader, concertLineup, chipsThatFit, favouriteCheck, favouritesFirst, jsArg, safeUrl, imgUrl } from './utils.js';
+import { esc, localIso, parseDate, fmtDateShort, fmtDateLong, fmtPrice, wallLayout, eventLatestDate, eventEarliestDate, venueMapHtml, nextUpcomingDate, daysBetween, fmtCountdown, fmtMonthHeader, concertLineup, ratableActs, isDone, isEventPast, favouriteCheck, favouritesFirst, jsArg, safeUrl, imgUrl } from './utils.js';
 import { isMe, nameList, otherMembers, sharingEnabled } from './access.js';
 import { avatarStackHtml, concertPeople, eventPeople, peopleText, showsPeople } from './avatar.js';
 import { ownRequestsHtml, duplicateHintHtml } from './sharing.js';
-import { posterEl, openLightbox } from './ui.js';
 import { icon } from './icons.js';
 import { getRating, ratingBarHtml, renderDetailRatings } from './ratings.js';
 import { eventVisible, getListSort } from './filters.js';
@@ -33,51 +32,6 @@ let _wallObserver = false;
 /** Zuletzt gezeichneter Inhalt der Detailansicht. */
 let _detailHtml = '';
 
-/** Mindestbreite pro Konzertblock (px); darunter wechselt die Karte in den Kachel-Modus. */
-const BLOCK_MIN_WIDTH = 320;
-
-/** Schaltet je Karte zwischen Konzertblöcken und kompakten Datumskacheln (nur Klassen-Toggle, kein Re-Render). */
-function applyCardModes() {
-  const el = document.getElementById('event-list');
-  if (!el) return;
-  const bodies = [...el.querySelectorAll('.row-body[data-blocks]')];
-  const modes = bodies.map(b => b.clientWidth / (Number(b.dataset.blocks) || 1) < BLOCK_MIN_WIDTH);
-  bodies.forEach((b, i) => b.closest('.tour-row')?.classList.toggle('is-compact', modes[i]));
-}
-
-/** Mindestens so viele Chip-Zeilen zeigt ein Festival-Lineup. */
-const MIN_CHIP_ROWS = 2;
-
-/** Zeigt je Festival so viele Band-Chips, wie in die freie Fläche der Karte passen. */
-function applyLineupFit() {
-  const boxes = [...document.querySelectorAll('#event-list .lu-bands')].map(box => {
-    const more = /** @type {HTMLElement} */ (box.querySelector('.lu-more'));
-    const chips = /** @type {HTMLElement[]} */ ([...box.querySelectorAll('.lu-band')]);
-    chips.forEach(c => { c.hidden = false; });
-    more.hidden = false;
-    more.textContent = `+${chips.length}`;
-    return { box, more, chips };
-  });
-  // Erst alles messen, dann alles ändern: sonst rechnet der Browser je Karte neu.
-  const counts = boxes.map(({ box, more, chips }) => {
-    if (!box.clientWidth || !chips.length) return chips.length;
-    const gap = parseFloat(getComputedStyle(box).rowGap) || 0;
-    const rowHeight = chips[0].getBoundingClientRect().height + gap;
-    const rows = Math.max(MIN_CHIP_ROWS, Math.floor((box.clientHeight + gap + 0.5) / rowHeight));
-    const widths = chips.map(c => c.getBoundingClientRect().width);
-    return chipsThatFit(widths, more.getBoundingClientRect().width, box.clientWidth, rows, gap);
-  });
-  boxes.forEach(({ more, chips }, i) => {
-    const hidden = chips.slice(counts[i]);
-    hidden.forEach(c => { c.hidden = true; });
-    more.hidden = !hidden.length;
-    more.textContent = `+${hidden.length}`;
-    more.title = hidden.map(c => c.textContent.trim()).join(', ');
-  });
-}
-
-function applyLayouts() { applyWallLayout(); applyCardModes(); applyLineupFit(); }
-
 /** Berechnet Spaltenzahl/Kachelbreite der Posterwand und setzt die CSS-Variablen (kein Re-Render). */
 function applyWallLayout() {
   const el = document.getElementById('event-list');
@@ -87,7 +41,9 @@ function applyWallLayout() {
   const gap = parseFloat(cs.columnGap) || 16;
   const padTop = parseFloat(cs.paddingTop) || 0;
   const width = el.clientWidth;
-  const height = window.innerHeight - el.getBoundingClientRect().top - padTop - 24;
+  // Der Innenabstand unten hält am Handy den Platz für die Leiste frei.
+  const padEnd = parseFloat(getComputedStyle(el.parentElement).paddingBottom) || 24;
+  const height = window.innerHeight - el.getBoundingClientRect().top - padTop - padEnd;
   const { cols, tile } = wallLayout(width, height, n, gap);
   el.style.setProperty('--wall-cols', String(cols));
   el.style.setProperty('--wall-tile-max', `${Math.round(tile)}px`);
@@ -135,20 +91,20 @@ export function renderList() {
   if (!_listClickWired) {
     _listClickWired = true;
     el.addEventListener('click', e => {
+      if (e.target.closest('a')) return; // Ticketlink
       const card = e.target.closest('[data-event-id]');
       if (card) window.openDetail?.(card.dataset.eventId);
     });
     el.addEventListener('keydown', e => {
-      if (e.key !== 'Enter' && e.key !== ' ') return;
+      if ((e.key !== 'Enter' && e.key !== ' ') || e.target.closest('a')) return;
       const card = e.target.closest('[data-event-id]');
       if (card) { e.preventDefault(); window.openDetail?.(card.dataset.eventId); }
     });
   }
   if (!_wallObserver && typeof ResizeObserver !== 'undefined') {
     _wallObserver = true;
-    new ResizeObserver(() => applyLayouts()).observe(el);
-    window.addEventListener('resize', applyLayouts);
-    document.fonts?.ready.then(applyLayouts); // mit der Webfont ändern sich die Breiten
+    new ResizeObserver(() => applyWallLayout()).observe(el);
+    window.addEventListener('resize', applyWallLayout);
   }
   const vis = state.allEvents.filter(ev => eventVisible(ev));
   const todayIso = localIso(new Date());
@@ -163,7 +119,7 @@ export function renderList() {
   if (!group.length) {
     el.className = '';
     const h3 = sub === 'past' ? 'Keine vergangenen Events' : 'Keine anstehenden Events';
-    const p = sub === 'past' ? 'Besuchte Konzerte erscheinen hier.' : 'Leg dein erstes Event mit \u201eNeues Event\u201c an.';
+    const p = sub === 'past' ? 'Besuchte Konzerte erscheinen hier.' : 'Leg dein erstes Event mit dem Plus oben rechts an.';
     el.innerHTML = `<div class="empty-state">
       <div class="icon">${icon('guitar')}</div><h3>${h3}</h3>
       <p>${p}</p></div>`;
@@ -195,17 +151,17 @@ export function renderList() {
     let lastMonth = null;
     el.innerHTML = group.map(ev => {
       let header = '';
+      let headerYear = null;
       if (dateSort) {
         const key = (keyOf.get(ev) || '').slice(0, 7);
+        headerYear = key.slice(0, 4);
         if (key !== lastMonth) {
           lastMonth = key;
           if (key) header = `<div class="list-month-header">${esc(fmtMonthHeader(keyOf.get(ev)))}</div>`;
         }
       }
-      return header + (ev.event_type === 'festival' ? renderFestCard(ev, isPast) : renderTourCard(ev, isPast));
+      return header + (ev.event_type === 'festival' ? renderFestCard(ev, isPast, headerYear) : renderTourCard(ev, isPast, headerYear));
     }).join('');
-    applyCardModes(); // vor dem ersten Paint, vermeidet Flackern
-    applyLineupFit();
   }
 }
 
@@ -216,8 +172,15 @@ export function renderList() {
  */
 export function switchListView(view) {
   state.listView = view;
-  document.getElementById('lview-list').classList.toggle('active', view === 'list');
-  document.getElementById('lview-wall').classList.toggle('active', view === 'wall');
+  const btns = ['list', 'wall'].map(key => document.getElementById('lview-' + key));
+  const focused = btns.find(btn => btn === document.activeElement);
+  btns.forEach(btn => {
+    const on = btn.id === 'lview-' + view;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-pressed', String(on));
+  });
+  // Am Handy ist nur der Knopf zur anderen Ansicht da: der Fokus geht auf ihn über.
+  if (focused && !focused.getClientRects().length) btns.find(btn => btn !== focused).focus();
   renderList();
 }
 
@@ -260,184 +223,215 @@ export function renderWallCard(ev, isPast) {
   </button>`;
 }
 
-/** Einheitliche Status-Pills (Tickets gekauft / Merkliste) für Konzertblöcke. */
-function statusPillsHtml(tags) {
-  return [...(tags || [])].sort((a, b) => Number(b === 'tickets') - Number(a === 'tickets')).map(t => t === 'tickets'
-    ? `<span class="cb-pill tag-tickets">${icon('check')} Tickets gekauft</span>`
-    : `<span class="cb-pill tag-watchlist">${icon('star')} Merkliste</span>`).join('');
+/** Höchstens so viele Termine zeigt eine Karte. */
+const MAX_ROWS = 4;
+/** Ab so vielen Terminen liegen sie unter Poster und Kopf über die ganze Breite. */
+const WIDE_ROWS = 3;
+
+const FAV_HINT = 'In deinen Favoriten';
+/** Hörbarer Hinweis in der Detailansicht; auf den Karten steht er im aria-label. */
+const FAV_SR = `<span class="sr-only"> (${FAV_HINT})</span>`;
+
+/** Name eines Acts; Favoriten in Akzentfarbe. */
+export function actHtml(name, isFav, hint = '') {
+  return isFav(name) ? `<span class="is-fav" title="${FAV_HINT}">${esc(name)}${hint}</span>` : esc(name);
 }
 
-/** Kleine Icon-Marker (Tickets ✓ / Merkliste ★) für Datumskacheln. */
-function tagMarksHtml(tags) {
-  return (tags || []).map(t => t === 'tickets'
-    ? `<span class="tile-mark tag-tickets" title="Tickets gekauft">${icon('check')}</span>`
-    : `<span class="tile-mark tag-watchlist" title="Merkliste">${icon('star')}</span>`).join('');
-}
-
-function countdownHtml(dateIso) {
-  const txt = dateIso ? fmtCountdown(daysBetween(localIso(new Date()), dateIso)) : '';
-  return txt ? `<div class="row-countdown">${txt}</div>` : '';
-}
-
-/** Kopfblock einer Zeilen-Karte: Badge + Titel + Countdown, darunter Tour/Support. */
-function rowHeadHtml({ badge, title, subtitle, support, countdown }) {
-  const second = [subtitle ? `<span class="event-subtitle">${subtitle}</span>` : '', support ? `<span class="event-support"><span>Support: </span>${support}</span>` : ''].filter(Boolean).join(' \u00b7 ');
-  return `<div class="row-head">
-    <div class="row-head-line">${badge}<div class="event-title">${title}</div>${countdown}</div>
-    ${second ? `<div class="row-head-sub">${second}</div>` : ''}
-  </div>`;
-}
-
-/** Zusatz fürs aria-label der Karte, weil darin nur das Label vorgelesen wird. */
-function peopleLabel(ev) {
-  const text = showsPeople(ev) ? peopleText(eventPeople(ev)) : '';
-  return text ? `. ${esc(text)}` : '';
-}
-
-/** Karte: Poster (volle Breite, ungeschnitten) links, Kopf + Body rechts. */
-function rowHtml(cls, id, label, poster, placeholder, head, body, blockCount = 0) {
-  return `<div class="event-card tour-row${cls}" role="button" tabindex="0" data-event-id="${esc(id)}" aria-label="${label}">
-    ${posterEl(poster, placeholder)}
-    <div class="row-main">${rowHeadHtml(head)}<div class="row-body"${blockCount ? ` data-blocks="${blockCount}"` : ''}>${body}</div></div>
-  </div>`;
-}
-
-/** Name eines Acts; Favoriten in Gold mit Stern. */
-function actHtml(name, isFav) {
-  return isFav(name) ? `<span class="is-fav" title="In deinen Favoriten">${icon('star-filled')} ${esc(name)}</span>` : esc(name);
-}
-
-/** Act als Chip; Favoriten in Gold mit Stern. */
+/** Act als Chip; Favoriten in Akzentfarbe. */
 function actChip(name, cls, isFav) {
   return isFav(name)
-    ? `<span class="${cls} is-fav" title="In deinen Favoriten">${icon('star-filled')} ${esc(name)}</span>`
+    ? `<span class="${cls} is-fav" title="${FAV_HINT}">${esc(name)}${FAV_SR}</span>`
     : `<span class="${cls}">${esc(name)}</span>`;
 }
 
+/** Aufzählung von Acts; jeder Name bleibt samt Trennzeichen in einer Zeile. */
+export function actListHtml(names, isFav, sep = ',') {
+  return names.map((name, i) => `<span class="act-name">${actHtml(name, isFav)}${i < names.length - 1 ? sep : ''}</span>`).join(' ');
+}
+
+/** Supports, die bei mindestens einem der Termine dabei sind, in der Reihenfolge der Tour. */
+function tourSupports(tour, concerts) {
+  const support = [].concat(tour.support || []).filter(Boolean);
+  if (!concerts.length) return support;
+  const seen = new Set(concerts.flatMap(c => concertLineup(tour, c).supports));
+  return [...new Set([...support.filter(s => seen.has(s)), ...seen])];
+}
+
 /**
- * Lineup-Sektion: Headliner (Anzeigeschrift, Typfarbe) + "mit" Support-Chips in
- * der Reihenfolge des Konzerts; Festival: Band-Chips, Favoriten zuerst. Wie
- * viele davon sichtbar sind, entscheidet applyLineupFit().
+ * Abweichung eines Termins von den Supports im Kopf der Karte. Ist zum Termin
+ * nichts angegeben (`assumed`), wird auch keine behauptet.
+ * @param {string[]} all Supports im Kopf
+ * @param {{supports: string[], assumed: boolean}} lineup
+ * @returns {{word: string, names: string[]}|null}
  */
-function lineupHtml({ headliners = [], supports = [], assumed = false, bands = null }) {
+function lineupDiff(all, { supports, assumed }) {
+  const missing = all.filter(s => !supports.includes(s));
+  if (assumed || !missing.length) return null;
+  if (!supports.length) return { word: 'ohne Support', names: [] };
+  return supports.length < missing.length ? { word: 'nur mit', names: supports } : { word: 'ohne', names: missing };
+}
+
+export const isRange = c => !!c.date && c.end_date > c.date;
+
+/**
+ * Termine für die Karte: mit eigenem Status zuerst, dann die nächsten
+ * anstehenden, zuletzt die jüngsten vergangenen; zurückgegeben nach Datum.
+ */
+function pickConcerts(concerts, isPast) {
+  const today = localIso(new Date());
+  const done = c => !isPast && isDone(c, today);
+  const rank = c => ((c.tags || []).length ? 0 : 2) + (done(c) ? 1 : 0);
+  const byDate = (a, b) => (a.date || '9999').localeCompare(b.date || '9999');
+  return [...concerts]
+    .sort((a, b) => rank(a) - rank(b) || (done(a) ? byDate(b, a) : byDate(a, b)))
+    .slice(0, MAX_ROWS).sort(byDate);
+}
+
+/** Datumsspalte einer Terminzeile. `headerYear`: Jahr der Monatsüberschrift, falls es eine gibt. */
+function rowDateHtml(c, headerYear) {
+  if (!c.date) return '<div class="cr-date" title="Datum offen"><b>?</b></div>';
+  const from = parseDate(c.date), to = isRange(c) ? parseDate(c.end_date) : from;
+  const span = key => (to[key] === from[key] ? from[key] : `${from[key]}–${to[key]}`);
+  const year = to.year === from.year ? from.year : `${from.year}/${String(to.year).slice(2)}`;
+  return `<div class="cr-date">
+    <span class="cr-weekday">${from.weekday}${isRange(c) ? `<span class="cr-weekday-end">–${to.weekday}</span>` : ''}</span>
+    <b>${isRange(c) ? `${from.day}–${to.day}` : from.day}</b>
+    <span class="cr-month">${span('month')}</span>
+    ${String(from.year) === headerYear ? '' : `<span class="cr-year">${year}</span>`}
+  </div>`;
+}
+
+/** Höchstens ein eigener Status: Tickets vor Merkliste. */
+function statusHtml(tags) {
+  if (tags.includes('tickets')) return `<span class="cr-tag is-tickets" title="Tickets gekauft">${icon('check')}<span>Tickets</span></span>`;
+  return tags.includes('watchlist') ? `<span class="cr-tag is-watchlist" title="Merkliste">${icon('star')}<span>Merkliste</span></span>` : '';
+}
+
+/**
+ * Ein Termin als Zeile: Datum | Ort, Uhrzeit, Preis, Abweichung | Freunde, Status.
+ * @param {any} c Konzert oder Festival
+ * @param {{people: import('./avatar.js').Attendee[], isPast: boolean, headerYear: string|null, isFav: (name: string) => boolean, diff?: ReturnType<typeof lineupDiff>}} opts
+ */
+function concertRowHtml(c, { people, isPast, headerYear, isFav, diff = null }) {
+  const done = !isPast && isDone(c, localIso(new Date()));
+  const others = people.filter(a => !isMe(a));
+  const status = statusHtml(c.tags || []);
+  const link = safeUrl(c.ticket_link);
+  const price = c.price ? fmtPrice(c.price) : '';
+  const ticket = link ? `<a href="${esc(link)}" target="_blank" rel="noopener" title="Ticketlink">${price || 'Tickets'} ${icon('arrow-up-right')}</a>` : price;
+  const facts = [c.time ? `${esc(c.time)} Uhr` : '', ticket].filter(Boolean).join(' · ') || (isPast || done ? '' : 'Zeit offen');
+  const place = [c.city ? `<b>${esc(c.city)}</b>` : '', c.venue ? esc(c.venue) : ''].filter(Boolean).join(' · ') || 'Ort offen';
+  // „ohne X“ bleibt ungefärbt: Akzentfarbe heißt, dass ein Favorit spielt.
+  const names = diff ? diff.names.map(n => (diff.word === 'ohne' ? esc(n) : actHtml(n, isFav))).join(', ') : '';
+  return `<div class="crow${done ? ' is-done' : ''}">
+    ${rowDateHtml(c, headerYear)}
+    <div class="cr-main">
+      <div class="cr-place">${place}</div>
+      ${facts ? `<div class="cr-facts">${facts}</div>` : ''}
+      ${diff ? `<div class="cr-diff">${[diff.word, names].filter(Boolean).join(' ')}</div>` : ''}
+    </div>
+    ${others.length || status ? `<div class="cr-side"><div class="cr-people">${avatarStackHtml(others, { size: 22 })}</div><div class="cr-status">${status}</div></div>` : ''}
+  </div>`;
+}
+
+/** Ein Termin als Text fürs aria-label der Karte. Nicht HTML-escaped. */
+function concertRowText(c, diff = null) {
+  const day = iso => `${parseDate(iso).weekday}, ${fmtDateLong(iso)}`;
+  const date = !c.date ? 'Datum offen' : isRange(c) ? `${day(c.date)} bis ${day(c.end_date)}` : day(c.date);
+  const tags = c.tags || [];
+  return [date, c.city, c.venue, c.time ? `${c.time} Uhr` : '',
+    diff ? [diff.word, diff.names.join(' und ')].filter(Boolean).join(' ') : '',
+    tags.includes('tickets') ? 'Tickets gekauft' : tags.includes('watchlist') ? 'Merkliste' : ''].filter(Boolean).join(', ');
+}
+
+/**
+ * Karte: Poster, Kopf (Countdown, Titel, Tour, Acts) und Terminzeilen.
+ * Das aria-label ersetzt für Screenreader den ganzen Inhalt.
+ * @param {any} ev
+ * @param {{title: string, sub?: string, acts: string, rows: string[], more?: number, countdown: string, range: boolean, label: string[]}} parts `label` ist Text, alles andere HTML
+ */
+function cardHtml(ev, { title, sub = '', acts, rows, more = 0, countdown, range, label }) {
+  const isFest = ev.event_type === 'festival';
+  const eyebrow = [isFest ? '<span class="ec-type">Festival</span>' : '', countdown].filter(Boolean).join(' · ');
+  const people = showsPeople(ev) ? peopleText(eventPeople(ev)) : '';
+  const moreText = more ? `+ ${more} ${more === 1 ? 'weiterer Termin' : 'weitere Termine'}` : '';
+  const cls = [isFest && 'festival', rows.length >= WIDE_ROWS && 'is-wide', range && 'has-range'].filter(Boolean).map(c => ` ${c}`).join('');
+  return `<div class="event-card ecard${cls}" role="button" tabindex="0" data-event-id="${esc(ev.id)}" aria-label="${esc([...label, moreText, people].filter(Boolean).join('. '))}">
+    <div class="ec-poster">${ev.poster ? `<img src="${imgUrl(ev.poster)}" alt="" loading="lazy" title="Poster vergrößern" onclick="event.stopPropagation();openLightbox(${jsArg(imgUrl(ev.poster))})">` : icon(isFest ? 'disc' : 'music')}</div>
+    <div class="ec-head">
+      ${eyebrow ? `<div class="ec-eyebrow">${eyebrow}</div>` : ''}
+      <div class="ec-title">${title}</div>
+      ${sub ? `<div class="ec-sub">${sub}</div>` : ''}
+      ${acts ? `<div class="ec-acts">${acts}</div>` : ''}
+    </div>
+    ${rows.length ? `<div class="ec-rows">${rows.join('')}${moreText ? `<div class="ec-more">${moreText}</div>` : ''}</div>` : ''}
+  </div>`;
+}
+
+function countdownText(ev, isPast) {
+  const today = localIso(new Date());
+  const next = isPast ? '' : nextUpcomingDate(ev, today);
+  return next ? fmtCountdown(daysBetween(today, next)) : '';
+}
+
+/** „In deinen Favoriten: A, B“ fürs aria-label. */
+export function favText(names, isFav) {
+  const favs = names.filter(isFav);
+  return favs.length ? `${FAV_HINT}: ${favs.join(', ')}` : '';
+}
+
+/**
+ * Build the HTML string for a tour event card. When tag filters are active
+ * (`state.activeFilters`), only concerts carrying a filtered tag count. The
+ * whole card opens the detail panel via the `data-event-id` click delegation
+ * in renderList.
+ * @param {any} tour
+ * @param {boolean} isPast whether the tour is in the past
+ * @param {string|null} [headerYear] Jahr der Monatsüberschrift über der Karte
+ * @returns {string}
+ */
+export function renderTourCard(tour, isPast, headerYear = null) {
   const isFav = favouriteCheck(state.artists);
-  if (bands) {
-    const acts = favouritesFirst(bands, isFav);
-    if (!acts.length) return '';
-    return `<div class="cb-lineup is-fest${acts.length > 6 ? ' is-long' : ''}"><div class="lu-chips lu-bands">${acts.map(a => actChip(a, 'lu-chip lu-band', isFav)).join('')}<span class="lu-chip lu-more" hidden></span></div></div>`;
-  }
-  if (!headliners.length && !supports.length) return '';
-  return `<div class="cb-lineup">
-    ${headliners.length ? `<div class="lu-head">${headliners.map(a => actHtml(a, isFav)).join('<span class="lu-plus"> + </span>')}</div>` : ''}
-    ${supports.length ? `<div class="lu-chips${assumed ? ' is-assumed' : ''}"${assumed ? ' title="Support laut Tour, Anwesenheit unbestätigt"' : ''}><span class="lu-with">mit</span>${supports.map(a => actChip(a, 'lu-chip', isFav)).join('')}</div>` : ''}
-  </div>`;
-}
-
-/** Konzertblock: Datum | Ort/Zeit | Lineup | Preis, Ticket, Tags als eine Einheit (Container-Query-fähig). */
-function concertBlockHtml(c, { festival = false, bands = null, tour = null, isPast = false, people = [] } = {}) {
-  const d = parseDate(c.date);
-  const done = !!tour && !isPast && (c.end_date || c.date) < localIso(new Date());
-  const endLabel = c.end_date ? `<div class="date-end">${icon('arrow-right')} ${fmtDateShort(c.end_date, { weekday: true })}</div>` : '';
-  const lineup = lineupHtml(festival ? { bands } : concertLineup(tour, c));
-  const hasRight = c.price || safeUrl(c.ticket_link) || (c.tags || []).length || people.length;
-  return `<div class="cblock${done ? ' is-done' : ''}"><div class="cb-grid">
-    <div class="cb-date date-block${festival ? ' festival-date' : ''}">
-      <div class="date-weekday">${d.weekday}</div>
-      <div class="date-day">${d.day}</div>
-      <div class="date-month">${d.month}</div>
-      <div class="date-year">${d.year}</div>
-      ${endLabel}
-    </div>
-    <div class="cb-loc">
-      <div class="concert-venue">${esc(c.venue) || '\u2013'}</div>
-      <div class="concert-where">${icon('map-pin')} ${esc(c.city)}${c.time ? ` \u00b7 ${icon('clock')} ${esc(c.time)} Uhr` : ''}</div>
-    </div>
-    ${lineup}
-    ${hasRight ? `<div class="cb-side">
-      <div class="cb-price-row">
-        <span class="cb-price${c.price ? '' : ' is-empty'}">${c.price ? fmtPrice(c.price) : '\u2013'}</span>
-        ${safeUrl(c.ticket_link) ? `<a href="${esc(safeUrl(c.ticket_link))}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="cb-btn" title="Ticketlink" aria-label="Ticketlink">${icon('ticket')}<span class="cb-btn-label">Tickets</span></a>` : ''}
-      </div>
-      ${(c.tags || []).length ? `<div class="cb-pills">${statusPillsHtml(c.tags)}</div>` : ''}
-      ${avatarStackHtml(people)}
-    </div>` : ''}
-  </div></div>`;
-}
-
-/**
- * Build the HTML string for a tour event card ("Tour-Zeile"). When tag
- * filters are active (`state.activeFilters`), only concerts carrying a
- * filtered tag are listed. Ab 2 sichtbaren Konzerten erscheinen Datumskacheln
- * (max. 12 + "weitere"), sonst ein breiter Detailblock. The whole card opens the
- * detail panel via the `data-event-id` click delegation in renderList.
- * @param {import('./state.js').Event} tour
- * @param {boolean} isPast whether the tour is in the past (enables ratings)
- * @returns {string}
- */
-export function renderTourCard(tour, isPast) {
+  const all = tour.concerts || [];
   const concerts = state.activeFilters.size
-    ? tour.concerts.filter(c => [...state.activeFilters].some(f => c.tags.includes(f)))
-    : tour.concerts;
+    ? all.filter(c => [...state.activeFilters].some(f => (c.tags || []).includes(f)))
+    : all;
+  const artists = [].concat(tour.artist || []).filter(Boolean);
+  const supports = tourSupports(tour, concerts);
+  const shown = pickConcerts(concerts, isPast).map(c => ({ c, diff: lineupDiff(supports, concertLineup(tour, c)) }));
   const withPeople = showsPeople(tour);
-  const peopleOf = c => (withPeople ? concertPeople(tour, c) : []);
-  const todayIso = localIso(new Date());
-  const next = isPast ? '' : nextUpcomingDate({ ...tour, concerts }, todayIso);
-  let body;
-  if (concerts.length >= 2) {
-    const MAX_TILES = 12;
-    const tiles = concerts.slice(0, MAX_TILES).map(c => renderConcertRow(c, tour.id, isPast, peopleOf(c))).join('');
-    const more = concerts.length > MAX_TILES ? `<div class="date-tile cell date-tile-more">+ ${concerts.length - MAX_TILES} weitere</div>` : '';
-    const blocks = concerts.map(c => concertBlockHtml(c, { tour, isPast, people: peopleOf(c) })).join('');
-    body = `<div class="blocks">${blocks}</div><div class="cells"><div class="tile-grid">${tiles}${more}</div></div>`;
-  } else {
-    body = concerts.length ? `<div class="blocks">${concertBlockHtml(concerts[0], { tour, isPast, people: peopleOf(concerts[0]) })}</div>` : '';
-  }
-  const blockCount = concerts.length >= 2 ? concerts.length : 0;
-  return rowHtml('', tour.id, `${esc([].concat(tour.artist).join(" + "))} ${esc(tour.tour_name||'')}${peopleLabel(tour)}`, tour.poster, icon('music'), {
-    badge: '<span class="type-badge tour">Tour</span>',
-    title: esc([].concat(tour.artist).join(" + ")), subtitle: esc(tour.tour_name), support: esc(tour.support.join(' \u00b7 ')),
-    countdown: countdownHtml(next),
-  }, body, blockCount);
+  return cardHtml(tour, {
+    title: artists.length > 1 ? actListHtml(artists, isFav, ' +') : artists.length ? actHtml(artists[0], isFav) : 'Ohne Titel',
+    sub: esc(tour.tour_name || ''),
+    acts: supports.length ? `mit ${actListHtml(supports, isFav)}` : '',
+    rows: shown.map(({ c, diff }) => concertRowHtml(c, { people: withPeople ? concertPeople(tour, c) : [], isPast, headerYear, isFav, diff })),
+    more: concerts.length - shown.length,
+    countdown: countdownText({ ...tour, concerts }, isPast),
+    range: shown.some(({ c }) => isRange(c)),
+    label: [artists.join(' + ') || 'Ohne Titel', tour.tour_name, supports.length ? `mit ${supports.join(', ')}` : '',
+      favText([...artists, ...supports], isFav), ...shown.map(({ c, diff }) => concertRowText(c, diff))],
+  });
 }
 
 /**
- * Build the HTML string for a single concert date tile inside a tour row.
- * `eventId` and `isPast` are accepted for parity with the tour-card caller
- * (ratings/tag hooks live in the detail view, not the tile). Concerts that
- * already took place within an upcoming tour are dimmed.
- * @param {any} c concert descriptor
- * @param {string} eventId parent tour id
- * @param {boolean} isPast whether the whole tour is in the past
- * @param {import('./avatar.js').Attendee[]} [people] wer dabei ist
- * @returns {string}
- */
-export function renderConcertRow(c, eventId, isPast, people = []) {
-  const d = parseDate(c.date);
-  const nowYear = new Date().getFullYear();
-  const done = !isPast && (c.end_date || c.date) < localIso(new Date());
-  const marks = tagMarksHtml(c.tags);
-  return `<div class="date-tile cell${done ? ' is-done' : ''}">
-    <div class="tile-date"><span class="tile-weekday">${d.weekday}</span> <span class="tile-day">${d.day}</span> <span class="tile-month">${d.month}${d.year !== nowYear ? ' ' + d.year : ''}</span></div>
-    <div class="tile-city">${esc(c.city)}</div>
-    <div class="tile-venue">${esc(c.venue)}</div>
-    ${(c.time || marks) ? `<div class="tile-foot">${c.time ? `<span class="tile-time">${esc(c.time)} Uhr</span>` : ''}${marks}</div>` : ''}
-    ${avatarStackHtml(people, { size: 20 })}
-  </div>`;
-}
-
-/**
- * Build the HTML string for a festival event card (Zeile mit breitem
- * Detailblock inkl. Band-Chips). Opens the detail panel via `data-event-id`.
- * @param {import('./state.js').Event} fest
+ * Build the HTML string for a festival event card. Opens the detail panel
+ * via `data-event-id`.
+ * @param {any} fest
  * @param {boolean} isPast whether the festival is in the past
+ * @param {string|null} [headerYear] Jahr der Monatsüberschrift über der Karte
  * @returns {string}
  */
-export function renderFestCard(fest, isPast) {
-  const next = isPast ? '' : nextUpcomingDate(fest, localIso(new Date()));
-  return rowHtml(' festival', fest.id, esc(fest.name) + peopleLabel(fest), fest.poster, icon('disc'), {
-    badge: '<span class="type-badge festival">Festival</span>',
-    title: esc(fest.name), subtitle: '', support: '', countdown: countdownHtml(next),
-  }, `<div class="blocks">${concertBlockHtml(fest, { festival: true, bands: fest.bands_to_watch || [], people: showsPeople(fest) ? concertPeople(fest) : [] })}</div>`);
+export function renderFestCard(fest, isPast, headerYear = null) {
+  const isFav = favouriteCheck(state.artists);
+  const bands = favouritesFirst(fest.bands_to_watch, isFav);
+  return cardHtml(fest, {
+    title: esc(fest.name || 'Ohne Titel'),
+    acts: actListHtml(bands, isFav),
+    rows: [concertRowHtml(fest, { people: showsPeople(fest) ? concertPeople(fest) : [], isPast, headerYear, isFav })],
+    countdown: countdownText(fest, isPast),
+    range: isRange(fest),
+    label: ['Festival', fest.name || 'Ohne Titel', bands.join(', '), favText(bands, isFav), concertRowText(fest)],
+  });
 }
 
 /**
@@ -559,7 +553,7 @@ export function buildDetailHTML(ev) {
 
   if (ev.event_type === 'festival') {
     const todayIsoF = localIso(new Date());
-    const evIsPastF = !!(eventLatestDate(ev) && eventLatestDate(ev) < todayIsoF);
+    const evIsPastF = isEventPast(ev, todayIsoF);
     const allBandsF = ev.bands_to_watch||[];
     const d = parseDate(ev.date);
     const endLabel = ev.end_date ? `<div class="date-end">${icon('arrow-right')} ${fmtDateShort(ev.end_date)}</div>` : '';
@@ -630,14 +624,13 @@ export function buildDetailHTML(ev) {
   // Tour
   const concerts = ev.concerts || [];
   const todayIso2 = localIso(new Date());
-  const evIsPast2 = !!(eventLatestDate(ev) && eventLatestDate(ev) < todayIso2);
+  const evIsPast2 = isEventPast(ev, todayIso2);
   const concHtml = concerts.map(c => {
     const d = parseDate(c.date);
     const endLabel = c.end_date ? `<div class="date-end">${icon('arrow-right')} ${fmtDateShort(c.end_date)}</div>` : '';
     const tagHtml = (c.tags||[]).map(t=>`<span class="tag ${t==='tickets'?'tag-tickets':'tag-watchlist'}">${t==='tickets'?icon('check')+' Tickets gekauft':icon('star')+' Merkliste'}</span>`).join('');
     const actsHtml = (c.support_present||[]).map(a => actChip(a, 'act-chip', isFav)).join('');
-    const allActs = [c.artist, ...(c.support_present||[])].filter(Boolean);
-    const detailRatingsHtml = evIsPast2 ? renderDetailRatings(ev.id, allActs) : '';
+    const detailRatingsHtml = evIsPast2 ? renderDetailRatings(ev.id, ratableActs(ev, c)) : '';
     return `<div class="detail-concert-item">
       <div class="date-block">
         <div class="date-day">${d.day}</div><div class="date-month">${d.month}</div>
@@ -647,7 +640,7 @@ export function buildDetailHTML(ev) {
         <div class="concert-venue">${esc(c.venue)}</div>
         <div class="concert-city">${icon('map-pin')} ${esc(c.city)}</div>
         ${c.time?`<div class="concert-time">${icon('clock')} ${esc(c.time)} Uhr</div>`:''}
-        ${actsHtml?`<div class="concert-support-acts">${actsHtml}</div>`:''}
+        ${actsHtml?`<div class="concert-support-acts">${actsHtml}</div>`:c.no_support?'<div class="concert-support-acts" style="color:var(--muted)">ohne Support</div>':''}
         ${c.venue ? venueMapHtml(c.venue, c.city) : ''}
       </div>
       <div class="concert-right">
@@ -675,9 +668,9 @@ export function buildDetailHTML(ev) {
       ${ps}
       <div class="detail-meta">
         <div style="display:flex;gap:7px;margin-bottom:4px"><span class="type-badge tour">Tour</span></div>
-        <div class="detail-title">${Array.isArray(ev.artist) ? esc(ev.artist.join(' + ')) : esc(ev.artist)}</div>
+        <div class="detail-title">${[].concat(ev.artist || []).map(a => actHtml(a, isFav, FAV_SR)).join(' + ')}</div>
         <div class="detail-subtitle">${esc(ev.tour_name)}</div>
-        ${ev.support.length?`<div class="detail-support"><span style="color:var(--muted)">Support: </span>${esc(ev.support.join(' · '))}</div>`:''}
+        ${ev.support.length?`<div class="detail-support"><span style="color:var(--muted)">Support: </span>${ev.support.map(a => actHtml(a, isFav, FAV_SR)).join(' · ')}</div>`:''}
       </div>
       <div class="detail-close-row">
         ${detailActionsHtml(ev)}

@@ -99,13 +99,16 @@ class Tour(Event):
         support_present: list | None = None,
         ticket_link: str | None = None,
         eventim_id: str | None = None,
+        no_support: bool = False,
     ) -> "Concert":
         """
         support_present: subset of self.support that plays this specific date.
-        Defaults to all support acts when omitted.
+        Defaults to all support acts when omitted, unless `no_support` is set.
         """
         # Get first artist for backward compatibility
         main_artist = self.artist[0] if self.artist else ""
+        if support_present is None:
+            support_present = [] if no_support else list(self.support)
         concert = Concert(
             date=date,
             city=city,
@@ -117,12 +120,18 @@ class Tour(Event):
             tour_id=self.id,
             tour_name=self.tour_name,
             artist=main_artist,
-            support_present=support_present if support_present is not None else list(self.support),
+            support_present=support_present,
             ticket_link=ticket_link,
             eventim_id=eventim_id,
+            no_support=no_support,
         )
         self.concerts.append(concert)
         return concert
+
+    def clean_no_support(self) -> None:
+        """Drop `no_support` where it contradicts the acts or says nothing."""
+        for c in self.concerts:
+            c.no_support = c.no_support and bool(self.support) and not c.support_present
 
     def to_dict(self) -> dict:
         d = self._base_dict()
@@ -318,6 +327,7 @@ class Concert:
         support_present: list | None = None,
         ticket_link: str | None = None,
         eventim_id: str | None = None,
+        no_support: bool = False,
     ):
         self.id: str = str(uuid.uuid4())
         self.date = date
@@ -332,6 +342,8 @@ class Concert:
         self.artist = artist
         # which support acts are present at this specific date
         self.support_present: list = support_present if support_present is not None else []
+        # Explicitly nobody. Without it, an empty support_present means "not specified".
+        self.no_support: bool = no_support
         self.ticket_link: str | None = ticket_link
         self.eventim_id: str | None = eventim_id  # Eventim-productId des Termins
 
@@ -349,6 +361,7 @@ class Concert:
             "tour_name": self.tour_name,
             "artist": self.artist,
             "support_present": self.support_present,
+            "no_support": self.no_support,
             "ticket_link": self.ticket_link,
             "eventim_id": self.eventim_id,
         }
@@ -369,6 +382,7 @@ class Concert:
             support_present=data.get("support_present", []),
             ticket_link=data.get("ticket_link"),
             eventim_id=data.get("eventim_id"),
+            no_support=data.get("no_support") is True,
         )
         c.id = data["id"]
         return c

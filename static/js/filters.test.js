@@ -11,7 +11,7 @@ vi.mock('./state.js', () => ({
   getEvent: () => undefined,
 }));
 
-import { eventVisible, getListSort } from './filters.js';
+import { eventVisible, getListSort, getShowsCategory, getShowsSort, getShowsType, setListSort, setShowsCategory, setShowsSort, setShowsTypeFilter, switchListSubTab } from './filters.js';
 import { state } from './state.js';
 
 const pastFestival = { event_type: 'festival', name: 'Past Fest', date: '2000-06-15', tags: [] };
@@ -122,5 +122,66 @@ describe('getListSort', () => {
     state.listSubTab = 'past';
     state.listSortPast = 'name-asc';
     expect(getListSort()).toBe('name-asc');
+  });
+});
+
+describe('sort menu of the list', () => {
+  beforeEach(() => {
+    document.body.innerHTML = `<button id="lsub-upcoming" class="active"></button><button id="lsub-past"></button>
+      <div id="list-sort"><svg><use href="#i-arrow-up"/></svg><span class="list-sort-short">Datum</span>
+      <select>${['date-asc', 'date-desc', 'price-asc', 'price-desc'].map(v => `<option value="${v}"></option>`).join('')}</select></div>`;
+  });
+  const shown = () => [document.querySelector('select').value, document.querySelector('.list-sort-short').textContent, document.querySelector('use').getAttribute('href')];
+
+  it('shows the chosen sort in short form', () => {
+    setListSort('price-desc');
+    expect(state.listSortUpcoming).toBe('price-desc');
+    expect(shown()).toEqual(['price-desc', 'Preis', '#i-arrow-down']);
+  });
+  it('shows the stored sort of the other sub-tab', () => {
+    switchListSubTab('past');
+    expect(shown()).toEqual(['date-desc', 'Datum', '#i-arrow-down']);
+    expect(document.getElementById('lsub-past').getAttribute('aria-pressed')).toBe('true');
+    expect(document.getElementById('lsub-upcoming').className).toBe('');
+  });
+});
+
+describe('filters of the shows tab', () => {
+  let changes;
+  const count = () => { changes++; };
+  beforeEach(() => {
+    changes = 0;
+    window.addEventListener('showsfilterchange', count);
+    const field = (id, options) => `<div id="${id}"><svg><use href="#i-tag"/></svg><span class="list-sort-short"></span>
+      <select>${options.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>`;
+    document.body.innerHTML = `<div id="type-chooser" class="active"></div>${['both', 'tour', 'festival'].map(t => `<button id="type-${t}"></button>`).join('')}
+      ${field('shows-group', [['none', 'Ohne Gruppen'], ['city', 'Nach Stadt']])}
+      ${field('shows-sort', [['rating-desc', 'Bewertung: beste zuerst'], ['price-asc', 'Preis: günstigste zuerst'], ['alpha', 'Name: A–Z']])}`;
+  });
+  afterEach(() => { window.removeEventListener('showsfilterchange', count); });
+  const field = id => ['select', '.list-sort-short', 'use'].map(q => document.querySelector(`#${id} ${q}`))
+    .map((el, i) => (i === 0 ? el.value : i === 1 ? el.textContent : el.getAttribute('href')));
+
+  it('marks only the chosen type', () => {
+    setShowsTypeFilter('festival');
+    expect(getShowsType()).toBe('festival');
+    expect([...document.querySelectorAll('button')].map(b => [b.className, b.getAttribute('aria-pressed')]))
+      .toEqual([['', 'false'], ['', 'false'], ['active', 'true']]);
+    expect(document.getElementById('type-chooser').className).toBe('active');
+    expect(changes).toBe(1);
+  });
+  it('shows the current grouping', () => {
+    setShowsCategory('city');
+    expect(getShowsCategory()).toBe('city');
+    expect(field('shows-group')).toEqual(['city', 'Nach Stadt', '#i-tag']);
+    expect(changes).toBe(1);
+  });
+  it('shows the current sort in short form', () => {
+    setShowsSort('price-asc');
+    expect(getShowsSort()).toBe('price-asc');
+    expect(field('shows-sort')).toEqual(['price-asc', 'Preis', '#i-arrow-up']);
+    setShowsSort('alpha');
+    expect(field('shows-sort')).toEqual(['alpha', 'A–Z', '#i-arrow-down']);
+    expect(changes).toBe(2);
   });
 });

@@ -258,14 +258,17 @@ def _apply_tour(ev: Tour, data: dict) -> None:
         ev.support = clean_names(data["support"])
     if "tour_name" in data:
         ev.tour_name = clean_text(data["tour_name"])
-    if "concerts" not in data:
-        return
+    if "concerts" in data:
+        _apply_concerts(ev, data["concerts"])
+    ev.clean_no_support()
 
-    concerts = data["concerts"]
+
+def _apply_concerts(ev: Tour, concerts) -> None:
     if not isinstance(concerts, list) or len(concerts) > MAX_ITEMS:
         raise ApiError(400, "Ungültige Konzertliste")
     old_tags = {c.id: c.tags for c in ev.concerts}
     old_eventim = {c.id: c.eventim_id for c in ev.concerts}
+    old_no_support = {c.id: c.no_support for c in ev.concerts}
     seen: set[str] = set()
     ev.concerts = []
     for c in concerts:
@@ -281,6 +284,7 @@ def _apply_tour(ev: Tour, data: dict) -> None:
             end_date=clean_date(c.get("end_date")) or None,
             support_present=None if present is None else clean_names(present),
             ticket_link=clean_link(c.get("ticket_link")),
+            no_support=c.get("no_support") is True,
         )
         cid = c.get("id")
         if isinstance(cid, str) and _ID_RE.fullmatch(cid) and cid not in seen:
@@ -291,3 +295,6 @@ def _apply_tour(ev: Tour, data: dict) -> None:
         concert.eventim_id = (
             clean_eventim_id(c["eventim_id"]) if "eventim_id" in c else old_eventim.get(concert.id)
         )
+        # Clients from before this field do not send it.
+        if "no_support" not in c:
+            concert.no_support = old_no_support.get(concert.id, False)

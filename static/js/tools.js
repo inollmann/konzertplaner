@@ -628,7 +628,7 @@ export function exportHTML(upcoming, past, todayIso) {
     const concRows = (ev.concerts || []).map(c => {
       const d = parseDate(c.date);
       const endStr = c.end_date ? `–${new Date(c.end_date + 'T12:00:00').getDate()}` : '';
-      const acts = (c.support_present || []).join(', ');
+      const acts = c.no_support ? 'ohne Support' : (c.support_present || []).join(', ');
       const tagIcons = (c.tags || []).map(t => t === 'tickets' ? `<span title="Tickets gekauft">${icon('check')}</span>` : `<span title="Merkliste">${icon('star')}</span>`).join(' ');
       return `<div class="conc-row">
         <div class="conc-date" style="color:${tourCol}">

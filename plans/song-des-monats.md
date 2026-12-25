@@ -105,11 +105,23 @@ Primärschlüssel, `artist`, `title`, `comment`, `video_id` (null = nur Such-Lin
 `created_at`, `updated_at`. Leere Zeile (`artist = ''`) = gelöscht, siehe Regeln. In `song_search_cache` (oder derselben Tabelle wie die Setlists) nur 24 h. `delete_user()` löscht die Einträge und die
 Benachrichtigungen des Kontos.
 
+`song_heard` (`SongHeard`): `user_id` + `owner_id` + `month` als Primärschlüssel, `heard_at`:
+`user_id` hat den Song von `owner_id` gehört. Wird mit beiden Konten gelöscht.
+
 ## API (neues Modul `songs.py`)
 
 - `GET /api/songs?month=YYYY-MM` (Standard: laufender Monat; Zukunft → 400) →
   `{"month", "current", "next": {"month", "song": …|null}, "can_start": bool, "mine": …|null,
   "friends": […], "months": […]}`. `months` enthält nie den nächsten Monat.
+  Jeder Eintrag in `friends` trägt `"heard": bool`. Zusätzlich immer `"stories"`: die Songs der
+  Freunde aus dem laufenden Monat (Form wie `friends`), auch wenn ein früherer Monat gefragt ist.
+- `PUT /api/songs/<month>/heard` `{"user_id"}`: Song eines Freundes als gehört merken, beliebig
+  oft; 404, wenn der Song nicht sichtbar ist.
+- `GET /api/song-thumb/<video_id>`: Vorschaubild über den eigenen Server
+  (`https://i.ytimg.com/vi/<id>/hqdefault.jpg`, gibt es zu jedem Video; 4:3 mit Balken, die die
+  Oberfläche auf 16:9 zuschneidet). Nur gültige IDs, keine Weiterleitungen, nur JPEG, Größe
+  begrenzt, sonst 404. Nichts davon wird auf dem Server gespeichert, der Browser behält es einen
+  Tag (`private`): YouTube erlaubt höchstens 30 Tage.
 - `POST /api/songs/search` `{"artist", "title"}` → `{"confident": bool, "candidates":
   [{"video_id", "title", "channel", "duration"}], "search_url"}`
 - `PUT /api/songs/<month>` `{"artist", "title", "comment", "video_id"}`: prüft die Video-ID
@@ -129,6 +141,14 @@ Kandidaten zusätzlich mit `"official": bool`. `search_url` =
   laufenden Monats und die Karten der Freunde. Pfeile zum Blättern durch die Monate.
 - Bei `can_start` zusätzlich das Angebot, einmalig für den laufenden Monat zu wählen, mit dem
   Hinweis, dass dieser Song sofort sichtbar ist und nicht mehr geändert werden kann.
+- **Leiste** ganz oben im Tab, über „Personen“: ein Kreis je Song aus `stories`, erst die nicht
+  gehörten (Rand in Akzentfarbe), dann die gehörten (grauer Rand). Im Kreis der Ausschnitt des
+  Vorschaubilds, unten links der Avatar, darunter der Interpret. Antippen springt zur Karte und
+  hebt sie hervor, bei einem früheren Monat erst zurück in den laufenden. Ohne Songs unsichtbar.
+- **Gehört** ist ein Song, sobald man ihn abspielt oder den YouTube-Link öffnet, nicht schon
+  beim Antippen in der Leiste. Das sieht nur das eigene Konto.
+- Das Vorschaubild mit Abspielknopf ersetzt den Knopf, das Video läuft an derselben Stelle.
+  Karten einer Reihe sind gleich hoch, der Link sitzt unten; ohne Video eine neutrale Fläche.
 - Karte: Avatar, Interpret – Titel, Kommentar, Player, Link „Auf YouTube öffnen“.
 - Der Player lädt erst nach Klick auf „Abspielen“, vorher geht nichts an Google:
   `https://www.youtube-nocookie.com/embed/<id>` mit

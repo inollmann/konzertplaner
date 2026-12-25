@@ -205,51 +205,60 @@ export function getShowsCategory() { return showsCategory; }
 export function getShowsSort() { return showsSort; }
 
 /**
- * Set the shows-tab event-type filter and update chip classes
- * (`active-tour` / `active-festival` / `active-shows-type`). Dispatches
- * `showsfilterchange`.
+ * Set the shows-tab event-type filter and mark its button in the switch.
+ * Dispatches `showsfilterchange`.
  * @param {'tour'|'festival'|'both'} type
  */
 export function setShowsTypeFilter(type) {
   showsTypeFilter = type;
-  document.querySelectorAll('[id^="type-"]').forEach(el => {
-    el.classList.remove('active-tour', 'active-festival', 'active-shows-type');
-  });
-  const btn = document.getElementById('type-' + type);
-  if (type === 'tour') btn.classList.add('active-tour');
-  else if (type === 'festival') btn.classList.add('active-festival');
-  else if (type === 'both') btn.classList.add('active-shows-type');
+  markPressed('type-', ['both', 'tour', 'festival'], type);
   window.dispatchEvent(new CustomEvent('showsfilterchange'));
 }
 
 /**
- * Set the shows-tab grouping category (`none`/`act`/`year`/...) and
- * highlight the matching `cat-<cat>` chip. Dispatches `showsfilterchange`.
+ * Set the shows-tab grouping category (`none`/`event`/`year`/...) and show
+ * it in the menu. Dispatches `showsfilterchange`.
  * @param {string} cat
  */
 export function setShowsCategory(cat) {
   showsCategory = cat;
-  document.querySelectorAll('[id^="cat-"]').forEach(el => el.classList.remove('active-shows-cat'));
-  document.getElementById('cat-' + cat).classList.add('active-shows-cat');
+  const box = document.getElementById('shows-group');
+  const select = box.querySelector('select');
+  select.value = cat;
+  box.querySelector('.list-sort-short').textContent = select.selectedOptions[0].textContent;
   window.dispatchEvent(new CustomEvent('showsfilterchange'));
 }
 
 /**
- * Set the shows-tab sort key and highlight the matching `sort-<sort>`
- * chip. Dispatches `showsfilterchange`.
+ * Set the shows-tab sort key and show it in the menu. Dispatches
+ * `showsfilterchange`.
  * @param {string} sort
  */
 export function setShowsSort(sort) {
   showsSort = sort;
-  document.querySelectorAll('[id^="sort-"]').forEach(el => el.classList.remove('active-shows-sort'));
-  document.getElementById('sort-' + sort).classList.add('active-shows-sort');
+  showSort('shows-sort', sort);
   window.dispatchEvent(new CustomEvent('showsfilterchange'));
 }
 
-function highlightListSort(sort) {
-  document.querySelectorAll('[id^="lsort-"]').forEach(el => el.classList.remove('active-list-sort'));
-  const chip = document.getElementById('lsort-' + sort);
-  if (chip) chip.classList.add('active-list-sort');
+/** Gewählten Knopf eines Umschalters kennzeichnen. */
+function markPressed(prefix, keys, chosen) {
+  for (const key of keys) {
+    const btn = document.getElementById(prefix + key);
+    btn?.classList.toggle('active', key === chosen);
+    btn?.setAttribute('aria-pressed', String(key === chosen));
+  }
+}
+
+const SORT_SHORT = { date: 'Datum', price: 'Preis', rating: 'Bewertung', alpha: 'A–Z' };
+
+/** Auswahlmenü und Kurztext (Handy) der Sortierung im Feld `boxId` an `sort` anpassen. */
+function showSort(boxId, sort) {
+  const box = document.getElementById(boxId);
+  if (!box) return;
+  const [by, dir] = sort.split('-');
+  box.querySelector('select').value = sort;
+  box.querySelector('.list-sort-short').textContent = SORT_SHORT[by];
+  box.querySelector('use').setAttribute('href', dir === 'asc' ? '#i-arrow-up' : '#i-arrow-down');
 }
 
 /**
@@ -263,28 +272,26 @@ export function getListSort() {
 /**
  * Switch the Konzertliste-tab between the 'upcoming' and 'past' sub-views:
  * update `state.listSubTab`, toggle the `lsub-` button active class,
- * re-highlight the sort chip for the newly active sub-tab's stored sort,
+ * show the newly active sub-tab's stored sort in the menu,
  * then dispatch a `listviewchange` event.
  * @param {'upcoming'|'past'} sub
  */
 export function switchListSubTab(sub) {
   state.listSubTab = sub;
-  document.querySelectorAll('.list-subtab').forEach(el => el.classList.remove('active'));
-  const btn = document.getElementById('lsub-' + sub);
-  if (btn) btn.classList.add('active');
-  highlightListSort(getListSort());
+  markPressed('lsub-', ['upcoming', 'past'], sub);
+  showSort('list-sort', getListSort());
   window.dispatchEvent(new CustomEvent('listviewchange'));
 }
 
 /**
  * Set the Konzertliste-tab sort key for the currently active sub-tab
- * (writes to `state.listSortUpcoming` or `state.listSortPast`), highlight
- * the matching `lsort-` chip, then dispatch a `listviewchange` event.
+ * (writes to `state.listSortUpcoming` or `state.listSortPast`), show it
+ * in the menu, then dispatch a `listviewchange` event.
  * @param {string} sort
  */
 export function setListSort(sort) {
   if (state.listSubTab === 'upcoming') state.listSortUpcoming = sort;
   else state.listSortPast = sort;
-  highlightListSort(sort);
+  showSort('list-sort', sort);
   window.dispatchEvent(new CustomEvent('listviewchange'));
 }

@@ -49,7 +49,7 @@ The available project skills are stored in `.agents/skills`.
 - `artist_images.py` — logo/photo suggestions from TheAudioDB and Deezer; also proxies the images (allowlisted addresses only, no redirects).
 - `catalogue.py` — artists and venues without duplicates. `Names` is the pure matching part; `canonicalise()` runs on every event write.
 - `upgrade.py` — `init_db()`: backup, schema and data upgrade, import of legacy JSON.
-- `models.py` — SQLModel tables: `Image`, `EventRow` (polymorphic, JSONB `attrs`), `ArtistRow`, `VenueRow`, `CatalogueAlias`, `User`, `UserSession`, `UserInvite`, `EventMember`, `EventTag`, `TicketRequest`, `Notification`, `ArtistFollow`, `UserKv`, `AppSecretRow`; legacy, read only by the upgrade: `KvRow`, `EventShare`. Plus `add_missing_columns()`.
+- `models.py` — SQLModel tables: `Image`, `EventRow` (polymorphic, JSONB `attrs`), `ArtistRow`, `VenueRow`, `CatalogueAlias`, `User`, `UserSession`, `UserInvite`, `EventMember`, `EventTag`, `TicketRequest`, `Notification`, `ArtistFollow`, `UserKv`, `SongPick`, `SongHeard`, `SetlistCache`, `AppSecretRow`; legacy, read only by the upgrade: `KvRow`, `EventShare`. Plus `add_missing_columns()`.
 - `static/` — SPA, **no build step**: `index.html` + ES modules under `static/js/` + `style.css`. Served as-is by Flask. Leaflet.js (map) loaded via CDN. Entry point is `static/js/main.js` (`<script type="module">`); inline `onclick` handlers resolve via `globals.js` which assigns all module exports to `window`.
 
 ### Frontend module structure (`static/js/`)
@@ -70,6 +70,7 @@ The available project skills are stored in `.agents/skills`.
 | `admin.js` | "Datenbank" modal: sizes, merging duplicate catalogue entries |
 | `state.js` | Central mutable `state` object (avoids ES module read-only binding limitation) + `getEvent(id)` + `today` |
 | `utils.js` | Pure helpers: `esc`, `localIso`, `parseDate`, `fmtDate*`, `fmtPrice`, `dlBlob`, `eventLatestDate`, `eventEarliestDate`, `pipColor`, `venueMapHtml` |
+| `nav.js` | Floating navigation (`plans/navigation.md`): moves menu and bell between header and rail, hides the phone bar behind the on-screen keyboard |
 | `theme.js` | Runtime theming, color presets, design panel |
 | `ui.js` | Generic DOM: modals, drawer, `switchTab`, lightbox, poster, popover |
 | `api.js` | Data fetch/persist: `fetchAll`, `deleteEvent`, `patchEvent`, `reloadCatalogue`, tags, follow |
@@ -84,7 +85,7 @@ The available project skills are stored in `.agents/skills`.
 | `news.js` | One-time popup per account for new core features: append an entry to `NEWS`, never change an `id` |
 | `year-strip.js` | Year timeline below calendar and road, drawn by `renderCalendar()` |
 | `map.js` | Leaflet map, geocoding, `resetMap()` (extracted from duplicated code) |
-| `shows.js` | Shows tab: rated events grouped/sorted, histograms |
+| `shows.js` | Shows tab: one row per rated act or one card per show, histograms (spec: `plans/shows.md`) |
 | `event-editor.js` | Create/edit tour/festival modal, pill tags, concert blocks |
 | `catalogues.js` | Artist/venue catalogues, image upload |
 | `artist-images.js` | Image suggestions in the artist card, reading an image from the clipboard |
@@ -176,6 +177,8 @@ Spec: `plans/song-des-monats.md`. Only with an active login (`features.songs`, e
 - Visible only to the account and `db.friends_of()`. An empty `artist` marks a deleted pick, which must appear nowhere.
 - You choose for the next month (`Europe/Berlin`, server time). Until then no answer to others may reveal the pick, not even that it exists. Only somebody without any row up to the current month may once choose for the current one (`can_start`), which is why deleting leaves an empty row.
 - `song_news()` creates `songs_ready` and `song_reminder` when `/api/notifications` is fetched (one per account, type and month) and tells which stored ones still apply. The limit in `_notify()` never deletes them.
+- `song_heard` is private: only the account itself learns what it has heard.
+- `/api/song-thumb/<id>` passes on the preview image, so the browser contacts Google only when a video is played. Nothing is stored on the server; YouTube allows at most 30 days.
 - YouTube allows 100 searches per day for the whole key: 24 h cache, 20 per account and day. Store only the video id. The key goes into the header `X-goog-api-key`, never into a URL or log.
 
 ## Eventim proxy (`/api/eventim/*`)
@@ -192,9 +195,9 @@ Proxies `https://public-api.eventim.com` to dodge browser CORS. `_eventim_get()`
 
 CI (`.github/workflows/ci.yml`) runs on every push to `main` and on PRs across six jobs:
 - **Lint (ruff)**: `uv run ruff check` + `uv run ruff format --check`
-- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 752 tests; 7 e2e tests deselected by default via `-m "not e2e"`
+- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 785 tests; 8 e2e tests deselected by default via `-m "not e2e"`
 - **Typecheck (tsc)**: `npx tsc --noEmit` (uses `tsconfig.json`, `checkJs: true`)
-- **Tests (vitest)**: `npm test` — 320 tests across `static/js/*.test.js`
+- **Tests (vitest)**: `npm test` — 396 tests across `static/js/*.test.js`
 - **E2E (Playwright)**: `uv run pytest -m e2e` (chromium)
 - **Docker build**: `docker build .`
 
