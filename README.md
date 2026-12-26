@@ -2,6 +2,8 @@
 
 Lokales Planungstool für Konzerte und Touren — Flask-Backend + Vanilla-JS-Single-Page-Frontend. Daten in SQLite (via SQLModel, PostgreSQL optional). Deutschsprachige UI.
 
+**[Projektseite mit Bildern](https://inollmann.github.io/konzertplaner/)**: was die App kann und wie du sie installierst.
+
 ## Projektstruktur
 
 ```
@@ -25,6 +27,7 @@ konzertplaner/
 ├── data/              SQLite-DB + Legacy-Migrationsquelle (events.json, catalogue.json)
 ├── scripts/           Hilfsskripte (z. B. PostgreSQL → SQLite Migration)
 ├── homeassistant/     Home-Assistant-Add-on (config.yaml, Dockerfile, run.sh)
+├── site/              Projektseite (GitHub Pages)
 ├── tests/             pytest (Unit) + Playwright E2E
 ├── .github/workflows/ CI (ruff, pytest, tsc, vitest, e2e, docker build)
 ├── pyproject.toml     uv/Dev-Abhängigkeiten
@@ -181,7 +184,7 @@ So übernimmst du bestehende PostgreSQL-Daten:
 - **Favoriten** – Artists verfolgen, Eventim-Lookup
 
 ### Bewertungen & Kataloge
-- **Bewertungen** – Vergangene Konzerte bewerten (1–5 Sterne), Artist-Zusammenfassungen
+- **Bewertungen** – Vergangene Konzerte bewerten (1–10 Punkte), Artist-Zusammenfassungen
 - **Artist-Katalog** – Verwaltung aller Artists mit Logo und Foto
 - **Venue-Katalog** – Verwaltung aller Venues
 - Beide Kataloge sind gemeinsam, füllen sich aus den Events und vermeiden Duplikate (Schreibweise, Stadt im Venue-Namen)
@@ -199,7 +202,7 @@ So übernimmst du bestehende PostgreSQL-Daten:
 - Statistiken (Konzerte, Ausgaben, etc.)
 
 ### Design & Anpassung
-- Dark/Light Mode (automatisch oder manuell)
+- Farbschemata Dark, Light und Midnight, eigene möglich
 - Design-Tool (Farben/CSS, externes Tool unter `/design-tool`, nur für Admins)
 - Custom CSS
 
@@ -248,4 +251,4 @@ npm test
 npx tsc --noEmit
 ```
 
-CI läuft automatisch auf Push und Pull Requests (`.github/workflows/ci.yml`) mit sechs Jobs: ruff lint+format, pytest, tsc, vitest, Playwright E2E und Docker Build.
+CI läuft automatisch auf Push und Pull Requests (`.github/workflows/ci.yml`) mit sieben Jobs: Lockfile und Versionen, ruff lint+format, pytest, tsc, vitest, Playwright E2E und Docker Build.

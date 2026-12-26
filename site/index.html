@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Konzertplaner</title>
+<meta name="description" content="Touren, Festivals und Bewertungen an einem Ort, auf deinem eigenen Server. Läuft als Home-Assistant-Add-on oder mit Docker.">
+<link rel="canonical" href="https://inollmann.github.io/konzertplaner/">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="de_DE">
+<meta property="og:title" content="Konzertplaner">
+<meta property="og:description" content="Touren, Festivals und Bewertungen an einem Ort, auf deinem eigenen Server.">
+<meta property="og:url" content="https://inollmann.github.io/konzertplaner/">
+<meta property="og:image" content="https://inollmann.github.io/konzertplaner/img/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Logo mit zwei Tickets, daneben die Konzertliste der App">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0d0d0d" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ececec" media="(prefers-color-scheme: light)">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/bebas-neue.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#inhalt">Zum Inhalt</a>
+
+<header>
+  <a class="wordmark" href="./" aria-label="Konzertplaner">KONZERT<span>PLANER</span></a>
+  <nav aria-label="Seite">
+    <a href="#funktionen">Funktionen</a>
+    <a href="#installation">Installation</a>
+    <a href="#daten">Deine Daten</a>
+    <a class="wide" href="https://github.com/inollmann/konzertplaner">GitHub</a>
+  </nav>
+</header>
+
+<main id="inhalt">
+  <div class="hero">
+    <div class="ticket">
+      <div>
+        <h1>Alle deine Konzerte an einem Ort</h1>
+        <p>Der Konzertplaner sammelt Touren und Festivals, die du besuchst, planst oder im Auge behältst. Er läuft bei dir zu Hause.</p>
+      </div>
+      <div class="stub">
+        <a href="#home-assistant">Für Home Assistant</a>
+        <a href="#docker">Mit Docker</a>
+        <a href="https://github.com/inollmann/konzertplaner">Code auf GitHub</a>
+      </div>
+    </div>
+  </div>
+
+  <figure class="lead" id="funktionen">
+    <div class="shot crop">
+      <picture>
+        <source media="(max-width: 600px) and (prefers-color-scheme: light)" srcset="img/phone-list-light.webp" width="780" height="1688">
+        <source media="(max-width: 600px)" srcset="img/phone-list-dark.webp" width="780" height="1688">
+        <source media="(prefers-color-scheme: light)" srcset="img/list-light.webp" width="2000" height="1250">
+        <img src="img/list-dark.webp" width="2000" height="1250" fetchpriority="high" alt="Konzertliste im Januar 2027: Karten mit Plakat, Band, Tourname und Terminen. An den Terminen steht, ob Tickets gekauft sind oder der Termin auf der Merkliste ist.">
+      </picture>
+    </div>
+    <figcaption>Alle Bilder zeigen die echte App. Bands, Festivals, Orte und Personen darin sind erfunden.</figcaption>
+  </figure>
+
+  <div class="facts">
+    <div>
+      <h2 class="tour">Touren</h2>
+      <p>Eine Tour hat beliebig viele Termine, mit Ort, Preis und Vorbands. Du markierst, für welchen du ein Ticket hast und welcher nur auf der Merkliste steht.</p>
+    </div>
+    <div>
+      <h2 class="festival">Festivals</h2>
+      <p>Ein Festival hat einen Ort, einen Zeitraum und die Bands, die du sehen willst. In der ganzen App erkennst du beide an ihrer Farbe.</p>
+    </div>
+    <div>
+      <h2>Eintragen</h2>
+      <p>Suche die Band über die Eventim-Suche und übernimm die Termine, die dich interessieren. Oder trag alles von Hand ein, mit eigenem Plakat.</p>
+    </div>
+  </div>
+
+  <section aria-labelledby="t-strasse">
+    <div class="intro">
+      <h2 id="t-strasse">Fahr durch dein Konzertjahr</h2>
+      <p>Neben dem Monatskalender führt eine 3D-Straße in die Zukunft. Jeder Strich und jede Lücke auf der Fahrbahn ist ein Tag, am Rand stehen deine Events als Schilder. Du fährst durch Scrollen, Wischen oder Ziehen.</p>
+    </div>
+    <div class="road">
+      <figure class="shot">
+        <picture>
+          <source media="(prefers-color-scheme: light)" srcset="img/road-light.webp" width="1528" height="942">
+          <img src="img/road-dark.webp" width="1528" height="942" loading="lazy" decoding="async" alt="3D-Straße bei Nacht am 1. Juni 2027. Links ein blaues Schild für das Konzert von Motte im Licht am 11. Juni, rechts ein pinkes für das Festival Halde Zwo.">
+        </picture>
+      </figure>
+      <figure class="shot">
+        <picture>
+          <source media="(prefers-color-scheme: light)" srcset="img/calendar-light.webp" width="1200" height="808">
+          <img src="img/calendar-dark.webp" width="1200" height="808" loading="lazy" decoding="async" alt="Monatskalender für Januar 2027 mit sechs Konzerten.">
+        </picture>
+      </figure>
+    </div>
+  </section>
+
+  <section class="split" aria-labelledby="t-shows">
+    <div class="text">
+      <h2 id="t-shows">Wie war’s?</h2>
+      <p>Nach dem Konzert gibst du jeder Band 1 bis 10 Punkte, auch den Vorbands. Unter „Shows“ sortierst du alles nach Bewertung oder Datum und siehst, wie sich deine Abende auf Noten, Jahre und Städte verteilen.</p>
+      <p>Hast du für ein vergangenes Konzert ein Ticket gehabt und noch nichts bewertet, erinnert dich die App daran.</p>
+      <h3>Auf der Karte</h3>
+      <p>Die Karte zeigt alle Orte, an denen du warst oder noch hinfährst, in den Farben für Touren und Festivals. Liegt ein Marker falsch, ziehst du ihn an die richtige Stelle.</p>
+    </div>
+    <div class="shot crop">
+      <picture>
+        <source media="(max-width: 600px) and (prefers-color-scheme: light)" srcset="img/phone-shows-light.webp" width="780" height="1688">
+        <source media="(max-width: 600px)" srcset="img/phone-shows-dark.webp" width="780" height="1688">
+        <source media="(prefers-color-scheme: light)" srcset="img/shows-light.webp" width="1800" height="1125">
+        <img src="img/shows-dark.webp" width="1800" height="1125" loading="lazy" decoding="async" alt="Tab „Shows“: drei Balkendiagramme nach Bewertung, Jahr und Stadt, darunter die Bands nach Note sortiert, oben zwei mit 10 von 10.">
+      </picture>
+    </div>
+  </section>
+
+  <section aria-labelledby="t-freunde">
+    <div class="intro">
+      <h2 id="t-freunde">Wer kommt mit?</h2>
+      <div>
+        <p>Lade Freunde mit einem Link auf deinen Server ein. Seid ihr in der App befreundet, seht ihr gegenseitig, wer wohin geht. Was niemand wissen soll, blendest du aus, und deine persönlichen Notizen sieht nur dein Konto.</p>
+        <p>Events lassen sich teilen und dann gemeinsam bearbeiten. Hast du ein Ticket für jemanden mitgekauft, trägst du es ein, und die Person sagt zu oder ab.</p>
+      </div>
+    </div>
+    <div class="shot crop">
+      <picture>
+        <source media="(max-width: 600px) and (prefers-color-scheme: light)" srcset="img/phone-feed-light.webp" width="780" height="1688">
+        <source media="(max-width: 600px)" srcset="img/phone-feed-dark.webp" width="780" height="1688">
+        <source media="(prefers-color-scheme: light)" srcset="img/feed-light.webp" width="1720" height="1154">
+        <img src="img/feed-dark.webp" width="1720" height="1154" loading="lazy" decoding="async" alt="Liste der Events von Freunden: sechs Karten, an jeder die Profilbilder der Freunde, die hingehen.">
+      </picture>
+    </div>
+  </section>
+
+  <section class="split flip" aria-labelledby="t-song">
+    <div class="shot crop">
+      <picture>
+        <source media="(max-width: 600px) and (prefers-color-scheme: light)" srcset="img/phone-songs-light.webp" width="780" height="1688">
+        <source media="(max-width: 600px)" srcset="img/phone-songs-dark.webp" width="780" height="1688">
+        <source media="(prefers-color-scheme: light)" srcset="img/songs-light.webp" width="1800" height="1301">
+        <img src="img/songs-dark.webp" width="1800" height="1301" loading="lazy" decoding="async" alt="Song des Monats Dezember 2026: der eigene Song für Januar, darunter die Songs der Freunde mit Vorschaubild und kurzem Kommentar.">
+      </picture>
+    </div>
+    <div class="text">
+      <h2 id="t-song">Song des Monats</h2>
+      <p>Welchen Song müssen deine Freunde gehört haben? Jeder wählt einen für den nächsten Monat. Bis dahin bleibt er geheim, am Ersten sehen ihn alle.</p>
+      <p>Interpret und Titel genügen, das YouTube-Video dazu sucht die App. Dafür brauchst du einen kostenlosen YouTube-Key. Ohne Key fügst du den Link selbst ein.</p>
+    </div>
+  </section>
+
+  <section class="pair">
+    <div>
+      <h2>Was sie wohl spielen</h2>
+      <p>Mit einem kostenlosen Key von setlist.fm zeigt jedes Konzert die Setlist: vorher die erwartete, berechnet aus den letzten Auftritten und der Spielzeit jeder Band, danach die gespielte.</p>
+      <figure class="shot crop">
+        <picture>
+          <source media="(max-width: 600px) and (prefers-color-scheme: light)" srcset="img/phone-setlists-light.webp" width="780" height="1688">
+          <source media="(max-width: 600px)" srcset="img/phone-setlists-dark.webp" width="780" height="1688">
+          <source media="(prefers-color-scheme: light)" srcset="img/setlists-light.webp" width="1332" height="1006">
+          <img src="img/setlists-dark.webp" width="1332" height="1006" loading="lazy" decoding="async" alt="Erwartete Setlists für zwei Bands. Neben jedem Song steht, bei wie vielen der letzten acht Konzerte er gespielt wurde.">
+        </picture>
+      </figure>
+    </div>
+    <div>
+      <h2>Neue Termine</h2>
+      <p>Für deine Favoriten sucht der Server etwa alle sechs Stunden bei Eventim nach neuen Terminen. Auf Wunsch meldet sich dein Handy, auch wenn die App zu ist.</p>
+      <figure class="shot">
+        <picture>
+          <source media="(prefers-color-scheme: light)" srcset="img/news-light.webp" width="680" height="852">
+          <img src="img/news-dark.webp" width="680" height="852" loading="lazy" decoding="async" alt="Benachrichtigungen: Songs des Monats, neue Termine von zwei Bands und ein Ticket, das Emre für dich eingetragen hat.">
+        </picture>
+      </figure>
+      <p class="small">Push gibt es nur mit Anmeldung und über HTTPS, auf iPhone und iPad ab iOS 16.4 und mit der App auf dem Home-Bildschirm.</p>
+    </div>
+  </section>
+
+  <section aria-labelledby="t-handy">
+    <div class="intro">
+      <h2 id="t-handy">Auf dem Handy</h2>
+      <p>Die App läuft im Browser und lässt sich über HTTPS auf dem Home-Bildschirm installieren. Die Tabs liegen dort als Leiste am unteren Rand.</p>
+    </div>
+    <ul class="phones" tabindex="0" aria-label="Vier Ansichten auf dem Handy">
+      <li class="shot">
+        <picture>
+          <source media="(prefers-color-scheme: light)" srcset="img/phone-list-light.webp" width="780" height="1688">
+          <img src="img/phone-list-dark.webp" width="780" height="1688" loading="lazy" decoding="async" alt="Konzertliste auf dem Handy, unten eine schwebende Leiste mit sechs Tabs.">
+        </picture>
+      </li>
+      <li class="shot">
+        <picture>
+          <source media="(prefers-color-scheme: light)" srcset="img/phone-road-light.webp" width="780" height="1688">
+          <img src="img/phone-road-dark.webp" width="780" height="1688" loading="lazy" decoding="async" alt="Kalender auf dem Handy, darunter die 3D-Straße.">
+        </picture>
+      </li>
+      <li class="shot">
+        <picture>
+          <source media="(prefers-color-scheme: light)" srcset="img/phone-setlists-light.webp" width="780" height="1688">
+          <img src="img/phone-setlists-dark.webp" width="780" height="1688" loading="lazy" decoding="async" alt="Erwartete Setlists von zwei Bands auf dem Handy.">
+        </picture>
+      </li>
+      <li class="shot">
+        <picture>
+          <source media="(prefers-color-scheme: light)" srcset="img/phone-shows-light.webp" width="780" height="1688">
+          <img src="img/phone-shows-dark.webp" width="780" height="1688" loading="lazy" decoding="async" alt="Bewertungen auf dem Handy: Diagramm und Liste der Bands nach Note.">
+        </picture>
+      </li>
+    </ul>
+  </section>
+
+  <section aria-labelledby="t-farben">
+    <div class="intro">
+      <h2 id="t-farben">In deinen Farben</h2>
+      <p>Drei Farbschemata sind dabei. Im Menü unter „Design anpassen“ änderst du jede Farbe einzeln und speicherst eigene Schemata.</p>
+    </div>
+    <div class="themes shot">
+      <picture>
+        <source media="(max-width: 600px)" srcset="img/phone-list-dark.webp" width="780" height="1688">
+        <img src="img/list-dark.webp" width="2000" height="1250" loading="lazy" decoding="async" alt="Dieselbe Konzertliste in drei Farbschemata nebeneinander: Schwarz mit Gelb, Hellgrau mit Petrol, Nachtblau mit Türkis.">
+      </picture>
+      <picture>
+        <source media="(max-width: 600px)" srcset="img/phone-list-light.webp" width="780" height="1688">
+        <img src="img/list-light.webp" width="2000" height="1250" loading="lazy" decoding="async" alt="">
+      </picture>
+      <picture>
+        <source media="(max-width: 600px)" srcset="img/phone-list-midnight.webp" width="780" height="1688">
+        <img src="img/list-midnight.webp" width="2000" height="1250" loading="lazy" decoding="async" alt="">
+      </picture>
+    </div>
+    <div class="names"><span>Dark</span><span>Light</span><span>Midnight</span></div>
+  </section>
+
+  <section id="installation" aria-labelledby="t-install">
+    <div class="intro">
+      <h2 id="t-install">Installation</h2>
+      <p>Eine Datenbank musst du nicht einrichten: Alles liegt in einer SQLite-Datei. Das erste Konto heißt <code>admin</code> und bekommt das Passwort, das du bei der Installation festlegst.</p>
+    </div>
+    <div class="install">
+      <div id="home-assistant">
+        <h3>Home-Assistant-Add-on</h3>
+        <ol>
+          <li>Öffne <strong>Einstellungen → Add-ons → Add-on-Store</strong> und dort über das Drei-Punkte-Menü <strong>Repositories</strong>.</li>
+          <li>Füge diese Adresse hinzu:
+            <div class="code"><pre tabindex="0"><code>https://github.com/inollmann/konzertplaner</code></pre></div>
+          </li>
+          <li>Installiere das Add-on <strong>Konzertplaner</strong>.</li>
+          <li>Setze unter <strong>Konfiguration</strong> ein Passwort mit mindestens 10 Zeichen und starte das Add-on.</li>
+          <li>Öffne <code>http://&lt;HA-HOST&gt;:8069</code> und melde dich als <code>admin</code> an.</li>
+        </ol>
+        <p>Für 64-Bit-Systeme mit ARM oder x86. Deine Daten sind in den Backups von Home Assistant enthalten. Mehr dazu in der <a href="https://github.com/inollmann/konzertplaner/blob/main/homeassistant/DOCS.md">Dokumentation des Add-ons</a>.</p>
+      </div>
+      <div id="docker">
+        <h3>Docker</h3>
+        <ol>
+          <li>Lade den Code und starte den Container mit deinem Passwort:
+            <div class="code"><pre tabindex="0"><code>git clone https://github.com/inollmann/konzertplaner
+cd konzertplaner
+mkdir -p data
+KP_PASSWORD='ein-langes-passwort' \
+  docker compose up --build -d</code></pre></div>
+          </li>
+          <li>Öffne <code>http://localhost:5000</code> und melde dich als <code>admin</code> an.</li>
+        </ol>
+        <p>Ohne <code>KP_PASSWORD</code> startet die App ohne Anmeldung und ist für alle offen, die sie erreichen. Die Datenbank liegt im Ordner <code>data</code>, in den der Container mit der Benutzer-ID 1000 schreibt. Mehr dazu in der <a href="https://github.com/inollmann/konzertplaner#readme">README</a>.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="daten" aria-labelledby="t-daten">
+    <div class="intro">
+      <h2 id="t-daten">Deine Daten liegen bei dir</h2>
+      <div>
+        <p>Events, Bilder, Bewertungen und Konten liegen in der Datenbank auf deinem Server. Einen zentralen Dienst oder eine Nutzungsstatistik gibt es nicht. Dein Backup lädst du als eine Datei herunter, deine Termine auch als CSV, iCal oder HTML.</p>
+        <p>Für manche Funktionen fragt die App andere Dienste. Hier steht, welche das sind und was sie erfahren.</p>
+      </div>
+    </div>
+
+    <table>
+      <caption>Das fragt dein Server ab</caption>
+      <thead><tr><th scope="col">Dienst</th><th scope="col">Wann</th><th scope="col">Was er erfährt</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Eventim</th><td>Bei der Suche nach Events und regelmäßig für Favoriten</td><td>Suchbegriff oder Bandname</td></tr>
+        <tr><th scope="row">OpenStreetMap (Nominatim)</th><td>Wenn für die Karte oder eine Stadt die Position fehlt</td><td>Name und Stadt des Orts</td></tr>
+        <tr><th scope="row">TheAudioDB, Deezer</th><td>Bei Bildvorschlägen in der Artist-Karte</td><td>Bandname</td></tr>
+        <tr><th scope="row">setlist.fm, MusicBrainz</th><td>Bei Setlists, nur mit deinem Key</td><td>Bandname, Songtitel, Datum</td></tr>
+        <tr><th scope="row">YouTube, MusicBrainz</th><td>Beim Song des Monats: Suche nur mit deinem Key, Vorschaubilder auch ohne</td><td>Interpret und Titel, Video-ID</td></tr>
+        <tr><th scope="row">Push-Dienst des Browsers</th><td>Nur wenn du Push einschaltest</td><td>Dass und wann eine Nachricht kommt, der Inhalt ist verschlüsselt</td></tr>
+      </tbody>
+    </table>
+
+    <table>
+      <caption>Das lädt dein Browser direkt</caption>
+      <thead><tr><th scope="col">Dienst</th><th scope="col">Wann</th><th scope="col">Was er erfährt</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Google Fonts</th><td>Beim Öffnen der App, für die beiden Schriften</td><td>Deine IP-Adresse</td></tr>
+        <tr><th scope="row">OpenStreetMap</th><td>Wenn du die Karte öffnest</td><td>IP-Adresse und Kartenausschnitt</td></tr>
+        <tr><th scope="row">Google Maps</th><td>Wenn du ein Event mit eingetragenem Ort öffnest</td><td>IP-Adresse und Veranstaltungsort</td></tr>
+        <tr><th scope="row">YouTube</th><td>Erst wenn du ein Video abspielst</td><td>IP-Adresse und Video</td></tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+
+<footer>
+  <nav aria-label="Links zum Projekt">
+    <a href="https://github.com/inollmann/konzertplaner">Repository</a>
+    <a href="https://github.com/inollmann/konzertplaner/blob/main/homeassistant/CHANGELOG.md">Changelog</a>
+    <a href="https://github.com/inollmann/konzertplaner/blob/main/homeassistant/DOCS.md">Add-on-Dokumentation</a>
+    <a href="https://github.com/inollmann/konzertplaner/issues">Fehler melden</a>
+  </nav>
+  <p>Diese Seite lädt nichts von anderen Servern und setzt keine Cookies.</p>
+</footer>
+
+<script>
+  // Knöpfe zum Kopieren; ohne JavaScript oder Zwischenablage fehlen sie einfach.
+  if (navigator.clipboard) for (const box of document.querySelectorAll('.code')) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'copy';
+    button.textContent = 'Kopieren';
+    button.setAttribute('aria-live', 'polite');
+    button.onclick = async () => {
+      try { await navigator.clipboard.writeText(box.querySelector('code').textContent); } catch { return; }
+      button.textContent = 'Kopiert';
+      setTimeout(() => { button.textContent = 'Kopieren'; }, 2000);
+    };
+    box.append(button);
+  }
+</script>
+</body>
+</html>
