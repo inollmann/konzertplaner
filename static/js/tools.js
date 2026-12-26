@@ -21,31 +21,17 @@
 
 import { state } from './state.js';
 import { esc, localIso, parseDate, fmtDateShort, fmtPrice, dlBlob, eventLatestDate, eventEarliestDate, safeUrl } from './utils.js';
-import { openModal, closeModal, closeDrawer, showAlert } from './ui.js';
-import { fetchAll, saveKv, apiCall, eventPayload } from './api.js';
+import { openModal, closeModal, closeDrawer } from './ui.js';
+import { fetchAll, saveKv, apiCall, ApiError, withServerRatings } from './api.js';
+import {
+  artistGaps, BACKUP_VERSION, CatalogueNames, eachLimited, embeddedImage, EVENT_IMAGES,
+  imageIds, importSummary, mapRatings, matchEvents, nameKey, portableEvent, readBackup,
+} from './backup.js';
 import { loadTheme } from './theme.js';
 import { updateNotifBadge } from './notifications.js';
 import { icon } from './icons.js';
 
 let _statsWired = false;
-
-/** Event ohne kontobezogene Angaben, für Backup und Import. @param {any} ev */
-function portableEvent(ev) {
-  const { owner, access, shares, rev, ...rest } = eventPayload(ev); // owner/access/shares: Backups aus 0.4.0
-  return rest;
-}
-
-/**
- * Event aus einem Backup für den Import. Vor Version 3 gab es nur ein
- * Notizfeld, und das war persönlich gemeint: es darf beim späteren Teilen
- * nicht für andere sichtbar werden.
- * @param {any} ev
- * @param {number} version
- */
-export function backupEvent(ev, version) {
-  const out = portableEvent(ev);
-  return version >= 3 || out.note ? out : { ...out, note: out.comment || '', comment: '' };
-}
 
 // ── Location settings ─────────────────────────────────────────────────
 
@@ -77,136 +63,304 @@ export function getLocationCity() { return state.locationSettings.city || ''; }
 export function getPreferredCities() { return state.locationSettings.preferred || []; }
 
 // ── Backup & Restore ──────────────────────────────────────────────────
+// Regeln (Inhalt, Vergleich, Zuordnung der IDs): backup.js
+
+let _backupRunning = false;
+
+/** Statuszeile im Backup-Dialog; `message` ist reiner Text. @param {string} message @param {'busy'|'ok'|'error'} kind */
+function backupStatus(message, kind) {
+  const color = { busy: '--muted', ok: '--tickets-color', error: '--danger' }[kind];
+  document.getElementById('backup-status').innerHTML =
+    `<span style="color:var(${color})">${kind === 'ok' ? icon('check') + ' ' : ''}${esc(message)}</span>`;
+}
+
+/** Export und Import nie gleichzeitig oder doppelt. @param {() => Promise<void>} action */
+async function runBackup(action) {
+  if (_backupRunning) return;
+  _backupRunning = true;
+  try { await action(); } catch (err) { backupStatus('Fehler: ' + err.message, 'error'); }
+  finally { _backupRunning = false; }
+}
 
 /** Open the backup modal, clearing any previous status message. */
 export function openBackupModal() {
   closeDrawer();
-  document.getElementById('backup-status').innerHTML = '';
+  if (!_backupRunning) document.getElementById('backup-status').innerHTML = '';
   openModal('backup-modal');
 }
 
-/** Alle Events der eigenen Liste, Artists, Venues und Einstellungen als JSON-Backup laden. */
+/** @param {Blob} blob @returns {Promise<string>} */
+function toBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+/** Alle Events der eigenen Liste, Artists, Venues, Bilder und Einstellungen als JSON-Backup laden. */
 export async function exportBackup() {
-  let events, artists, venues;
-  try {
-    [events, artists, venues] = await Promise.all([
+  await runBackup(async () => {
+    backupStatus('Daten werden geladen …', 'busy');
+    const [events, artists, venues] = await Promise.all([
       apiCall('/api/events'), apiCall('/api/artists'), apiCall('/api/venues-catalogue'),
     ]);
-  } catch (err) { showAlert(err.message, 'Fehler'); return; }
 
-  const backup = {
-    version: 3,
-    exported: new Date().toISOString(),
-    events: events.map(portableEvent),
-    artists,
-    venues,
-    settings: {
-      location: state.locationSettings,
-      theme: localStorage.getItem('kp-theme'),
-      colors: JSON.parse(localStorage.getItem('kp-colors') || '{}'),
-      customCss: localStorage.getItem('kp-custom-css') || ''
-    },
-    ratings: state.ratings,
-    notifications: state.notifications
-  };
+    const ids = imageIds(events, artists);
+    /** @type {Record<string, {mime: string, data: string}>} */
+    const images = {};
+    let done = 0, missing = 0;
+    await eachLimited(ids, 4, async id => {
+      try {
+        const r = await fetch(`/api/img/${encodeURIComponent(id)}`);
+        if (!r.ok) throw new Error(String(r.status));
+        const blob = await r.blob();
+        images[id] = { mime: blob.type, data: await toBase64(blob) };
+      } catch { missing++; }
+      backupStatus(`Bilder werden geladen: ${++done} von ${ids.length} …`, 'busy');
+    });
 
-  dlBlob(
-    JSON.stringify(backup, null, 2),
-    `konzertplaner-backup-${new Date().toISOString().split('T')[0]}.json`,
-    'application/json'
-  );
+    const backup = {
+      version: BACKUP_VERSION,
+      exported: new Date().toISOString(),
+      events: events.map(portableEvent),
+      artists,
+      venues,
+      settings: {
+        location: state.locationSettings,
+        theme: localStorage.getItem('kp-theme'),
+        colors: JSON.parse(localStorage.getItem('kp-colors') || '{}'),
+        customCss: localStorage.getItem('kp-custom-css') || ''
+      },
+      ratings: state.ratings,
+      notifications: state.notifications,
+      images,
+    };
 
-  document.getElementById('backup-status').innerHTML = `<span style="color:var(--tickets-color)">${icon('check')} Backup erfolgreich heruntergeladen</span>`;
+    dlBlob(
+      JSON.stringify(backup, null, 2),
+      `konzertplaner-backup-${new Date().toISOString().split('T')[0]}.json`,
+      'application/json'
+    );
+
+    if (missing) {
+      backupStatus(`Backup heruntergeladen, aber ${missing === 1 ? '1 Bild konnte' : missing + ' Bilder konnten'} nicht geladen werden und ${missing === 1 ? 'fehlt' : 'fehlen'} darin.`, 'error');
+    } else backupStatus('Backup erfolgreich heruntergeladen', 'ok');
+  });
+}
+
+/** Ohne Verbindung oder Anmeldung hat es keinen Sinn, den Import fortzusetzen. @param {any} err */
+function stopIfOffline(err) {
+  if (!(err instanceof ApiError) || err.status === 0 || err.status === 401) throw err;
 }
 
 /**
- * Parse a backup file, POST its events/artists/venues to the server,
- * restore local settings (theme/colors/location), ratings, notifications,
- * then reload all data.
+ * Liefert zu einer Bild-ID aus dem Backup die ID auf diesem Server: dieselbe,
+ * wenn das Bild hier noch lesbar ist, sonst die des neu hochgeladenen Bildes,
+ * `null` wenn es das Bild nirgends mehr gibt. Jedes Bild wird nur einmal geprüft.
+ * @param {Record<string, any>} images
+ */
+function imageResolver(images) {
+  /** @type {Map<string, Promise<string|null>>} */
+  const known = new Map();
+
+  /** @param {any} id @param {string} field */
+  async function resolve(id, field, forArtist) {
+    if (typeof id !== 'string') return null;
+    if (/^[0-9a-f-]{32,36}$/i.test(id)) {
+      let r;
+      try { r = await fetch(`/api/img/${id}`, { method: 'HEAD', cache: 'no-store' }); } catch {
+        throw new ApiError('Der Server ist nicht erreichbar.', 0);
+      }
+      if (r.ok) return id;
+    }
+    const file = embeddedImage(images, id);
+    if (!file) return null;
+    const isPoster = !forArtist && field === 'poster';
+    const form = new FormData();
+    form.append(isPoster ? 'poster' : 'logo', file.blob, file.filename);
+    if (forArtist) form.append('type', field === 'logo_mono' ? 'logo-mono' : field);
+    const url = forArtist ? '/api/upload-logo' : isPoster ? '/api/upload-poster' : '/api/upload-festival-logo';
+    try { return (await apiCall(url, 'POST', form)).id; } catch (err) { stopIfOffline(err); return null; }
+  }
+
+  /**
+   * @param {any} source Event oder Künstler aus dem Backup
+   * @param {string[]} fields
+   * @param {boolean} [forArtist]
+   * @returns {Promise<{found: Record<string, string>, complete: boolean}>}
+   */
+  return async (source, fields, forArtist = false) => {
+    /** @type {Record<string, string>} */
+    const found = {};
+    let complete = true;
+    for (const field of fields) {
+      const old = source[field];
+      if (!old) continue;
+      if (!known.has(old)) known.set(old, resolve(old, field, forArtist));
+      const id = await known.get(old);
+      if (id) found[field] = id;
+      else complete = false;
+    }
+    return { found, complete };
+  };
+}
+
+/**
+ * Künstler und Venues übernehmen. Bei vorhandenen Einträgen werden nur Lücken gefüllt.
+ * @param {ReturnType<typeof readBackup>} backup
+ * @param {ReturnType<typeof imageResolver>} resolveImages
+ * @param {ReturnType<typeof newResult>} result
+ */
+async function importCatalogue(backup, resolveImages, result) {
+  const names = new CatalogueNames();
+  const [artists, venues] = await Promise.all([apiCall('/api/artists'), apiCall('/api/venues-catalogue')]);
+  const artistByKey = new Map(artists.filter(a => a.id).map(a => [nameKey(a.name), a]));
+  const placeKey = v => JSON.stringify([nameKey(v.name), nameKey(v.city)]);
+  const knownPlaces = new Set(venues.filter(v => v.id).map(placeKey));
+  const total = backup.artists.length + backup.venues.length;
+  let done = 0;
+  const progress = () => backupStatus(`Künstler und Venues werden importiert: ${++done} von ${total} …`, 'busy');
+
+  for (const a of backup.artists) {
+    progress();
+    try {
+      // Der Server findet auch Namen, die inzwischen zusammengelegt wurden.
+      const entry = artistByKey.get(nameKey(a.name)) ?? await apiCall('/api/artists', 'POST', { name: a.name });
+      names.addArtist(a.name, entry);
+      const gaps = artistGaps(a, entry);
+      const { found, complete } = await resolveImages(a, gaps.images, true);
+      if (!complete) result.withoutImages++;
+      const missing = { ...gaps.fields, ...found };
+      // POST füllt bei vorhandenen Künstlern nur leere Felder.
+      if (Object.keys(missing).length) await apiCall('/api/artists', 'POST', { name: entry.name, ...missing });
+    } catch (err) { stopIfOffline(err); result.catalogue++; }
+  }
+  for (const v of backup.venues) {
+    progress();
+    if (knownPlaces.has(placeKey(v))) continue;
+    try {
+      names.addVenue(v, await apiCall('/api/venues-catalogue', 'POST', { name: v.name, city: v.city }));
+    } catch (err) { stopIfOffline(err); result.catalogue++; }
+  }
+  return names;
+}
+
+const newResult = () => ({ imported: 0, skipped: 0, rejected: 0, withoutImages: 0, catalogue: 0, ratingsFailed: false });
+
+/**
+ * Events anlegen, die noch nicht in der eigenen Liste stehen.
+ * @param {ReturnType<typeof readBackup>} backup
+ * @param {CatalogueNames} names
+ * @param {ReturnType<typeof imageResolver>} resolveImages
+ * @param {ReturnType<typeof newResult>} result
+ * @returns {Promise<Map<string, string>>} alte Event-ID → ID auf diesem Server
+ */
+async function importEvents(backup, names, resolveImages, result) {
+  /** @type {Map<string, string>} */
+  const ids = new Map();
+  const matches = matchEvents(backup.events, await apiCall('/api/events'), names);
+  /** Auch zwei Backup-Events können dasselbe vorhandene meinen. */
+  const filled = new Set();
+
+  for (const [i, ev] of backup.events.entries()) {
+    backupStatus(`Events werden importiert: ${i + 1} von ${backup.events.length} …`, 'busy');
+    const own = matches[i];
+    if (own) {
+      result.skipped++;
+      ids.set(ev.id, own.id);
+      const fields = EVENT_IMAGES.filter(k => ev[k] && !own[k] && (k === 'poster' || own.event_type === 'festival'));
+      if (!fields.length || filled.has(own.id)) continue;
+      filled.add(own.id);
+      const { found, complete } = await resolveImages(ev, fields);
+      let saved = complete;
+      if (Object.keys(found).length) {
+        try { await apiCall(`/api/events/${encodeURIComponent(own.id)}`, 'PUT', { ...found, rev: own.rev }); } catch (err) {
+          stopIfOffline(err);
+          saved = false;
+        }
+      }
+      if (!saved) result.withoutImages++;
+      continue;
+    }
+
+    const { poster, logo, ...rest } = ev;
+    const { found, complete } = await resolveImages(ev, EVENT_IMAGES);
+    try {
+      let created, whole = complete;
+      try { created = await apiCall('/api/events', 'POST', { ...rest, ...found }); } catch (err) {
+        // Lehnt der Server nur ein Bild ab, soll nicht das ganze Event fehlen.
+        if (err.status !== 400 || !Object.keys(found).length) throw err;
+        created = await apiCall('/api/events', 'POST', rest);
+        whole = false;
+      }
+      result.imported++;
+      if (!whole) result.withoutImages++;
+      ids.set(ev.id, created.id);
+    } catch (err) { stopIfOffline(err); result.rejected++; }
+  }
+  return ids;
+}
+
+/** Ort, Design und Meldungen aus dem Backup übernehmen. @param {ReturnType<typeof readBackup>} backup */
+function importSettings({ settings, notifications }) {
+  if (settings.location) {
+    state.locationSettings = settings.location;
+    localStorage.setItem('kp-location', JSON.stringify(state.locationSettings));
+    saveKv('location', state.locationSettings);
+  }
+  if (settings.colors) localStorage.setItem('kp-colors', JSON.stringify(settings.colors));
+  if (settings.theme) localStorage.setItem('kp-theme', settings.theme);
+  if (settings.colors || settings.theme) loadTheme();
+  if (settings.customCss) localStorage.setItem('kp-custom-css', settings.customCss);
+
+  if (notifications) {
+    const notifs = notifications.slice(-50);
+    localStorage.setItem('kp-notifs', JSON.stringify(notifs));
+    state.notifications = notifs;
+    saveKv('notifications', notifs);
+    updateNotifBadge();
+  }
+}
+
+/**
+ * Backup einlesen: Katalog, Events mit Bildern, Bewertungen und Einstellungen.
+ * Mehrfaches Einlesen legt nichts doppelt an, ein abgebrochener Import kann
+ * also einfach wiederholt werden.
  * @param {HTMLInputElement} input
  */
 export async function importBackup(input) {
   const file = input.files[0];
   if (!file) return;
 
-  try {
-    const text = await file.text();
-    const backup = JSON.parse(text);
-
-    if (!backup.version || !backup.events) {
-      throw new Error('Ungültiges Backup-Format');
-    }
-
-    let failed = 0, withoutImages = 0;
-    const post = async (url, body) => {
-      const { poster, logo, photo, ...rest } = body;
-      const hasImages = !!(poster || logo || photo);
-      try { await apiCall(url, 'POST', body); } catch (err) {
-        if (err.status === 0) throw err;
-        // Das Backup enthält nur Bild-IDs. Fehlt ein Bild auf dem Server, wird
-        // der ganze Eintrag abgelehnt: dann lieber ohne Bilder importieren.
-        if (err.status !== 400 || !hasImages) { failed++; return; }
-        try { await apiCall(url, 'POST', rest); withoutImages++; } catch (err2) {
-          if (err2.status === 0) throw err2;
-          failed++;
+  await runBackup(async () => {
+    let data;
+    backupStatus('Backup wird gelesen …', 'busy');
+    try { data = JSON.parse(await file.text()); } catch { throw new Error('Die Datei ist kein gültiges Backup.'); }
+    const backup = readBackup(data);
+    const result = newResult();
+    const resolveImages = imageResolver(backup.images);
+    try {
+      const names = await importCatalogue(backup, resolveImages, result);
+      const ids = await importEvents(backup, names, resolveImages, result);
+      const ratings = mapRatings(backup.ratings, ids);
+      if (Object.keys(ratings).length) {
+        // Sendet erst ausstehende eigene Bewertungen und übernimmt danach den Serverstand.
+        try { await withServerRatings(() => apiCall('/api/kv/ratings', 'PATCH', ratings)); } catch (err) {
+          stopIfOffline(err);
+          result.ratingsFailed = true;
         }
       }
-    };
-    for (const ev of backup.events) await post('/api/events', backupEvent(ev, Number(backup.version) || 1));
-    for (const a of (backup.artists || [])) {
-      await post('/api/artists', { name: a.name, logo: a.logo, photo: a.photo, eventim_name: a.eventim_name });
+      importSettings(backup);
+    } finally {
+      // Auch nach einem Abbruch zeigen, was schon übernommen wurde.
+      try { await fetchAll(); } catch { /* offline: alter Stand bleibt sichtbar */ }
+      window.dispatchEvent(new CustomEvent('datachange'));
     }
-    for (const v of (backup.venues || [])) await post('/api/venues-catalogue', { name: v.name, city: v.city });
-
-    if (backup.settings) {
-      if (backup.settings.location) {
-        state.locationSettings = backup.settings.location;
-        localStorage.setItem('kp-location', JSON.stringify(state.locationSettings));
-        saveKv('location', state.locationSettings);
-      }
-      if (backup.settings.colors) {
-        localStorage.setItem('kp-colors', JSON.stringify(backup.settings.colors));
-      }
-
-      if (backup.settings.theme) {
-        localStorage.setItem('kp-theme', backup.settings.theme);
-      }
-
-      if (backup.settings.colors || backup.settings.theme) {
-        loadTheme();
-      }
-      if (backup.settings.customCss) {
-        localStorage.setItem('kp-custom-css', backup.settings.customCss);
-      }
-    }
-
-    if (backup.ratings) {
-      localStorage.setItem('kp-ratings', JSON.stringify(backup.ratings));
-      state.ratings = backup.ratings;
-      saveKv('ratings', backup.ratings);
-    }
-
-    if (backup.notifications) {
-      const notifs = backup.notifications.slice(-50);
-      localStorage.setItem('kp-notifs', JSON.stringify(notifs));
-      state.notifications = notifs;
-      saveKv('notifications', notifs);
-      updateNotifBadge();
-    }
-
-    const notes = [
-      failed && `${failed} Einträge wurden abgelehnt`,
-      withoutImages && `${withoutImages} Einträge ohne Bilder übernommen`,
-    ].filter(Boolean);
-    document.getElementById('backup-status').innerHTML = notes.length
-      ? `<span style="color:var(--danger)">Backup importiert, ${notes.join(', ')}.</span>`
-      : `<span style="color:var(--tickets-color)">${icon('check')} Backup erfolgreich importiert</span>`;
-
-    await fetchAll();
-    window.dispatchEvent(new CustomEvent('datachange'));
-  } catch (err) {
-    document.getElementById('backup-status').innerHTML = '<span style="color:var(--danger)">Fehler: ' + esc(err.message) + '</span>';
-  }
+    const { text, ok } = importSummary(result);
+    backupStatus(text, ok ? 'ok' : 'error');
+  });
 
   input.value = '';
 }

@@ -180,7 +180,10 @@ So übernimmst du bestehende PostgreSQL-Daten:
 
 ### Import/Export
 - Export als HTML, CSV oder iCal (.ics)
-- Backup (vollständiges JSON) / Restore
+- Backup / Restore als eine JSON-Datei: eigene Events samt Bildern, Künstler, Venues, Bewertungen und Einstellungen (ohne Profilbilder)
+  - Lässt sich auf einem frischen Server einlesen; mehrfaches Einlesen legt nichts doppelt an
+  - Bei vorhandenen Events und Künstlern werden nur fehlende Bilder und Angaben ergänzt; Bewertungen aus dem Backup ersetzen abweichende
+  - Ältere Backups (Version 1 bis 3) bleiben lesbar, enthalten aber keine Bilder
 - Statistiken (Konzerte, Ausgaben, etc.)
 
 ### Design & Anpassung

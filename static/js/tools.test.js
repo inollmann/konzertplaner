@@ -10,7 +10,7 @@ vi.mock('./notifications.js', () => ({
   updateNotifBadge: () => {},
 }));
 
-import { backupEvent, calculateStats, csvText, exportCSV, exportHTML, exportICS, getLocationCity, getPreferredCities } from './tools.js';
+import { calculateStats, csvText, exportCSV, exportHTML, exportICS, getLocationCity, getPreferredCities } from './tools.js';
 import { state } from './state.js';
 
 const thisYear = new Date().getFullYear();
@@ -37,13 +37,6 @@ describe('personal notes', () => {
     const texts = await Promise.all(files.map(read));
     expect(texts).toHaveLength(3);
     texts.forEach(t => expect(t).not.toMatch(/GEHEIM|MITGLIED/));
-  });
-
-  it('old backups import the single note field as personal', () => {
-    const old = { id: 'e', comment: 'nur ich', owner: {}, access: 'owner', shares: [], rev: 4 };
-    expect(backupEvent(old, 2)).toEqual({ id: 'e', comment: '', note: 'nur ich' });
-    expect(backupEvent({ id: 'e', comment: 'alle', note: 'ich', members: [] }, 3)).toEqual({ id: 'e', comment: 'alle', note: 'ich' });
-    expect(backupEvent({ id: 'e', comment: 'alle', note: '' }, 3).comment).toBe('alle');
   });
 });
 

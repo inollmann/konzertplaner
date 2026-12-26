@@ -97,6 +97,7 @@ The available project skills are stored in `.agents/skills`.
 | `eventim.js` | Eventim tour search, concert selection, import |
 | `event-convert.js` | Pure helpers: Eventim products to tour/festival payloads, conversion between tour and festival |
 | `tools.js` | Location settings, backup/restore, statistics, export (CSV/iCal/HTML) |
+| `backup.js` | Pure rules for backup/restore: file format (version 4, images embedded), recognising existing events, mapping ratings to new ids; the flow is in `tools.js` |
 | `types.d.ts` | Ambient type overrides (`getElementById` → `any`, `L` global for Leaflet) |
 | `tsconfig.json` | `checkJs: true` type checking config (at repo root) |
 
