@@ -1,6 +1,9 @@
 // Der Server ersetzt 'dev' durch eine Prüfsumme der Dateien in static/. So
 // ändert sich dieses Skript mit jeder neuen Version, und der Browser merkt es.
 const CACHE_NAME = 'konzertplaner-dev';
+// Bibliotheken bleiben über Versionen der App hinweg gleich. Die Zahl nur
+// erhöhen, um alte Bibliotheken aus dem Browser zu räumen.
+const VENDOR_CACHE = 'konzertplaner-vendor-1';
 
 // Install Event: nur Dateien, die auch ohne Anmeldung erreichbar sind.
 // '/' darf hier nicht stehen: abgemeldet würde die Login-Seite gecacht.
@@ -21,7 +24,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((cacheNames) => {
       return Promise.all(
         cacheNames.map((cacheName) => {
-          if (cacheName !== CACHE_NAME) {
+          if (cacheName !== CACHE_NAME && cacheName !== VENDOR_CACHE) {
             return caches.delete(cacheName);
           }
         })
@@ -32,11 +35,11 @@ self.addEventListener('activate', (event) => {
 });
 
 // Holt aus dem Netz und cacht nur echte 200er, nie Weiterleitungen (Login).
-async function fetchAndCache(event, key, options) {
+async function fetchAndCache(event, key, options, cacheName = CACHE_NAME) {
   const response = await fetch(event.request, options);
   if (response.status === 200 && !response.redirected) {
     const clone = response.clone();
-    event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(key, clone)));
+    event.waitUntil(caches.open(cacheName).then((cache) => cache.put(key, clone)));
   }
   return response;
 }
@@ -53,6 +56,14 @@ self.addEventListener('fetch', (event) => {
     if (url.pathname !== '/') return;
     event.respondWith(
       fetchAndCache(event, '/').catch(async () => (await caches.match('/')) || Response.error())
+    );
+    return;
+  }
+
+  // Cache-First: die Version steht im Pfad, der Inhalt ändert sich also nie.
+  if (url.pathname.startsWith('/static/vendor/')) {
+    event.respondWith(
+      caches.match(request).then((cached) => cached || fetchAndCache(event, request, {}, VENDOR_CACHE))
     );
     return;
   }

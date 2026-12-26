@@ -23,7 +23,7 @@ import { showAlert } from './ui.js';
 import { initNav } from './nav.js';
 import { renderList } from './list.js';
 import { renderCalendar } from './calendar.js';
-import { initRoad, renderRoad, roadToday } from './road.js';
+import { openRoad, renderRoad } from './road.js';
 import { initMap, resetMap } from './map.js';
 import { renderShows, growHistograms } from './shows.js';
 import { renderFavourites } from './favourites.js';
@@ -61,7 +61,6 @@ async function boot() {
   updateNotifBadge();
   renderList();
   renderCalendar();
-  initRoad();
   renderRoad();
   loadNotifications();
   startNotifPolling();
@@ -98,7 +97,7 @@ window.addEventListener('tabchange', (/** @type {CustomEvent} */ e) => {
   }
   switch (tab) {
     case 'list':      renderList(); break;
-    case 'calendar': renderCalendar(); renderRoad(); roadToday(); break;
+    case 'calendar': renderCalendar(); openRoad(); break;
     case 'map':       setTimeout(() => { initMap(); }, 100); break;
     case 'shows':     renderShows(); if (opened) growHistograms(); break;
     case 'favourites': renderFavourites(); break;

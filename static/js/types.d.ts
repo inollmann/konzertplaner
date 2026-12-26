@@ -29,6 +29,7 @@ declare global {
     closest(selectors: string): any;
   }
 
+  // Von vendor.js bei Bedarf geladen
   const L: any;
   const THREE: any;
   interface Window {

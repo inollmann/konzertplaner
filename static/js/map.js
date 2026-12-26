@@ -4,7 +4,7 @@
 // Owns the `#map` Leaflet instance, the venue-marker array, the
 // Nominatim geocoding cache (localStorage `kp-venue-cache`), and the
 // manual-venue-placement flow (unrecognised venues, marker edit/delete).
-// `L` is the global injected by the Leaflet CDN <script> in index.html.
+// `L` is the global of Leaflet, which `initMap()` loads through vendor.js.
 //
 // Inline `onclick` handlers embedded in popup HTML call
 //   editVenueMarker / saveEditedVenueMarker / deleteVenueMarker /
@@ -26,11 +26,14 @@ import { eventVisible } from './filters.js';
 import { icon } from './icons.js';
 import { saveKv } from './api.js';
 import { showAlert, showConfirm } from './ui.js';
+import { loadLeaflet, showNotice } from './vendor.js';
 
 // ── Module-local state ───────────────────────────────────────────────
 let mapInstance = null;
 let mapMarkers = [];
 let mapInitialized = false;
+/** Zählt die Aufbauten: ein überholter hört nach seinem nächsten `await` auf. */
+let mapRun = 0;
 
 let pendingEditMarker = null;
 let pendingEditVenue = null;
@@ -120,7 +123,8 @@ export async function geocodeVenue(venue, city) {
 }
 
 /**
- * Initialise the Leaflet map on `#map` if not already initialised, then
+ * Initialise the Leaflet map on `#map` if not already initialised (loading
+ * Leaflet first, which leaves a message and allows a retry if it fails), then
  * geocode every visible event's venues and place grouped markers. On a
  * repeat call (already initialised) it just invalidates the size. Venues
  * that fail to geocode are listed under `#unrecognized-venues` with a
@@ -132,25 +136,39 @@ export async function initMap() {
     setTimeout(() => mapInstance?.invalidateSize(), 100);
     return;
   }
-  if (typeof L === 'undefined') {
-    document.getElementById('map').innerHTML = '<div style="padding:20px;color:red">Leaflet konnte nicht geladen werden. Bitte Seite neu laden.</div>';
-    return;
-  }
-  mapInitialized = true;
-  await new Promise(r => setTimeout(r, 100));
   const mapEl = document.getElementById('map');
   if (!mapEl) return;
+  mapInitialized = true;
+  const run = ++mapRun;
+  try {
+    await loadLeaflet();
+  } catch (e) {
+    console.error('Leaflet:', e);
+    if (run !== mapRun) return;
+    mapInitialized = false;
+    showNotice(mapEl, 'Die Karte konnte nicht geladen werden. Prüfe die Verbindung und öffne den Tab erneut.');
+    return;
+  }
+  await new Promise(r => setTimeout(r, 100));
+  if (run !== mapRun) return;
+  if (state.currentTab !== 'map') { // inzwischen verlassen
+    mapInitialized = false;
+    return;
+  }
 
   if (mapInstance) {
     try { mapInstance.remove(); } catch (e) {}
     mapInstance = null;
   }
+  mapMarkers = [];
 
   try {
     mapEl.innerHTML = ''; // „Lade Karte...“ schiene sonst durch ladende Kacheln
     mapInstance = L.map('map').setView([51.1657, 10.4515], 6);
   } catch (e) {
-    document.getElementById('map').innerHTML = '<div style="padding:20px;color:red">Fehler beim Erstellen der Karte: ' + esc(e.message) + '</div>';
+    console.error('Karte:', e);
+    mapInitialized = false;
+    showNotice(mapEl, 'Die Karte konnte nicht angezeigt werden.');
     return;
   }
   try {
@@ -169,6 +187,7 @@ export async function initMap() {
     if (ev.event_type === 'festival') {
       if (ev.venue && ev.city) {
         const coords = await geocodeVenue(ev.venue, ev.city);
+        if (run !== mapRun) return;
         if (coords) {
           const key = `${coords.lat},${coords.lon}`;
           if (!venueGroups[key]) {
@@ -186,6 +205,7 @@ export async function initMap() {
       for (const c of ev.concerts || []) {
         if (c.venue && c.city) {
           const coords = await geocodeVenue(c.venue, c.city);
+          if (run !== mapRun) return;
           if (coords) {
             const key = `${coords.lat},${coords.lon}`;
             if (!venueGroups[key]) {
@@ -303,6 +323,7 @@ export function resetMap() {
   mapInstance.remove();
   mapInstance = null;
   mapInitialized = false;
+  mapRun++;
   setTimeout(() => initMap(), 100);
 }
 

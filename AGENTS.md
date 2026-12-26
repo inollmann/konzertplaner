@@ -50,7 +50,7 @@ The available project skills are stored in `.agents/skills`.
 - `catalogue.py` — artists and venues without duplicates. `Names` is the pure matching part; `canonicalise()` runs on every event write.
 - `upgrade.py` — `init_db()`: backup, schema and data upgrade, import of legacy JSON.
 - `models.py` — SQLModel tables: `Image`, `EventRow` (polymorphic, JSONB `attrs`), `ArtistRow`, `VenueRow`, `CatalogueAlias`, `User`, `UserSession`, `UserInvite`, `EventMember`, `EventTag`, `TicketRequest`, `Notification`, `ArtistFollow`, `UserKv`, `SongPick`, `SongHeard`, `SetlistCache`, `AppSecretRow`; legacy, read only by the upgrade: `KvRow`, `EventShare`. Plus `add_missing_columns()`.
-- `static/` — SPA, **no build step**: `index.html` + ES modules under `static/js/` + `style.css`. Served as-is by Flask. Leaflet.js (map) loaded via CDN. Entry point is `static/js/main.js` (`<script type="module">`); inline `onclick` handlers resolve via `globals.js` which assigns all module exports to `window`.
+- `static/` — SPA, **no build step**: `index.html` + ES modules under `static/js/` + `style.css`. Served as-is by Flask. Leaflet and Three.js are in `static/vendor/<name>-<version>/` and are loaded on demand by `vendor.js`. Entry point is `static/js/main.js` (`<script type="module">`); inline `onclick` handlers resolve via `globals.js` which assigns all module exports to `window`.
 
 ### Frontend module structure (`static/js/`)
 
@@ -98,8 +98,11 @@ The available project skills are stored in `.agents/skills`.
 | `event-convert.js` | Pure helpers: Eventim products to tour/festival payloads, conversion between tour and festival |
 | `tools.js` | Location settings, backup/restore, statistics, export (CSV/iCal/HTML) |
 | `backup.js` | Pure rules for backup/restore: file format (version 4, images embedded), recognising existing events, mapping ratings to new ids; the flow is in `tools.js` |
+| `vendor.js` | Loads Leaflet (map) and Three.js (road) when their tab is first opened, retries after a failure; `showNotice()` for the message in the affected area |
 | `types.d.ts` | Ambient type overrides (`getElementById` → `any`, `L` global for Leaflet) |
 | `tsconfig.json` | `checkJs: true` type checking config (at repo root) |
+
+**Updating a library in `static/vendor/`**: new folder with the new version (the service worker caches it forever), change the path in `vendor.js`, raise `VENDOR_CACHE` in `service-worker.js`, keep the licence. `leaflet.css` must stay before `style.css`.
 
 **Cross-module communication**: Feature modules dispatch `window` custom events (`datachange` after any change to events or catalogue, `ratingchange`, `filterchange`, `listviewchange`, `showsfilterchange`, `tabchange`, `notifchange`, `profilechange`) instead of importing each other's render functions — this avoids circular imports. `main.js` listens and orchestrates re-renders; a few modules also listen themselves (`accounts.js`: `profilechange`, `catalogues.js`: `datachange`, `songs.js`: `tabchange`).
 
