@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import JSON, Boolean, Date, DateTime, Float, Integer, LargeBinary, Uuid
-from sqlmodel import SQLModel, select
+from sqlmodel import SQLModel, UTCDateTime, select
 
 import auth
 import db
@@ -422,7 +422,7 @@ def test_migration_script_copies_every_table(old_db, tmp_path):
             return admin.id
         for sql_type, make in (
             (Uuid, uuid.uuid4),
-            (DateTime, db.utcnow),
+            ((DateTime, UTCDateTime), db.utcnow),
             (Date, date.today),
             (JSON, lambda: {"a": 1}),
             (LargeBinary, lambda: b"x"),

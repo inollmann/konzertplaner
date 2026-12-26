@@ -173,6 +173,7 @@ Packages the app as a HAOS add-on while keeping standalone hosting intact. Acces
 
 `pyproject.toml` + `uv.lock` are the only source. `requirements.txt` (Docker, add-on) is a generated export with hashes, never edit it: `uv export --frozen --no-dev --no-emit-project --quiet -o requirements.txt` (pre-commit hook; CI fails if it is outdated).
 - Runtime: flask, werkzeug, sqlmodel, requests (Eventim cookies/session; the code still falls back to `urllib`), waitress (server when `KP_DEBUG=0`), tzdata, cryptography (push), psycopg (only for PostgreSQL). Dev only: pillow (`scripts/generate_icons.py`).
+- Dependabot leaves `requirements.txt` alone: on its Python PRs run the export command on the PR branch. It mostly updates direct dependencies, so run `uv lock --upgrade` now and then.
 - jsdom stays on 29: 30 and 31 break two focus tests in `songs.test.js`.
 - `KP_DEBUG=0` serves with waitress (one process, 8 threads), otherwise Flask's development server. `clear_untrusted_proxy_headers=False` must stay: `auth.py` evaluates `X-Forwarded-For`/`-Proto` itself.
 
