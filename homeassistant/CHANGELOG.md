@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.0
+
+- Die Schriften kommen jetzt von deinem eigenen Server. Beim Öffnen der App erfährt Google nichts mehr.
+- Google Maps in den Event-Details lädt erst, wenn du „Karte anzeigen“ antippst. Danach erscheinen
+  weitere Karten direkt, bis du die App neu lädst.
+- Kalender: Lange Namen machen ihre Spalte nicht mehr breiter, sondern werden abgekürzt. Das
+  Wochenende ist wieder ganz zu sehen, auch am Handy.
+- 3D-Straße: Bei mehreren Terminen eines Acts steht auf jedem Schild das richtige Datum.
+- Python-Pakete aktualisiert.
+
 ## 0.9.0
 
 - Push-Benachrichtigungen: Dein Gerät meldet sich bei neuen Terminen, Ticket-Anfragen, geteilten

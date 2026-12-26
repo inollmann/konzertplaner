@@ -29,7 +29,7 @@
 //   openRoad / renderRoad            — aus main.js
 //   roadToday / roadNavEvent         — aus index.html (inline onclick)
 //   sowie pure Helfer für road.test.js (dayOffsetDays, worldZ,
-//   visibleDayWindow, formatRoadDate).
+//   visibleDayWindow, formatRoadDate, signKey).
 // ══════════════════════════════════════════════════════════════════════
 
 import { state } from './state.js';
@@ -159,6 +159,14 @@ function dateZ(ms) { return (ms - EPOCH) / DAY_MS * DAY_SCALE; }
 /** 12:00-Ortszeit-Date aus ms (offset-agnostisch, verhindert Datums-Shift). */
 function noonDate(ms) { return new Date(new Date(ms).setHours(12, 0, 0, 0)); }
 
+/**
+ * Alles, was auf einem Schild zu sehen ist. Die Schilder wandern beim Fahren von
+ * Event zu Event und werden nur neu gezeichnet, wenn sich dieser Schlüssel ändert.
+ * @param {{label: string, iso: string}} entry
+ * @param {string} colorHex
+ */
+export function signKey(entry, colorHex) { return `${entry.iso}|${colorHex}|${entry.label}`; }
+
 /** Sammelt sichtbare Event-Einträge (Festival = ein Datum, Tour = je Konzert). */
 function collectEntries() {
   const entries = [];
@@ -261,11 +269,11 @@ function initRoad(canvas) {
   // geladen sind, alle Schilder neu zeichnen lassen.
   if (document.fonts && document.fonts.ready) {
     Promise.all([
-      document.fonts.load('bold 74px "Bebas Neue"'),
+      document.fonts.load('bold 74px "Bebas Neue"', 'Aō'), // ō: auch die erweiterten Zeichen für Bandnamen
       document.fonts.load('38px "DM Sans"'),
     ]).catch(() => {}).then(() => {
       fontsReady = true;
-      for (const g of signPool) { g.userData.label = ''; g.userData.type = ''; }
+      for (const g of signPool) { g.userData.key = ''; }
       // Tages-/Monatstexture mit der echten Webfont neu zeichnen
       for (const c of dayCellPool) c.userData.key = '';
       for (const l of monthLabelPool) l.userData.key = '';
@@ -895,11 +903,12 @@ export function renderRoad() {
     g.position.set(side * SIGN_X, 0, z);
     g.userData.id = e.id;
     const color = e.type === 'festival' ? cssColor('--festival', new THREE.Color(0xff4d8d)) : cssColor('--tour', new THREE.Color(0x19c6e6));
-    if (!fontsReady || g.userData.label !== e.label || g.userData.type !== e.type) {
-      g.userData.label = e.label;
-      g.userData.type = e.type;
+    const colorHex = '#' + color.getHexString();
+    const key = signKey(e, colorHex);
+    if (!fontsReady || g.userData.key !== key) {
+      g.userData.key = key;
       const oldMap = g.userData.plane.material.map;
-      g.userData.plane.material.map = makeSignTexture(e.label, fmtIso(e.iso), '#' + color.getHexString());
+      g.userData.plane.material.map = makeSignTexture(e.label, fmtIso(e.iso), colorHex);
       g.userData.plane.material.needsUpdate = true;
       if (oldMap && oldMap.dispose) oldMap.dispose();
     }

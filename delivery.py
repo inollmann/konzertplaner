@@ -22,12 +22,13 @@ CONTENT_SECURITY_POLICY = "; ".join(
     (
         "default-src 'self'",
         "script-src 'self' 'unsafe-inline'",
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-        "font-src 'self' https://fonts.gstatic.com",
+        "style-src 'self' 'unsafe-inline'",
+        "font-src 'self'",
         # blob: previews of chosen files; the tiles belong to the map.
         "img-src 'self' data: blob: https://*.tile.openstreetmap.org",
         "connect-src 'self'",
-        # maps.google.com redirects to www.google.com; 'self' is the design tool.
+        # Google Maps is only loaded on a click, and maps.google.com redirects to
+        # www.google.com; 'self' is the design tool.
         "frame-src 'self' https://www.youtube-nocookie.com https://maps.google.com"
         " https://www.google.com",
         "object-src 'none'",

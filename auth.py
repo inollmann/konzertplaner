@@ -65,6 +65,11 @@ PUBLIC_STATIC_FILES = {
     "icon-maskable-192x192.png",
     "icon-maskable-512x512.png",
     "badge-96x96.png",
+    "vendor/fonts-6.0.0/fonts.css",
+    "vendor/fonts-6.0.0/bebas-neue-latin.woff2",
+    "vendor/fonts-6.0.0/bebas-neue-latin-ext.woff2",
+    "vendor/fonts-6.0.0/dm-sans-latin.woff2",
+    "vendor/fonts-6.0.0/dm-sans-latin-ext.woff2",
 }
 ADMIN_STATIC_FILES = {"design_tool.html"}
 

@@ -40,6 +40,8 @@ def test_security_headers(client, path, status):
     csp = directives(response)
     assert csp["script-src"] == ["'self'", "'unsafe-inline'"]
     assert csp["object-src"] == ["'none'"]
+    assert csp["style-src"] == ["'self'", "'unsafe-inline'"]
+    assert csp["font-src"] == ["'self'"]
     for name in ("default-src", "base-uri", "form-action", "frame-ancestors"):
         assert csp[name] == ["'self'"]
     assert response.headers["X-Content-Type-Options"] == "nosniff"
@@ -83,11 +85,22 @@ def test_policy_covers_the_hosts_of_the_frontend():
         for p in [*static.glob("*.html"), *static.glob("js/*.js")]
         if not p.name.endswith(".test.js")
     )
-    loaded = re.findall(r"""(?:<iframe src=|fetch\(|tileLayer\()\s*["'`](https://[^/"'`]+)""", code)
-    loaded += re.findall(r'<link href="(https://[^/"]+)[^>]*rel="stylesheet"', code)
+    loaded = re.findall(
+        r"""(?:<iframe src=|embedUrl = .* =>|fetch\(|tileLayer\()\s*["'`](https://[^/"'`]+)""", code
+    )
     assert len(loaded) >= 3
     for host in loaded:
         assert host.replace("{s}", "*") in delivery.CONTENT_SECURITY_POLICY, host
+
+
+def test_pages_load_nothing_from_other_hosts():
+    """Fonts, styles and scripts; icons and links in the text do not count."""
+    pages = [*main.BASE_DIR.glob("static/*.html"), *main.BASE_DIR.glob("templates/*.html")]
+    assert len(pages) == 4
+    for page in pages:
+        html = page.read_text(encoding="utf-8")
+        assert not re.search(r"<(?:link|script)[^>]*https?://", html), page.name
+        assert "/fonts.css" in html, page.name
 
 
 # ── Compression ───────────────────────────────────────────────────────────────

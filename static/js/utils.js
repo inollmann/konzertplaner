@@ -256,25 +256,6 @@ export function pipColor(val, pos) {
 }
 
 /**
- * Inline Google Maps embed for a venue. Includes +/- zoom controls that
- * swap the iframe `src` in place, and an "open in Maps" link.
- */
-export function venueMapHtml(venue, city, zoom = 15) {
-  if (!venue) return '';
-  const query = encodeURIComponent(`${venue}, ${city || ''}`.replace(/,\s*$/, ''));
-  const embedUrl = `https://maps.google.com/maps?q=${query}&t=&z=${zoom}&ie=UTF8&iwloc=&output=embed`;
-  const searchUrl = `https://www.google.com/maps/search/?api=1&query=${query}`;
-  return `<div class="venue-map" data-zoom="${zoom}" data-query="${query}">
-    <iframe src="${embedUrl}" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
-    <div class="venue-map-controls">
-      <a class="venue-map-zoom" onclick="event.stopPropagation();var m=this.closest('.venue-map');var z=Math.max(3,parseInt(m.dataset.zoom)-1);m.dataset.zoom=z;m.querySelector('iframe').src='https://maps.google.com/maps?q='+m.dataset.query+'&t=&z='+z+'&ie=UTF8&iwloc=&output=embed'">− Zoom out</a>
-      <a class="venue-map-zoom" onclick="event.stopPropagation();var m=this.closest('.venue-map');var z=Math.min(20,parseInt(m.dataset.zoom)+1);m.dataset.zoom=z;m.querySelector('iframe').src='https://maps.google.com/maps?q='+m.dataset.query+'&t=&z='+z+'&ie=UTF8&iwloc=&output=embed'">+ Zoom in</a>
-      <a class="venue-map-link" href="${searchUrl}" target="_blank">In Google Maps öffnen ${icon('arrow-right')}</a>
-    </div>
-  </div>`;
-}
-
-/**
  * Lineup eines Konzerts: Headliner (tour.artist, String oder Array) und Supports.
  * Supports = concert.support_present, sonst Fallback auf tour.support (assumed=true).
  * Bei concert.no_support ist ausdrücklich niemand dabei.

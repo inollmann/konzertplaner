@@ -55,7 +55,7 @@ The available project skills are stored in `.agents/skills`.
 - `geocoding.py` — coordinates of venues (`venues.lat/lon/geo_source`) and cities (`city_locations`), shared by all accounts. The only place that asks Nominatim, never the browser (1 request per 1.1 s, at most 2 waiting threads, otherwise 429). "Not found" is kept for 30 days, failures are not. `geo_source = 'removed'`: marker deleted by hand, never searched again. Merging prefers `manual`; a new name drops searched coordinates, a new city drops all.
 - `upgrade.py` — `init_db()`: backup, schema and data upgrade, import of legacy JSON.
 - `models.py` — SQLModel tables: `Image`, `EventRow` (polymorphic, JSONB `attrs`), `ArtistRow`, `VenueRow`, `CatalogueAlias`, `User`, `UserSession`, `PushSubscription`, `UserInvite`, `EventMember`, `EventTag`, `TicketRequest`, `Notification`, `ArtistFollow`, `TourWatch`, `UserKv`, `SongPick`, `SongHeard`, `SetlistCache`, `CityLocation`, `AppSecretRow`; legacy, read only by the upgrade: `KvRow`, `EventShare`. Plus `add_missing_columns()`.
-- `static/` — SPA, **no build step**: `index.html` + ES modules under `static/js/` + `style.css`. Served as-is by Flask. Leaflet and Three.js are in `static/vendor/<name>-<version>/` and are loaded on demand by `vendor.js`. Entry point is `static/js/main.js` (`<script type="module">`); inline `onclick` handlers resolve via `globals.js` which assigns all module exports to `window`.
+- `static/` — SPA, **no build step**: `index.html` + ES modules under `static/js/` + `style.css`. Served as-is by Flask. Leaflet and Three.js are in `static/vendor/<name>-<version>/` and are loaded on demand by `vendor.js`; the fonts are there too (see below). Entry point is `static/js/main.js` (`<script type="module">`); inline `onclick` handlers resolve via `globals.js` which assigns all module exports to `window`.
 
 ### Frontend module structure (`static/js/`)
 
@@ -105,11 +105,14 @@ The available project skills are stored in `.agents/skills`.
 | `event-convert.js` | Pure helpers: Eventim products to tour/festival payloads, conversion between tour and festival |
 | `tools.js` | Location settings, backup/restore, statistics, export (CSV/iCal/HTML) |
 | `backup.js` | Pure rules for backup/restore: file format (version 4, images embedded), recognising existing events, mapping ratings to new ids; the flow is in `tools.js` |
+| `venue-map.js` | Google map of a venue in the event details; contacts Google only after a click on „Karte anzeigen“ |
 | `vendor.js` | Loads Leaflet (map) and Three.js (road) when their tab is first opened, retries after a failure; `showNotice()` for the message in the affected area |
 | `types.d.ts` | Ambient type overrides (`getElementById` → `any`, `L` global for Leaflet) |
 | `tsconfig.json` | `checkJs: true` type checking config (at repo root) |
 
 **Updating a library in `static/vendor/`**: new folder with the new version (the service worker caches it forever), change the path in `vendor.js`, raise `VENDOR_CACHE` in `service-worker.js`, keep the licence. `leaflet.css` must stay before `style.css`.
+
+**Fonts**: Bebas Neue and DM Sans (variable, 300–600, no italic; latin and latin-ext) from `@fontsource` in `static/vendor/fonts-<version>/`. Never load them from Google, the CSP forbids it. The login pages need them, so every file is listed in `PUBLIC_STATIC_FILES`; a new version also changes the links in `index.html`, `login.html`, `join.html` and `design_tool.html`. `site/fonts/` holds separate copies for the project page.
 
 **Cross-module communication**: Feature modules dispatch `window` custom events (`datachange` after any change to events or catalogue, `ratingchange`, `filterchange`, `listviewchange`, `showsfilterchange`, `tabchange`, `notifchange`, `profilechange`) instead of importing each other's render functions — this avoids circular imports. `main.js` listens and orchestrates re-renders; a few modules also listen themselves (`accounts.js`: `profilechange`, `catalogues.js`: `datachange`, `songs.js`: `tabchange`).
 
@@ -226,9 +229,9 @@ Proxies `https://public-api.eventim.com` to dodge browser CORS. `_eventim_get()`
 CI (`.github/workflows/ci.yml`) runs on every push to `main` and on PRs across seven jobs:
 - **Lockfile, requirements.txt, versions**: `scripts/check_versions.py`, `uv lock --check`, export up to date
 - **Lint (ruff)**: `uv run ruff check` + `uv run ruff format --check`
-- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 997 tests; 10 e2e tests deselected by default via `-m "not e2e"`
+- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 1000 tests; 11 e2e tests deselected by default via `-m "not e2e"`
 - **Typecheck (tsc)**: `npx tsc --noEmit` (uses `tsconfig.json`, `checkJs: true`)
-- **Tests (vitest)**: `npm test` — 493 tests across `static/js/*.test.js`
+- **Tests (vitest)**: `npm test` — 497 tests across `static/js/*.test.js`
 - **E2E (Playwright)**: `uv run pytest -m e2e` (chromium)
 - **Docker build**: builds and starts the image, checks health, `/login`, `/api/auth/status` and a clean stop
 

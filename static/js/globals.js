@@ -42,6 +42,7 @@ import * as setlists  from './setlists.js';
 import * as songs     from './songs.js';
 import * as sharing   from './sharing.js';
 import * as shows     from './shows.js';
+import * as venueMap  from './venue-map.js';
 import * as yearStrip from './year-strip.js';
 import * as state     from './state.js';
 import * as theme     from './theme.js';
@@ -52,7 +53,7 @@ const w = /** @type {any} */ (window);
 
 for (const [name, mod] of Object.entries({
   access, accounts, admin, api, artistImages, auth, avatar, avatarEditor, calendar, catalogues, editor, eventim, favourites, filters, friends,
-  icons, list, logoEditor, map, news, notifs, notifSync, push, ratings, road, session, setlists, sharing, shows, songs, state, theme, tools, ui, yearStrip,
+  icons, list, logoEditor, map, news, notifs, notifSync, push, ratings, road, session, setlists, sharing, shows, songs, state, theme, tools, ui, venueMap, yearStrip,
 })) {
   for (const [exportName, value] of Object.entries(mod)) {
     w[exportName] = value;
