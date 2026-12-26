@@ -30,6 +30,17 @@ def test_app_loads(page, live_server):
         expect(page.get_by_role("button", name=tab_name, exact=True)).to_be_visible()
 
 
+def test_fonts_come_from_the_own_server(page, live_server):
+    requests = []
+    page.on("request", lambda r: requests.append(r.url))
+    page.goto(live_server)
+    loaded = "document.fonts.ready.then(f => [...f].filter(x => x.status === 'loaded').length)"
+    assert page.evaluate(loaded) >= 2
+    assert page.evaluate("document.fonts.check('600 15px \"DM Sans\"', 'Köln')")
+    assert page.evaluate("document.fonts.check('20px \"Bebas Neue\"', 'KONZERT')")
+    assert [url for url in requests if not url.startswith((live_server, "data:", "blob:"))] == []
+
+
 def test_phone_bar_does_not_cover_content(page, live_server):
     page.set_viewport_size({"width": 360, "height": 640})
     for i in range(6):
@@ -144,7 +155,12 @@ def test_create_tour_via_ui(page, live_server):
 def _watch_vendor(page):
     """Collect the requests for bundled libraries and the uncaught page errors."""
     requests, errors = [], []
-    page.on("request", lambda r: requests.append(r.url) if "/static/vendor/" in r.url else None)
+
+    def note(request):
+        if "/static/vendor/" in request.url and "/fonts-" not in request.url:
+            requests.append(request.url)
+
+    page.on("request", note)
     page.on("pageerror", lambda e: errors.append(str(e)))
     return requests, errors
 

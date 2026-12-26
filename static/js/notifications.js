@@ -11,7 +11,8 @@
 // ══════════════════════════════════════════════════════════════════════
 
 import { state, getEvent } from './state.js';
-import { esc, parseDate, fmtDateShort, fmtDateLong, venueMapHtml, safeUrl } from './utils.js';
+import { esc, parseDate, fmtDateShort, fmtDateLong, safeUrl } from './utils.js';
+import { venueMapHtml } from './venue-map.js';
 import { openModal, closeModal, showAlert } from './ui.js';
 import { fetchAll, saveKv, apiCall, reloadEvents } from './api.js';
 import { icon } from './icons.js';

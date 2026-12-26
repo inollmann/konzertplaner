@@ -68,11 +68,14 @@ Dann im Browser: **http://localhost:5000** (debug=True)
 ## Option 2: Starten mit Docker
 
 ```bash
+mkdir -p data                   # vor dem ersten Start, siehe unten
 docker compose up --build        # im Vordergrund
 docker compose up --build -d     # im Hintergrund
 ```
 
 Dann im Browser: **http://localhost:5000**
+
+Der Container läuft nicht als root, sondern schreibt mit der Benutzer-ID 1000 in den Ordner `data`. Fehlt der Ordner, legt Docker ihn unter Linux als root an, und die App kann ihre Datenbank nicht speichern. Hast du selbst eine andere ID (`id -u`), hilft `sudo chown 1000 data`.
 
 Docker Compose nutzt SQLite; die Datenbank liegt im gemounteten Ordner `./data` und bleibt so über Neustarts erhalten. Für PostgreSQL stattdessen in `docker-compose.yml` die Variable `DATABASE_URL` auf eine `postgresql+psycopg://…`-URL setzen — die Compose-Datei enthält keinen Postgres-Service mehr, es wird also eine externe Datenbank erwartet.
 

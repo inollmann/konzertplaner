@@ -1,6 +1,6 @@
 import {
   esc, jsArg, safeUrl, imgUrl, localIso, parseDate, fmtDateShort, fmtDateLong, fmtPrice,
-  eventLatestDate, eventEarliestDate, pipColor, venueMapHtml,
+  eventLatestDate, eventEarliestDate, pipColor,
   artistLogoSrc, artistLogoClass, haversineKm, wallLayout,
   nextUpcomingDate, daysBetween, fmtCountdown, fmtMonthHeader,
   concertLineup, favouriteCheck, favouritesFirst,
@@ -239,22 +239,6 @@ describe('pipColor', () => {
   });
   it('returns the same color for any pos <= val', () => {
     expect(pipColor(5, 4)).toBe(pipColor(5, 5));
-  });
-});
-
-describe('venueMapHtml', () => {
-  it('embeds an iframe with the encoded query and default zoom', () => {
-    const html = venueMapHtml('Arena', 'Berlin');
-    expect(html).toContain('iframe');
-    expect(html).toContain('maps.google.com');
-    expect(html).toContain('q=Arena%2C%20Berlin');
-    expect(html).toContain('z=15');
-  });
-  it('returns empty string for a falsy venue', () => {
-    expect(venueMapHtml(null, 'Berlin')).toBe('');
-  });
-  it('uses the provided zoom level', () => {
-    expect(venueMapHtml('Arena', 'Berlin', 12)).toContain('z=12');
   });
 });
 

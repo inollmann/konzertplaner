@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { DAY_MS, ROAD_VISIBLE_DAYS, dayOffsetDays, worldZ, visibleDayWindow, formatRoadDate } from './road.js';
+import { DAY_MS, ROAD_VISIBLE_DAYS, dayOffsetDays, worldZ, visibleDayWindow, formatRoadDate, signKey } from './road.js';
 
 describe('dayOffsetDays', () => {
   it('returns 0 for equal timestamps', () => {
@@ -73,5 +73,16 @@ describe('formatRoadDate', () => {
   it('is stable for identical input', () => {
     const t = new Date(2026, 3, 9).getTime();
     expect(formatRoadDate(t)).toEqual(formatRoadDate(t));
+  });
+});
+
+describe('signKey', () => {
+  const entry = { label: 'Architects', iso: '2027-01-15' };
+  it('changes with everything that is drawn on the sign', () => {
+    const key = signKey(entry, '#19c6e6');
+    expect(signKey({ ...entry }, '#19c6e6')).toBe(key);
+    expect(signKey({ ...entry, iso: '2027-01-22' }, '#19c6e6')).not.toBe(key);
+    expect(signKey({ ...entry, label: 'Periphery' }, '#19c6e6')).not.toBe(key);
+    expect(signKey(entry, '#0e7c9c')).not.toBe(key);
   });
 });

@@ -141,7 +141,8 @@ border only). This scale is independent of the secondary palette.
 
 ## 3. Typography
 
-Two families, both via Google Fonts CDN (loaded in `index.html` `<link>`):
+Two families, both served by the app itself (`static/vendor/fonts-<version>/fonts.css`,
+subsets latin and latin-ext):
 
 - **Bebas Neue** — display. Used for the logo `KONZERTPLANER`, section
   headings, modal titles, the road date header, date blocks,
@@ -149,7 +150,7 @@ Two families, both via Google Fonts CDN (loaded in `index.html` `<link>`):
   Weight: 400 (the only weight). Sizes via `--display-*` tokens (fluid
   `clamp()` — see §2).
 - **DM Sans** — body. `font-size: var(--text-md)` (15px) on `html, body`.
-  Weights 300/400/500/600 + italic 300. Used for all UI text, labels,
+  Variable, weights 300–600, no italic. Used for all UI text, labels,
   inputs, card content. Sizes via `--text-*` tokens.
 
 No other families are used. The typographic hierarchy is token-driven:

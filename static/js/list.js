@@ -18,7 +18,8 @@
 // ══════════════════════════════════════════════════════════════════════
 
 import { state, getEvent } from './state.js';
-import { esc, localIso, parseDate, fmtDateShort, fmtDateLong, fmtPrice, wallLayout, eventLatestDate, eventEarliestDate, venueMapHtml, nextUpcomingDate, daysBetween, fmtCountdown, fmtMonthHeader, concertLineup, ratableActs, isDone, isEventPast, favouriteCheck, favouritesFirst, jsArg, safeUrl, imgUrl } from './utils.js';
+import { esc, localIso, parseDate, fmtDateShort, fmtDateLong, fmtPrice, wallLayout, eventLatestDate, eventEarliestDate, nextUpcomingDate, daysBetween, fmtCountdown, fmtMonthHeader, concertLineup, ratableActs, isDone, isEventPast, favouriteCheck, favouritesFirst, jsArg, safeUrl, imgUrl } from './utils.js';
+import { venueMapHtml } from './venue-map.js';
 import { isMe, nameList, otherMembers, sharingEnabled } from './access.js';
 import { avatarStackHtml, concertPeople, eventPeople, peopleText, showsPeople } from './avatar.js';
 import { ownRequestsHtml, duplicateHintHtml } from './sharing.js';

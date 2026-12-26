@@ -132,6 +132,19 @@ def test_public_paths(anon, path):
     assert anon.get(path).status_code == 200
 
 
+@pytest.mark.parametrize("page", ["/login", "/join/x"])
+def test_everything_the_login_pages_load_is_public_and_local(anon, page):
+    html = anon.get(page).get_data(as_text=True)
+    links = re.findall(r'<(?:link|script)[^>]* (?:href|src)="([^"]+)"', html)
+    fonts = next(link for link in links if link.endswith("/fonts.css"))
+    css = anon.get(fonts).get_data(as_text=True)
+    files = [fonts.replace("fonts.css", name) for name in re.findall(r"url\(([^)]+)\)", css)]
+    assert len(files) == 4
+    for path in links + files:
+        assert path.startswith("/static/")
+        assert anon.get(path).status_code == 200, path
+
+
 def test_manifest_icons_are_public_and_have_the_stated_size(anon):
     icons = anon.get("/static/manifest.json").get_json()["icons"]
     assert {icon["purpose"] for icon in icons} == {"any", "maskable"}

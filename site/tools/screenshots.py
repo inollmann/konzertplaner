@@ -25,12 +25,6 @@ SITE = Path(__file__).resolve().parents[1]
 FONTS = SITE / "fonts"
 DESKTOP, TALL, NARROW, PHONE = (1280, 800), (1280, 1700), (900, 1100), (390, 844)
 
-# Wie die Google-Schriften der App, nur ohne Netz.
-FONT_CSS = """
-@font-face { font-family: 'Bebas Neue'; src: url(/demo-font/bebas-neue.woff2); }
-@font-face { font-family: 'DM Sans'; font-weight: 100 1000; src: url(/demo-font/dm-sans.woff2); }
-"""
-
 
 class Camera:
     """Fotografiert die App, angemeldet als Lena."""
@@ -65,14 +59,9 @@ class Camera:
         return page
 
     def _route(self, route):
-        """Nur der Demo-Server antwortet; Schriften und Vorschaubilder kommen von hier."""
+        """Nur der Demo-Server antwortet; die Vorschaubilder kommen von hier."""
         url = route.request.url
-        if "/demo-font/" in url:
-            route.fulfill(path=FONTS / url.rsplit("/", 1)[1])
-        elif "fonts.googleapis.com" in url:
-            css = FONT_CSS.replace("/demo-font", f"{self.url}/demo-font")
-            route.fulfill(body=css, content_type="text/css")
-        elif "/api/song-thumb/" in url:
+        if "/api/song-thumb/" in url:
             image = self.demo["thumbs"].get(url.rsplit("/", 1)[1])
             route.fulfill(body=image, content_type="image/png") if image else route.abort()
         elif url.startswith(self.url):
