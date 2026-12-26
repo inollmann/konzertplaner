@@ -1,157 +1,169 @@
 // ══════════════════════════════════════════════════════════════════════
-// map.js — Leaflet map tab: instance, markers, geocoding, manual placement
+// map.js — Karte: Marker je Venue, Suche nach Positionen, Setzen von Hand
 //
-// Owns the `#map` Leaflet instance, the venue-marker array, the
-// Nominatim geocoding cache (localStorage `kp-venue-cache`), and the
-// manual-venue-placement flow (unrecognised venues, marker edit/delete).
-// `L` is the global injected by the Leaflet CDN <script> in index.html.
+// Die Positionen liegen am Venue-Katalog und gelten für alle Konten. Bei
+// Nominatim fragt nur der Server nach (geocoding.py). Hier kommt zuerst alles
+// Bekannte in einer Anfrage, danach wird Fehlendes Ort für Ort gesucht, solange
+// der Tab offen ist. Jeder Aufbau erhöht `mapRun`; ein überholter hört nach
+// seinem nächsten `await` auf.
 //
-// Inline `onclick` handlers embedded in popup HTML call
-//   editVenueMarker / saveEditedVenueMarker / deleteVenueMarker /
-//   addUnrecognizedVenueMarker / saveUnrecognizedVenueMarker
-// which main.js exposes on `window` (see globals wiring). This module
-// therefore exports all of them; it never imports the global layer.
-//
-// `resetMap()` is the canonical replacement for the 12-line
-// "remove markers → mapInstance.remove() → setTimeout(initMap, 100)"
-// block that was duplicated across three filter functions in the
-// original single-file app.js. The filter toggles in filters.js now
-// dispatch a `filterchange` event; main.js calls `resetMap()` from that
-// listener instead of each filter reaching into the map directly.
+// `L` ist das Global von Leaflet, das `initMap()` über vendor.js lädt. Die
+// Inline-`onclick`s der Popups laufen über globals.js.
 // ══════════════════════════════════════════════════════════════════════
 
 import { state } from './state.js';
 import { esc, jsArg } from './utils.js';
 import { eventVisible } from './filters.js';
+import { sharingEnabled } from './access.js';
 import { icon } from './icons.js';
-import { saveKv } from './api.js';
+import { apiCall } from './api.js';
 import { showAlert, showConfirm } from './ui.js';
+import { loadLeaflet, showNotice } from './vendor.js';
 
-// ── Module-local state ───────────────────────────────────────────────
+/** @typedef {{lat: number, lon: number}} Position */
+/**
+ * Ein Ort mit seinen Events. `id` fehlt, solange er nicht im Katalog steht,
+ * `search` heißt: Die Position ist unbekannt und wurde noch nicht gesucht.
+ * @typedef {{venue: string, city: string, concerts: {title: string, date: string, type: string}[],
+ *   id: string|null, lat: number|null, lon: number|null, search: boolean}} Place
+ */
+
+/** Zu viele Suchen gleichzeitig (429): so oft und in diesem Abstand erneut versuchen. */
+const SEARCH_TRIES = 20;
+const SEARCH_RETRY_MS = 3000;
+
 let mapInstance = null;
-let mapMarkers = [];
-let mapInitialized = false;
+let mapRun = 0;
+/** Was die Karte gerade zeigt. @type {Place[]} */
+let shown = [];
+/** Marker nach Position; Orte an derselben Stelle teilen sich einen. @type {Map<string, {marker: any, places: Place[]}>} */
+const markers = new Map();
+/** Hat jemand die Karte bewegt, verschiebt sie sich nicht mehr von selbst. */
+let mapTouched = false;
 
-let pendingEditMarker = null;
-let pendingEditVenue = null;
-let pendingEditCity = null;
-let editMarkerClickHandler = null;
+/** Verschieben eines Markers oder Setzen eines neuen (`isNew`), bis zum Speichern.
+ *  @type {{place: Place, marker: any, isNew: boolean, onClick: (e: any) => void, onDragEnd: () => void}|null} */
+let editing = null;
 
-let pendingUnrecognizedVenue = null;
-let tempMarkerInstance = null;
-let tempMarkerClickHandler = null;
+const isStale = run => run !== mapRun || state.currentTab !== 'map';
 
-// ── Venue geocoding cache (localStorage `kp-venue-cache`) ─────────────
-function getVenueCache() {
-  try { return JSON.parse(localStorage.getItem('kp-venue-cache') || '{}'); }
-  catch { return {}; }
+// ── Suche ────────────────────────────────────────────────────────────
+
+/** @param {string} url @param {any} [body] @returns {Promise<any>} */
+async function searchPosition(url, body = undefined) {
+  for (let i = 1; ; i++) {
+    try { return await apiCall(url, 'POST', body); } catch (err) {
+      if (err.status !== 429 || i === SEARCH_TRIES) throw err;
+    }
+    await new Promise(r => setTimeout(r, SEARCH_RETRY_MS));
+  }
 }
-function saveVenueCache(cache) {
-  localStorage.setItem('kp-venue-cache', JSON.stringify(cache));
-  saveKv('venueCache', cache);
-}
 
-// ── City geocoding cache (localStorage `kp-city-cache`) ──────────────
-function getCityCache() {
-  try { return JSON.parse(localStorage.getItem('kp-city-cache') || '{}'); }
-  catch { return {}; }
-}
-function saveCityCache(cache) {
-  localStorage.setItem('kp-city-cache', JSON.stringify(cache));
-  saveKv('cityCache', cache);
+/** Positionen von Städten, solange die Seite offen ist. @type {Map<string, Position|null>} */
+const cities = new Map();
+const cityKey = city => (city || '').trim().toLowerCase();
+
+/**
+ * Bekannte Positionen von Städten in einer Anfrage, ohne zu suchen. Schlüssel
+ * ist der kleingeschriebene Name; `null` heißt nicht gefunden.
+ * @param {string[]} names
+ * @returns {Promise<Record<string, Position|null>>}
+ */
+export async function knownCities(names) {
+  const keys = [...new Set(names.map(cityKey))].filter(Boolean);
+  const unknown = keys.filter(k => !cities.has(k));
+  if (unknown.length) {
+    try {
+      const found = await apiCall('/api/city-locations', 'POST', { cities: unknown });
+      Object.entries(found).forEach(([key, pos]) => cities.set(key, pos));
+    } catch (e) { console.error('Positionen der Städte:', e); }
+  }
+  return Object.fromEntries(keys.filter(k => cities.has(k)).map(k => [k, cities.get(k)]));
 }
 
 /**
- * Geocode a city via Nominatim, caching the result in localStorage
- * (`kp-city-cache`) keyed by the lowercased city name. Returns
- * `{lat, lon}` or `null` when no result is found / the request fails.
- * Used by the favourites-tab "nearby" filter (cheaper & higher cache
- * hit-rate than per-venue geocoding).
+ * Position einer Stadt, wenn nötig über die Suche des Servers.
  * @param {string} city
- * @returns {Promise<{lat:number, lon:number}|null>}
+ * @returns {Promise<Position|null>} `null`: nicht gefunden
+ * @throws {ApiError} die Suche ist nicht möglich
  */
 export async function geocodeCity(city) {
-  const key = (city || '').trim().toLowerCase();
+  const key = cityKey(city);
   if (!key) return null;
-  const cache = getCityCache();
-  if (cache[key]) return cache[key];
-  const query = encodeURIComponent(city.trim());
-  try {
-    const resp = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${query}&limit=1`, {
-      headers: { 'User-Agent': 'Konzertplaner/1.0' }
-    });
-    const data = await resp.json();
-    if (data && data.length > 0) {
-      const coords = { lat: parseFloat(data[0].lat), lon: parseFloat(data[0].lon) };
-      cache[key] = coords;
-      saveCityCache(cache);
-      return coords;
+  if (!(key in await knownCities([city]))) {
+    cities.set(key, await searchPosition('/api/city-locations/locate', { city: city.trim() }));
+  }
+  return cities.get(key) ?? null;
+}
+
+/** Id des Ortes im Katalog. Fehlt er dort (z. B. gelöscht), wird er angelegt. @param {Place} place */
+async function venueUrl(place) {
+  if (!place.id) {
+    place.id = (await apiCall('/api/venues-catalogue', 'POST', { name: place.venue, city: place.city })).id;
+  }
+  return '/api/venues-catalogue/' + encodeURIComponent(place.id);
+}
+
+// ── Aufbau ───────────────────────────────────────────────────────────
+
+/** Orte der gefilterten Events, noch ohne Position. @returns {Place[]} */
+function visiblePlaces() {
+  /** @type {Map<string, Place>} */
+  const places = new Map();
+  const add = (venue, city, concert) => {
+    if (!venue || !city) return;
+    const key = `${venue}|${city}`;
+    if (!places.has(key)) places.set(key, { venue, city, concerts: [], id: null, lat: null, lon: null, search: true });
+    places.get(key).concerts.push(concert);
+  };
+  for (const ev of state.allEvents.filter(e => eventVisible(e))) {
+    if (ev.event_type === 'festival') {
+      add(ev.venue, ev.city, { title: ev.name, date: ev.date, type: 'festival' });
+    } else {
+      const title = Array.isArray(ev.artist) ? ev.artist.join(' + ') : ev.artist;
+      for (const c of ev.concerts || []) add(c.venue, c.city, { title, date: c.date, type: 'tour' });
     }
-  } catch (e) { console.error('City geocoding error:', e); }
-  return null;
+  }
+  return [...places.values()];
 }
 
 /**
- * Geocode a venue via Nominatim, caching the result in localStorage
- * (`kp-venue-cache`) keyed by `venue|city`. Returns `{lat, lon}` or
- * `null` when no result is found / the request fails.
- * @param {string} venue
- * @param {string} city
- * @returns {Promise<{lat:number, lon:number}|null>}
- */
-export async function geocodeVenue(venue, city) {
-  const cache = getVenueCache();
-  const key = `${venue}|${city}`;
-  if (cache[key]) return cache[key];
-  const query = encodeURIComponent(`${venue}, ${city || ''}`.replace(/,\s*$/, ''));
-  try {
-    const resp = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${query}&limit=1`, {
-      headers: { 'User-Agent': 'Konzertplaner/1.0' }
-    });
-    const data = await resp.json();
-    if (data && data.length > 0) {
-      const coords = { lat: parseFloat(data[0].lat), lon: parseFloat(data[0].lon) };
-      cache[key] = coords;
-      saveVenueCache(cache);
-      return coords;
-    }
-  } catch (e) { console.error('Geocoding error:', e); }
-  return null;
-}
-
-/**
- * Initialise the Leaflet map on `#map` if not already initialised, then
- * geocode every visible event's venues and place grouped markers. On a
- * repeat call (already initialised) it just invalidates the size. Venues
- * that fail to geocode are listed under `#unrecognized-venues` with a
- * button to place them manually. Inline popup `onclick`s call the
- * marker-edit/delete globals exposed by main.js.
+ * Karte beim Öffnen des Tabs anlegen oder auf den aktuellen Stand bringen
+ * (Filter, Events, Positionen) und fehlende Positionen suchen. Kann Leaflet
+ * nicht geladen werden, bleibt eine Meldung, und der nächste Aufruf versucht es
+ * erneut.
  */
 export async function initMap() {
-  if (mapInitialized) {
-    setTimeout(() => mapInstance?.invalidateSize(), 100);
-    return;
-  }
-  if (typeof L === 'undefined') {
-    document.getElementById('map').innerHTML = '<div style="padding:20px;color:red">Leaflet konnte nicht geladen werden. Bitte Seite neu laden.</div>';
-    return;
-  }
-  mapInitialized = true;
-  await new Promise(r => setTimeout(r, 100));
   const mapEl = document.getElementById('map');
   if (!mapEl) return;
-
-  if (mapInstance) {
-    try { mapInstance.remove(); } catch (e) {}
-    mapInstance = null;
+  const run = ++mapRun;
+  if (!mapInstance) {
+    try {
+      await loadLeaflet();
+    } catch (e) {
+      console.error('Leaflet:', e);
+      if (run === mapRun) showNotice(mapEl, 'Die Karte konnte nicht geladen werden. Prüfe die Verbindung und öffne den Tab erneut.');
+      return;
+    }
+    if (isStale(run) || !createMap(mapEl)) return;
   }
+  mapInstance.invalidateSize();
+  await showPlaces(run, false);
+}
 
+/** Nach einer Änderung der Filter. */
+export function resetMap() {
+  if (state.currentTab === 'map') initMap();
+}
+
+function createMap(mapEl) {
   try {
     mapEl.innerHTML = ''; // „Lade Karte...“ schiene sonst durch ladende Kacheln
     mapInstance = L.map('map').setView([51.1657, 10.4515], 6);
   } catch (e) {
-    document.getElementById('map').innerHTML = '<div style="padding:20px;color:red">Fehler beim Erstellen der Karte: ' + esc(e.message) + '</div>';
-    return;
+    console.error('Karte:', e);
+    showNotice(mapEl, 'Die Karte konnte nicht angezeigt werden.');
+    return false;
   }
   try {
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -161,347 +173,272 @@ export async function initMap() {
   } catch (e) {
     console.error('Error adding tile layer:', e);
   }
+  ['pointerdown', 'wheel'].forEach(type =>
+    mapEl.addEventListener(type, () => { mapTouched = true; }, { passive: true }));
+  return true;
+}
 
-  const events = state.allEvents.filter(ev => eventVisible(ev));
-  const venueGroups = {};
-  const unrecognizedVenues = [];
-  for (const ev of events) {
-    if (ev.event_type === 'festival') {
-      if (ev.venue && ev.city) {
-        const coords = await geocodeVenue(ev.venue, ev.city);
-        if (coords) {
-          const key = `${coords.lat},${coords.lon}`;
-          if (!venueGroups[key]) {
-            venueGroups[key] = { lat: coords.lat, lon: coords.lon, venue: ev.venue, city: ev.city, concerts: [] };
-          }
-          venueGroups[key].concerts.push({ title: ev.name, date: ev.date, type: 'festival' });
-        } else {
-          const key = `${ev.venue}|${ev.city}`;
-          if (!unrecognizedVenues.some(v => `${v.venue}|${v.city}` === key)) {
-            unrecognizedVenues.push({ venue: ev.venue, city: ev.city });
-          }
-        }
+/**
+ * Bekannte Positionen laden und zeichnen, danach die fehlenden suchen.
+ * @param {number} run
+ * @param {boolean} keepView Ausschnitt behalten
+ */
+async function showPlaces(run, keepView) {
+  const places = visiblePlaces();
+  if (places.length) {
+    try {
+      /** @type {any[]} */
+      const known = await apiCall('/api/venue-locations');
+      const byName = new Map(known.map(k => [`${k.venue}|${k.city}`, k]));
+      for (const place of places) {
+        const k = byName.get(`${place.venue}|${place.city}`);
+        if (k) Object.assign(place, { id: k.id, lat: k.lat, lon: k.lon, search: k.search });
       }
-    } else {
-      for (const c of ev.concerts || []) {
-        if (c.venue && c.city) {
-          const coords = await geocodeVenue(c.venue, c.city);
-          if (coords) {
-            const key = `${coords.lat},${coords.lon}`;
-            if (!venueGroups[key]) {
-              venueGroups[key] = { lat: coords.lat, lon: coords.lon, venue: c.venue, city: c.city, concerts: [] };
-            }
-            venueGroups[key].concerts.push({ title: Array.isArray(ev.artist) ? ev.artist.join(' + ') : ev.artist, date: c.date, type: 'tour' });
-          } else {
-            const key = `${c.venue}|${c.city}`;
-            if (!unrecognizedVenues.some(v => `${v.venue}|${v.city}` === key)) {
-              unrecognizedVenues.push({ venue: c.venue, city: c.city });
-            }
-          }
-        }
-      }
+    } catch (e) {
+      console.error('Positionen:', e);
+      if (!isStale(run)) showStatus('Die Positionen konnten nicht geladen werden.');
+      return;
     }
   }
+  if (isStale(run)) return;
 
-  const unrecognizedDiv = document.getElementById('unrecognized-venues');
-  const unrecognizedList = document.getElementById('unrecognized-venues-list');
-  if (unrecognizedVenues.length > 0) {
-    unrecognizedDiv.style.display = 'block';
-    unrecognizedList.innerHTML = unrecognizedVenues.map(v =>
-      `<div class="unrecognized-item">
-        <div class="unrecognized-info"><span>${esc(v.venue)}</span> <span>${esc(v.city)}</span></div>
-        <button class="btn-sm" onclick="addUnrecognizedVenueMarker(${jsArg(v.venue)}, ${jsArg(v.city)})">${icon('map-pin')} Markieren</button>
-      </div>`
-    ).join('');
-  } else {
-    unrecognizedDiv.style.display = 'none';
-    unrecognizedList.innerHTML = '';
+  // Unverändert: Ausschnitt, offene Popups und begonnene Änderungen bleiben.
+  if (JSON.stringify(places) !== JSON.stringify(shown)) {
+    stopEditing();
+    markers.forEach(g => g.marker.remove());
+    markers.clear();
+    shown = places;
+    shown.forEach(addMarker);
+    if (!keepView) fitMarkers();
   }
+  showUnrecognized(false);
+  await searchMissing(run);
+}
 
-  Object.values(venueGroups).forEach(vg => {
-    const count = vg.concerts.length;
-    const hasTours = vg.concerts.some(c => c.type === 'tour');
-    const hasFestivals = vg.concerts.some(c => c.type === 'festival');
-    let typeClass;
-    if (hasTours && hasFestivals) {
-      typeClass = 'mixed';
-    } else if (hasFestivals) {
-      typeClass = 'festival';
-    } else {
-      typeClass = 'tour';
+/** Einen Ort nach dem anderen suchen, bis der Tab verlassen oder neu aufgebaut wird. */
+async function searchMissing(run) {
+  const missing = shown.filter(p => p.search);
+  let failed = false;
+  for (const [i, place] of missing.entries()) {
+    const left = missing.length - i;
+    showStatus(left === 1 ? 'Suche noch einen Ort …' : `Suche noch ${left} Orte …`);
+    try {
+      const found = await searchPosition(await venueUrl(place) + '/locate');
+      if (shown.includes(place)) {
+        Object.assign(place, { lat: found.lat, lon: found.lon, search: false });
+        addMarker(place);
+      }
+    } catch (e) {
+      failed = true;
+      // 404: Der Eintrag wurde inzwischen gelöscht. Sonst träfe es auch die übrigen.
+      if (e.status !== 404) {
+        console.error('Ortssuche:', e);
+        break;
+      }
     }
-    const markerIcon = L.divIcon({
-      className: 'venue-marker',
-      html: `<div class="venue-marker-inner ${typeClass}"><span>${count}</span></div>`,
-      iconSize: [30, 30],
-      iconAnchor: [15, 15]
-    });
-    const marker = L.marker([vg.lat, vg.lon], {
-      icon: markerIcon,
-      venueKey: `${vg.venue}|${vg.city}`,
-      draggable: true
-    }).addTo(mapInstance);
+    if (isStale(run)) return;
+    showUnrecognized(false);
+  }
+  if (isStale(run)) return;
+  showStatus(failed ? 'Nicht alle Orte konnten gesucht werden. Öffne den Tab später erneut.' : '');
+  if (failed) showUnrecognized(true);
+  if (missing.length && !mapTouched) fitMarkers();
+}
 
-    if (marker.dragging) {
-      marker.dragging.disable();
-    }
+function fitMarkers() {
+  mapTouched = false;
+  if (!markers.size) return;
+  const group = L.featureGroup([...markers.values()].map(g => g.marker));
+  mapInstance.fitBounds(group.getBounds().pad(0.1), { maxZoom: 15 });
+}
 
-    const concertsList = vg.concerts.map(c =>
-      `<div class="venue-popup-concert">
-        <span class="venue-popup-type ${c.type}">${c.type === 'festival' ? icon('disc') : icon('music')}</span>
-        <span class="venue-popup-title">${esc(c.title)}</span>
-        <span class="venue-popup-date">${esc(c.date)}</span>
-      </div>`
-    ).join('');
-    const popupContent = `
-      <div class="venue-popup">
-        <div class="venue-popup-header">${esc(vg.venue)}</div>
-        <div class="venue-popup-city">${icon('map-pin')} ${esc(vg.city)}</div>
-        <div class="venue-popup-list">${concertsList}</div>
-        <div style="display: flex; gap: 8px; margin-top: 10px;">
-          <button class="venue-popup-edit" onclick="editVenueMarker(this, ${jsArg(vg.venue)}, ${jsArg(vg.city)})">${icon('map-pin')} Bearbeiten</button>
-          <button class="venue-popup-delete" onclick="deleteVenueMarker(${jsArg(vg.venue)}, ${jsArg(vg.city)})">${icon('trash-2')} Löschen</button>
-        </div>
-      </div>
-    `;
-    marker.bindPopup(popupContent);
+/** Hinweis neben der Legende. @param {string} text */
+function showStatus(text) {
+  let el = document.getElementById('map-status');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'map-status';
+    el.className = 'map-legend-item';
+    el.setAttribute('role', 'status');
+    document.getElementById('map-legend')?.append(el);
+  }
+  el.textContent = text;
+}
 
-    marker.venueKey = `${vg.venue}|${vg.city}`;
-    mapMarkers.push(marker);
+/** Orte ohne Position auflisten. @param {boolean} all auch die, deren Suche nicht möglich war */
+function showUnrecognized(all) {
+  const places = shown.filter(p => p.lat === null && (all || !p.search));
+  document.getElementById('unrecognized-venues').style.display = places.length ? 'block' : 'none';
+  const html = places.map(v =>
+    `<div class="unrecognized-item">
+      <div class="unrecognized-info"><span>${esc(v.venue)}</span> <span>${esc(v.city)}</span></div>
+      <button class="btn-sm" onclick="addUnrecognizedVenueMarker(${jsArg(v.venue)}, ${jsArg(v.city)})">${icon('map-pin')} Markieren</button>
+    </div>`
+  ).join('');
+  const list = document.getElementById('unrecognized-venues-list');
+  // Nur bei Änderungen, sonst verlöre ein Knopf während der Suche den Fokus.
+  if (list.dataset.html !== html) {
+    list.dataset.html = html;
+    list.innerHTML = html;
+  }
+}
+
+// ── Marker ───────────────────────────────────────────────────────────
+
+function markerIcon(places) {
+  const types = new Set(places.flatMap(p => p.concerts.map(c => c.type)));
+  const typeClass = types.size > 1 ? 'mixed' : [...types][0];
+  const count = places.reduce((n, p) => n + p.concerts.length, 0);
+  return L.divIcon({
+    className: 'venue-marker',
+    html: `<div class="venue-marker-inner ${typeClass}"><span>${count}</span></div>`,
+    iconSize: [30, 30],
+    iconAnchor: [15, 15]
   });
+}
 
-  if (mapMarkers.length > 0) {
-    const group = L.featureGroup(mapMarkers);
-    mapInstance.fitBounds(group.getBounds().pad(0.1));
+function markerPopup(places) {
+  const { venue, city } = places[0];
+  const concertsList = places.flatMap(p => p.concerts).map(c =>
+    `<div class="venue-popup-concert">
+      <span class="venue-popup-type ${c.type}">${c.type === 'festival' ? icon('disc') : icon('music')}</span>
+      <span class="venue-popup-title">${esc(c.title)}</span>
+      <span class="venue-popup-date">${esc(c.date)}</span>
+    </div>`
+  ).join('');
+  return `
+    <div class="venue-popup">
+      <div class="venue-popup-header">${esc(venue)}</div>
+      <div class="venue-popup-city">${icon('map-pin')} ${esc(city)}</div>
+      <div class="venue-popup-list">${concertsList}</div>
+      <div style="display: flex; gap: 8px; margin-top: 10px;">
+        <button class="venue-popup-edit" onclick="editVenueMarker(this, ${jsArg(venue)}, ${jsArg(city)})">${icon('map-pin')} Bearbeiten</button>
+        <button class="venue-popup-delete" onclick="deleteVenueMarker(${jsArg(venue)}, ${jsArg(city)})">${icon('trash-2')} Löschen</button>
+      </div>
+    </div>
+  `;
+}
+
+/** Einen Ort einzeichnen, bei gleicher Position in den vorhandenen Marker. @param {Place} place */
+function addMarker(place) {
+  if (place.lat === null) return;
+  const key = `${place.lat},${place.lon}`;
+  const group = markers.get(key);
+  if (group) {
+    group.places.push(place);
+    group.marker.setIcon(markerIcon(group.places));
+    if (editing?.marker !== group.marker) group.marker.setPopupContent(markerPopup(group.places));
+    return;
   }
-  setTimeout(() => mapInstance?.invalidateSize(), 300);
+  const marker = L.marker([place.lat, place.lon], { icon: markerIcon([place]) }).addTo(mapInstance);
+  marker.bindPopup(markerPopup([place]));
+  markers.set(key, { marker, places: [place] });
+}
+
+const findPlace = (venue, city) => shown.find(p => p.venue === venue && p.city === city);
+
+// ── Position von Hand ────────────────────────────────────────────────
+
+/** Marker zum Ziehen freigeben; ein Klick auf die Karte setzt ihn dorthin. */
+function startEditing(place, marker, isNew) {
+  const onClick = e => { marker.setLatLng(e.latlng).openPopup(); };
+  const onDragEnd = () => { marker.openPopup(); }; // ohne Argument: das wäre die Position
+  editing = { place, marker, isNew, onClick, onDragEnd };
+  marker.dragging.enable();
+  marker.on('dragend', onDragEnd);
+  mapInstance.on('click', onClick);
+  marker.unbindPopup().bindPopup(`
+    <div style="min-width: 150px; text-align: center;">
+      <b>${esc(place.venue)}</b><br>
+      <span style="color: #666; font-size: 12px;">${esc(place.city)}</span><br><br>
+      <span style="font-size: 11px; color: var(--muted);">Ziehe den Marker oder klicke auf die Karte</span><br><br>
+      <button class="btn-save-marker" onclick="${isNew ? 'saveUnrecognizedVenueMarker' : 'saveEditedVenueMarker'}()">${icon('save')} Speichern</button>
+    </div>
+  `, { closeOnClick: false }).openPopup();
+}
+
+/** Bearbeiten beenden: ein neuer Marker verschwindet, ein vorhandener kehrt zurück. */
+function stopEditing() {
+  if (!editing) return;
+  const { place, marker, isNew, onClick, onDragEnd } = editing;
+  editing = null;
+  mapInstance.off('click', onClick);
+  if (isNew) { marker.remove(); return; }
+  marker.off('dragend', onDragEnd);
+  marker.dragging.disable();
+  marker.setLatLng([place.lat, place.lon]);
+  const group = [...markers.values()].find(g => g.marker === marker);
+  marker.unbindPopup();
+  if (group) marker.bindPopup(markerPopup(group.places));
 }
 
 /**
- * Force a full re-render of the map: drop the `mapInitialized` guard and
- * call `initMap()`, which tears down any existing instance and re-geocodes
- * / re-places all markers. Synchronous counterpart to `resetMap` (which
- * destroys the instance first and re-inits after a short delay).
- */
-export function renderMap() {
-  mapInitialized = false;
-  initMap();
-}
-
-/**
- * Tear down the current map (remove all markers, destroy the Leaflet
- * instance) and re-initialise after a 100 ms delay. This is the
- * canonical replacement for the 12-line "map re-init" block that was
- * duplicated across `toggleFilter`, `toggleEventTypeFilter`, and
- * `toggleDateFilter` in the original app.js. No-op when the map tab is
- * not active or no instance exists.
- */
-export function resetMap() {
-  if (!mapInstance || state.currentTab !== 'map') return;
-  mapMarkers.forEach(m => mapInstance.removeLayer(m));
-  mapMarkers = [];
-  mapInstance.remove();
-  mapInstance = null;
-  mapInitialized = false;
-  setTimeout(() => initMap(), 100);
-}
-
-/**
- * Open the edit popup for a venue marker: enables dragging, listens for
- * map clicks to reposition the marker, and shows a Save button that
- * calls the global `saveEditedVenueMarker`. Called from an inline popup
- * `onclick`; main.js exposes it on `window`.
- * @param {HTMLButtonElement} btn
+ * Knopf „Bearbeiten“ im Popup eines Markers.
+ * @param {HTMLButtonElement} _btn
  * @param {string} venue
  * @param {string} city
  */
-export function editVenueMarker(btn, venue, city) {
-  const marker = mapMarkers.find(m => m.venueKey === `${venue}|${city}`);
-  if (!marker) {
-    console.error('Marker not found for:', venue, city);
-    return;
-  }
-
-  if (editMarkerClickHandler) {
-    mapInstance.off('click', editMarkerClickHandler);
-    editMarkerClickHandler = null;
-  }
-  if (pendingEditMarker && pendingEditMarker.dragging) {
-    pendingEditMarker.dragging.disable();
-  }
-
-  mapInstance.closePopup();
-
-  pendingEditMarker = marker;
-  pendingEditVenue = venue;
-  pendingEditCity = city;
-
-  if (marker.dragging) {
-    marker.dragging.enable();
-  }
-
-  const popupContent = `
-    <div style="min-width: 150px; text-align: center;">
-      <b>${esc(venue)}</b><br>
-      <span style="color: #666; font-size: 12px;">${esc(city)}</span><br><br>
-      <span style="font-size: 11px; color: var(--muted);">Ziehe den Marker oder klicke auf die Karte</span><br><br>
-      <button class="btn-save-marker" onclick="saveEditedVenueMarker()">${icon('save')} Speichern</button>
-    </div>
-  `;
-  marker.bindPopup(popupContent).openPopup();
-
-  editMarkerClickHandler = function (e) {
-    marker.setLatLng(e.latlng);
-  };
-
-  mapInstance.on('click', editMarkerClickHandler);
+export function editVenueMarker(_btn, venue, city) {
+  const place = findPlace(venue, city);
+  const group = place && [...markers.values()].find(g => g.places.includes(place));
+  if (!group) return;
+  stopEditing();
+  startEditing(place, group.marker, false);
 }
 
 /**
- * Persist the dragged position of the marker being edited to the
- * geocoding cache, clean up the edit handler, confirm to the user, and
- * re-render the map. Called from the inline Save-button `onclick`.
- */
-export function saveEditedVenueMarker() {
-  if (!pendingEditMarker || !pendingEditVenue || !pendingEditCity) {
-    console.error('No pending edit to save');
-    return;
-  }
-
-  const { venue, city } = { venue: pendingEditVenue, city: pendingEditCity };
-  const latLng = pendingEditMarker.getLatLng();
-  const newLat = latLng.lat;
-  const newLon = latLng.lng;
-
-  const cache = getVenueCache();
-  cache[`${venue}|${city}`] = { lat: newLat, lon: newLon };
-  saveVenueCache(cache);
-
-  if (editMarkerClickHandler) {
-    mapInstance.off('click', editMarkerClickHandler);
-    editMarkerClickHandler = null;
-  }
-  if (pendingEditMarker.dragging) {
-    pendingEditMarker.dragging.disable();
-  }
-  pendingEditMarker.closePopup();
-  pendingEditMarker = null;
-  pendingEditVenue = null;
-  pendingEditCity = null;
-
-  showAlert(`Position von "${venue}" gespeichert:\n${newLat.toFixed(5)}, ${newLon.toFixed(5)}`);
-
-  mapInitialized = false;
-  initMap();
-}
-
-/**
- * Begin manual placement of an unrecognised venue: tries Nominatim's
- * geocode endpoint for an initial position (falling back to the map
- * centre), drops a draggable temp marker with a Save button, and listens
- * for map clicks to reposition it. Called from the inline `onclick` of
- * the "Markieren" button (map-pin icon) in the unrecognised-venues list.
+ * Knopf „Markieren“ in der Liste der unbekannten Orte: neuer Marker in der
+ * Stadt oder, wenn auch sie unbekannt ist, in der Mitte der Karte.
  * @param {string} venue
  * @param {string} city
  */
 export async function addUnrecognizedVenueMarker(venue, city) {
-  if (!mapInstance) {
-    showAlert('Bitte wechsle zuerst zur Karten-Ansicht.');
-    return;
-  }
-
-  if (tempMarkerInstance) {
-    if (tempMarkerClickHandler) {
-      mapInstance.off('click', tempMarkerClickHandler);
-      tempMarkerClickHandler = null;
-    }
-    tempMarkerInstance.remove();
-    tempMarkerInstance = null;
-  }
-
-  mapInstance.closePopup();
-
-  pendingUnrecognizedVenue = { venue, city };
-
-  const nominatim = await geocodeVenue(venue, city);
-  const initialLatLng = nominatim
-    ? { lat: nominatim.lat, lng: nominatim.lon }
-    : mapInstance.getCenter();
-
-  tempMarkerInstance = L.marker(initialLatLng, { draggable: true }).addTo(mapInstance);
-
-  const popupContent = `
-    <div style="min-width: 150px; text-align: center;">
-      <b>${esc(venue)}</b><br>
-      <span style="color: #666; font-size: 12px;">${esc(city)}</span><br><br>
-      <button class="btn-save-marker" onclick="saveUnrecognizedVenueMarker()">${icon('save')} Speichern</button>
-    </div>
-  `;
-  tempMarkerInstance.bindPopup(popupContent).openPopup();
-
-  tempMarkerClickHandler = function (e) {
-    tempMarkerInstance.setLatLng(e.latlng);
-  };
-
-  mapInstance.on('click', tempMarkerClickHandler);
+  const place = findPlace(venue, city);
+  if (!mapInstance || !place) return;
+  stopEditing();
+  const run = mapRun;
+  /** @type {Position|null} */
+  let start = null;
+  try { start = await geocodeCity(city); } catch (e) { console.error('Ortssuche:', e); }
+  if (isStale(run) || !shown.includes(place)) return;
+  stopEditing(); // inzwischen einen anderen Ort begonnen
+  mapTouched = true;
+  if (start) mapInstance.setView([start.lat, start.lon], 13);
+  startEditing(place, L.marker(start ? [start.lat, start.lon] : mapInstance.getCenter()).addTo(mapInstance), true);
 }
 
-/**
- * Persist the manually placed temp marker to the geocoding cache, remove
- * the temp marker, confirm to the user, and re-render the map so the
- * venue now appears as a regular marker. Called from the inline Save
- * button `onclick`.
- */
-export function saveUnrecognizedVenueMarker() {
-  if (!pendingUnrecognizedVenue || !tempMarkerInstance) {
-    console.error('No pending venue to save');
-    return;
-  }
-
-  const { venue, city } = pendingUnrecognizedVenue;
-  const latLng = tempMarkerInstance.getLatLng();
-  const newLat = latLng.lat;
-  const newLon = latLng.lng;
-
-  const cache = getVenueCache();
-  cache[`${venue}|${city}`] = { lat: newLat, lon: newLon };
-  saveVenueCache(cache);
-
-  if (tempMarkerClickHandler) {
-    mapInstance.off('click', tempMarkerClickHandler);
-    tempMarkerClickHandler = null;
-  }
-  tempMarkerInstance.closePopup();
-  tempMarkerInstance.remove();
-  tempMarkerInstance = null;
-  pendingUnrecognizedVenue = null;
-
-  showAlert(`Position von "${venue}" gespeichert:\n${newLat.toFixed(5)}, ${newLon.toFixed(5)}`);
-
-  mapInitialized = false;
-  initMap();
+async function saveEditing() {
+  if (!editing) return;
+  const { place, marker } = editing;
+  const { lat, lng } = marker.getLatLng().wrap(); // die Karte wiederholt sich seitlich
+  try {
+    await apiCall(await venueUrl(place) + '/location', 'PUT', { lat, lon: lng });
+  } catch (err) { showAlert(err.message, 'Fehler'); return; }
+  stopEditing();
+  showAlert(`Position von "${place.venue}" gespeichert:\n${lat.toFixed(5)}, ${lng.toFixed(5)}`);
+  await showPlaces(++mapRun, true);
 }
 
+/** Knopf „Speichern“ beim Verschieben. */
+export function saveEditedVenueMarker() { return saveEditing(); }
+
+/** Knopf „Speichern“ beim Setzen eines unbekannten Ortes. */
+export function saveUnrecognizedVenueMarker() { return saveEditing(); }
+
 /**
- * Remove a venue's marker and delete its cached coordinates (confirming
- * first), then re-render so the venue drops back into the
- * unrecognised-venues list. Called from the inline "Löschen" popup (trash-2 icon)
- * `onclick`.
+ * Knopf „Löschen“ im Popup: Der Ort kommt zurück in die Liste der unbekannten.
+ * Der Server sucht ihn nicht erneut, sonst käme dieselbe Position wieder.
  * @param {string} venue
  * @param {string} city
  */
 export function deleteVenueMarker(venue, city) {
-  showConfirm(`Möchtest du den Marker für "${venue}" in ${city} wirklich löschen? Der Veranstaltungsort wird wieder in die Liste der unbekannten Orte aufgenommen.`, () => {
-    const cache = getVenueCache();
-    delete cache[`${venue}|${city}`];
-    saveVenueCache(cache);
-    const markerIndex = mapMarkers.findIndex(m => m.venueKey === `${venue}|${city}`);
-    if (markerIndex !== -1) {
-      const marker = mapMarkers[markerIndex];
-      mapInstance.removeLayer(marker);
-      mapMarkers.splice(markerIndex, 1);
-    }
-    mapInitialized = false;
-    initMap();
+  const forAll = sharingEnabled() ? ' Das gilt für alle Konten.' : '';
+  showConfirm(`Möchtest du den Marker für "${venue}" in ${city} wirklich löschen? Der Veranstaltungsort wird wieder in die Liste der unbekannten Orte aufgenommen.${forAll}`, async () => {
+    const place = findPlace(venue, city);
+    if (!place) return;
+    try {
+      await apiCall(await venueUrl(place) + '/location', 'DELETE');
+    } catch (err) { showAlert(err.message, 'Fehler'); return; }
+    await showPlaces(++mapRun, true);
   });
 }

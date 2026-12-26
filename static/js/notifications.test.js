@@ -41,6 +41,74 @@ describe('merged list', () => {
   });
 });
 
+describe('new dates of followed artists', () => {
+  const date = i => ({ productId: String(i), name: 'Tour', date: `2027-01-${String(i).padStart(2, '0')}`, time: '20:00', venue: `Halle ${i}`, city: 'Köln', link: null });
+  const notif = (count, extra = {}) => ({ id: 'n', type: 'new_dates', read: false, actor: null, event: null, request: null, duplicates: [],
+    created_at: '2026-12-20T10:00:00+00:00', artist: { id: 'a', name: 'Tool' }, dates: Array.from({ length: count }, (_, i) => date(i + 1)), total: count, ...extra });
+  const list = () => document.getElementById('notif-list');
+  const buttons = () => /** @type {HTMLElement[]} */ ([...list().querySelectorAll('[data-date-index]')]);
+  const show = (...notifs) => { state.serverNotifs = notifs; renderNotifPanel(); };
+  let sent;
+  beforeEach(() => {
+    sent = [];
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => { sent.push([url, JSON.parse(init.body)]); return json({}); }));
+    document.body.insertAdjacentHTML('beforeend', '<div id="notif-event-modal"><div id="notif-event-title"></div><div id="notif-event-body"></div></div>');
+  });
+
+  it('opens the import of a single date and marks it as read', () => {
+    show(notif(1));
+    document.getElementById('notif-panel').classList.add('open');
+    expect(list().textContent).toContain('Halle 1, Köln');
+    /** @type {HTMLElement} */ (list().querySelector('.notif-open')).click();
+    expect(document.getElementById('notif-event-title').textContent).toBe('Tool – Event speichern');
+    expect(document.getElementById('notif-event-body').textContent).toContain('Halle 1');
+    expect(document.getElementById('notif-panel').classList.contains('open')).toBe(false);
+    expect(sent).toEqual([['/api/notifications/read', { ids: ['n'] }]]);
+    expect(state.serverNotifs[0].read).toBe(true);
+  });
+
+  it('lists several dates, each with its own import', () => {
+    show(notif(3));
+    expect(buttons()).toHaveLength(3);
+    expect(list().textContent).not.toContain('weitere');
+    buttons()[2].click();
+    expect(document.getElementById('notif-event-body').textContent).toContain('Halle 3');
+  });
+
+  it('shortens long lists until asked for the rest', () => {
+    show(notif(20, { id: 'lang', total: 45 }));
+    expect(buttons()).toHaveLength(5);
+    const more = /** @type {HTMLElement} */ (list().querySelector('[data-all-dates]'));
+    expect(more.textContent.trim()).toBe('und 40 weitere');
+    more.click();
+    expect(buttons()).toHaveLength(20);
+    expect(list().textContent).toContain('und 25 weitere');
+    expect(list().querySelector('[data-all-dates]')).toBeNull();
+    expect(document.getElementById('notif-event-title').textContent).toBe('');
+  });
+
+  it('escapes what comes from Eventim', () => {
+    const evil = '<img src=x onerror=1>';
+    const bad = { ...date(1), date: evil, venue: evil, city: evil, name: evil, time: evil, link: 'javascript:alert(1)' };
+    show(notif(0, { id: evil, artist: { id: 'a', name: evil }, dates: [bad, bad] }), notif(0, { artist: { id: null, name: evil }, dates: [bad] }));
+    expect(list().querySelectorAll('img')).toHaveLength(0);
+    buttons()[2].click();
+    expect(document.querySelectorAll('#notif-event-modal img')).toHaveLength(0);
+    expect(document.querySelector('#notif-event-modal a[href^="javascript"]')).toBeNull();
+  });
+
+  it('still shows the older ones found by the browser', () => {
+    state.notifications = [{ id: 'a-1-1766224800000', artistName: 'Alt', date: '2027-01-01', venue: 'Astra', city: 'Berlin', read: false, concertData: { ...date(1), venue: 'Astra' } }];
+    show(notif(1));
+    updateNotifBadge();
+    expect(document.getElementById('notif-badge').textContent).toBe('2');
+    expect(list().textContent).toContain('Astra, Berlin');
+    /** @type {HTMLElement} */ (list().querySelector('[data-source="fav"] .notif-open')).click();
+    expect(state.notifications[0].read).toBe(true);
+    expect(document.getElementById('notif-event-title').textContent).toBe('Alt – Event speichern');
+  });
+});
+
 describe('opening a shared event', () => {
   const share = { id: 'n', type: 'share', read: true, actor: null, duplicates: [], request: null, event: { id: 'e', title: 'Neu', visible: true } };
   const setup = events => {
@@ -88,16 +156,20 @@ describe('polling', () => {
     expect(mock).toHaveBeenCalledTimes(2);
   });
 
-  it('reloads events only for news and stays quiet in local mode', async () => {
+  it('reloads events only for news, in local mode never', async () => {
     const urls = [];
     vi.stubGlobal('fetch', vi.fn(async url => { urls.push(url); return json(url === '/api/events' ? [{ id: 'e' }] : [{ id: 'n' }]); }));
     await pollNotifications();
     expect(urls).toEqual(['/api/notifications', '/api/events']);
     await pollNotifications();
     expect(urls).toHaveLength(3);
-    state.authEnabled = false;
+    state.authEnabled = false; state.serverNotifs = [];
     await pollNotifications();
-    expect(urls).toHaveLength(3);
+    expect(urls.slice(3)).toEqual(['/api/notifications']);
+    expect(state.serverNotifs).toHaveLength(1);
+    state.user = null;
+    await pollNotifications();
+    expect(urls).toHaveLength(4);
   });
 });
 
@@ -207,5 +279,29 @@ describe('events', () => {
   it('sends only editable fields', () => {
     expect(eventPayload({ id: 'e', rev: 3, note: 'n', members: [], requests: [], attendees: [], concerts: [{ id: 'c', tags: [], attendees: [] }] }))
       .toEqual({ id: 'e', rev: 3, note: 'n', concerts: [{ id: 'c', tags: [] }] });
+  });
+});
+
+describe('opening the target of a push message', () => {
+  const open = async n => {
+    vi.stubGlobal('fetch', vi.fn(async url => json(url === '/api/notifications' && n ? [n] : [])));
+    const { openNotification } = await import('./notifications.js');
+    await openNotification('n');
+    return document.getElementById('notif-panel').classList.contains('open');
+  };
+  const base = { id: 'n', read: false, actor: { id: 'a', name: 'Anna', avatar: null }, event: null, request: null, duplicates: [], created_at: '2026-12-20T10:00:00Z' };
+  const date = { productId: '1', date: '2027-01-01', venue: 'Arena', city: 'Köln' };
+
+  it.each([
+    ['an open request', { ...base, type: 'ticket_request', request: { id: 'r', status: 'pending', message: '' } }],
+    ['several dates', { ...base, type: 'new_dates', artist: { name: 'Tool' }, dates: [date, date], total: 2 }],
+    ['an unknown one', null],
+  ])('shows the list for %s', async (_, n) => { expect(await open(n)).toBe(true); });
+
+  it('opens a single date directly', async () => {
+    document.body.insertAdjacentHTML('beforeend', '<div id="notif-event-modal"><div id="notif-event-title"></div><div id="notif-event-body"></div></div>');
+    expect(await open({ ...base, type: 'new_dates', artist: { name: 'Tool' }, dates: [date], total: 1 })).toBe(false);
+    expect(document.getElementById('notif-event-modal').classList.contains('open')).toBe(true);
+    expect(state.serverNotifs[0].read).toBe(true);
   });
 });

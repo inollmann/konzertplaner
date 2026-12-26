@@ -4,9 +4,7 @@
 // absent in jsdom; favourites.js guards against that and falls back to
 // the narrow layout, which is fine — computeNearby is layout-agnostic.
 
-vi.mock('./map.js', () => ({
-  geocodeCity: () => null,
-}));
+vi.mock('./map.js', () => ({ geocodeCity: vi.fn(), knownCities: vi.fn() }));
 
 vi.mock('./notifications.js', () => ({
   openNotifEventModal: () => {},
@@ -22,7 +20,9 @@ vi.mock('./ui.js', () => ({
   switchTab: () => {},
 }));
 
-import { computeNearby, mergeArtistResults } from './favourites.js';
+import { computeNearby, loadFavArtistEvents, mergeArtistResults } from './favourites.js';
+import { geocodeCity, knownCities } from './map.js';
+import { state } from './state.js';
 
 const HOME = { lat: 50.0, lon: 8.0 };        // ~ Frankfurt
 const FAR  = { lat: 48.137, lon: 11.575 };   // ~ Munich (>200 km)
@@ -149,5 +149,48 @@ describe('mergeArtistResults', () => {
     expect(mergeArtistResults('burn', artists, []).canCreate).toBe(false);
     expect(mergeArtistResults('burning witches', artists, eventim).canCreate).toBe(false);
     expect(mergeArtistResults('Burni', artists, eventim).canCreate).toBe(true);
+  });
+});
+
+describe('Termine in der Nähe', () => {
+  const load = async concerts => {
+    vi.stubGlobal('fetch', vi.fn(async url => new Response(JSON.stringify(
+      String(url).includes('artist-search') ? { artists: [{ name: 'Band' }] } : { concerts }))));
+    await loadFavArtistEvents('a', 'Band');
+    return (state.favCardState.a.nearby || []).map(c => c.city);
+  };
+  beforeEach(() => {
+    document.body.innerHTML = '<div id="fav-list"></div>';
+    state.locationSettings = { city: 'Home', preferred: ['Fav'] };
+    vi.mocked(knownCities).mockReset().mockResolvedValue({ home: HOME, near: NEAR });
+    vi.mocked(geocodeCity).mockReset().mockResolvedValue(FAR);
+  });
+  afterEach(() => { vi.unstubAllGlobals(); state.favCardState = {}; });
+
+  it('zeigt Bekanntes sofort und sucht nur den Rest', async () => {
+    const before = [];
+    vi.mocked(geocodeCity).mockImplementation(async () => {
+      before.push(state.favCardState.a.nearby.length);
+      return NEAR;
+    });
+    const concerts = ['Near', 'Fav', 'New', 'new'].map((c, i) => mkConcert(c, `2030-01-0${i + 1}`));
+    expect(await load(concerts)).toEqual(['Near', 'Fav', 'New', 'new']);
+    expect(before).toEqual([2]);
+    expect(vi.mocked(geocodeCity).mock.calls).toEqual([['new']]);
+  });
+
+  it('sucht nichts ohne eigenen Standort', async () => {
+    state.locationSettings = { city: '', preferred: ['Fav'] };
+    expect(await load([mkConcert('Fav', '2030-01-01'), mkConcert('New', '2030-01-02')])).toEqual(['Fav']);
+    expect(knownCities).not.toHaveBeenCalled();
+    expect(geocodeCity).not.toHaveBeenCalled();
+  });
+
+  it('behält bei einem Fehler der Suche, was es schon gibt', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(geocodeCity).mockRejectedValue(new Error('502'));
+    expect(await load([mkConcert('Near', '2030-01-01'), mkConcert('New', '2030-01-02')])).toEqual(['Near']);
+    expect(state.favCardState.a.error).toBeUndefined();
+    vi.restoreAllMocks();
   });
 });

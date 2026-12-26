@@ -27,7 +27,7 @@ OTHERS = ("asked", "stranger", "admin")
 ROLES = MEMBERS + OTHERS
 
 
-def upload(client, content=b"PNG"):
+def upload(client, content=b"GIF89a"):
     resp = client.post(
         "/api/upload-poster",
         data={"poster": (io.BytesIO(content), "p.png")},
@@ -417,7 +417,7 @@ def test_editor_keeps_foreign_image_and_owner_sees_editors_image(shared):
 
 def test_deleting_an_account(shared):
     admin, friend = shared["admin"], shared["friend"]
-    poster, logo, unused = (upload(friend, c) for c in (b"poster", b"logo", b"unused"))
+    poster, logo, unused = (upload(friend, c) for c in (b"GIF89aposter", b"GIF89alogo", b"GIF89a"))
     friend.put(shared.url, json={"poster": poster})
     friend.post("/api/artists", json={"name": "X", "logo": logo, "followed": True})
     friend.post("/api/events", json={"event_type": "festival", "name": "Weg"})
@@ -434,8 +434,8 @@ def test_deleting_an_account(shared):
     assert names(ev["members"]) == ["Owner"]
     assert [r["to"]["name"] for r in ev["requests"]] == ["Asked"]
     assert shared["stranger"].get("/api/notifications").get_json() == []
-    assert shared.owner.get(f"/api/img/{poster}").data == b"poster"
-    assert shared["stranger"].get(f"/api/img/{logo}").data == b"logo"
+    assert shared.owner.get(f"/api/img/{poster}").data == b"GIF89aposter"
+    assert shared["stranger"].get(f"/api/img/{logo}").data == b"GIF89alogo"
     assert admin.get(f"/api/img/{poster}").status_code == 404  # still not the admin's business
     with db.session() as s:
         assert str(unused) not in {str(i) for i in s.exec(select(Image.id))}

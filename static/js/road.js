@@ -26,7 +26,7 @@
 //     sichtbar sind.
 //
 // Exportierte Oberfläche (alles andere ist modul-privat):
-//   initRoad / renderRoad            — aus main.js
+//   openRoad / renderRoad            — aus main.js
 //   roadToday / roadNavEvent         — aus index.html (inline onclick)
 //   sowie pure Helfer für road.test.js (dayOffsetDays, worldZ,
 //   visibleDayWindow, formatRoadDate).
@@ -35,6 +35,7 @@
 import { state } from './state.js';
 import { esc } from './utils.js';
 import { eventVisible } from './filters.js';
+import { loadThree, showNotice } from './vendor.js';
 
 // ── Konstanten ─────────────────────────────────────────────────────────
 export const DAY_MS = 86400000;
@@ -176,10 +177,52 @@ function collectEntries() {
 }
 
 // ── Initialisierung ────────────────────────────────────────────────────
-export function initRoad() {
+/** Läuft gerade der erste Aufbau, gehört er allen Aufrufern. @type {Promise<void> | null} */
+let opening = null;
+
+/**
+ * Straße beim Öffnen des Kalenders auf heute zeigen. Three.js wird dafür erst
+ * beim ersten Mal geladen. Schlägt das fehl, steht dort eine Meldung, und das
+ * nächste Öffnen versucht es erneut.
+ */
+export async function openRoad() {
+  if (renderer) {
+    renderRoad();
+    roadToday();
+    return;
+  }
+  opening ??= firstOpen().finally(() => { opening = null; });
+  await opening;
+}
+
+async function firstOpen() {
   const canvas = document.getElementById('road-canvas');
   if (!canvas) return;
+  showNotice(canvas, 'Lade Zeitstrahl…');
+  try {
+    await loadThree();
+  } catch (e) {
+    console.error('Three.js:', e);
+    showNotice(canvas, 'Der Zeitstrahl konnte nicht geladen werden. Prüfe die Verbindung und öffne den Kalender erneut.');
+    return;
+  }
+  if (state.currentTab !== 'calendar') return; // inzwischen verlassen
+  try {
+    initRoad(canvas);
+  } catch (e) {
+    console.error('Zeitstrahl:', e);
+    renderer?.dispose();
+    renderer = scene = null;
+    showNotice(canvas, 'Der 3D-Zeitstrahl kann in diesem Browser nicht angezeigt werden.');
+  }
+}
+
+/** @param {HTMLElement} canvas */
+function initRoad(canvas) {
   canvasEl = canvas;
+  // Zuerst: ohne WebGL scheitert es hier, bevor etwas anderes angelegt ist.
+  renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 
   const bgColor = cssColor('--surface2', new THREE.Color(0x14161a));
   scene = new THREE.Scene();
@@ -196,11 +239,7 @@ export function initRoad() {
   camera.position.set(0, CAM_HEIGHT, -6);
   camera.lookAt(0, CAM_LOOK_Y, 60);
 
-  renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  canvas.appendChild(renderer.domElement);
-  // Größe setzen — auch wenn der Tab beim Boot noch versteckt ist (Width 0),
-  // damit der Canvas nicht 0×0 bleibt und nichts gezeichnet wird.
+  canvas.replaceChildren(renderer.domElement);
   resizeRenderer();
 
   raycaster = new THREE.Raycaster();

@@ -139,3 +139,56 @@ def test_create_tour_via_ui(page, live_server):
     # The event should now appear in the list (datachange event triggers renderList)
     expect(page.locator("#event-list").get_by_text("UI Band").first).to_be_visible()
     expect(page.locator("#event-list").get_by_text("Hamburg").first).to_be_visible()
+
+
+def _watch_vendor(page):
+    """Collect the requests for bundled libraries and the uncaught page errors."""
+    requests, errors = [], []
+    page.on("request", lambda r: requests.append(r.url) if "/static/vendor/" in r.url else None)
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    return requests, errors
+
+
+def test_libraries_load_with_their_tab(page, live_server):
+    requests, errors = _watch_vendor(page)
+    _goto(page, live_server)
+    expect(page.get_by_text("Keine anstehenden Events")).to_be_visible()
+    assert requests == []
+
+    # Leave the calendar before Three.js has arrived, then come back.
+    calendar = page.get_by_role("button", name="Kalender")
+    calendar.click()
+    page.get_by_role("button", name="Karte", exact=True).click()
+    expect(page.locator("#map .leaflet-control-zoom")).to_be_visible()
+    calendar.click()
+    # Without WebGL there is a message instead of the road.
+    expect(page.locator("#road-canvas canvas, #road-canvas .empty-state")).to_have_count(1)
+    assert sum("three" in url for url in requests) == 1
+    assert sum(url.endswith("leaflet.js") for url in requests) == 1
+    assert errors == []
+
+
+@pytest.fixture
+def page_without_sw(browser):
+    """Requests made by a service worker would bypass `page.route()`."""
+    context = browser.new_context(service_workers="block")
+    yield context.new_page()
+    context.close()
+
+
+def test_app_works_without_libraries(page_without_sw, live_server):
+    page = page_without_sw
+    _, errors = _watch_vendor(page)
+    page.route("**/static/vendor/**", lambda route: route.abort())
+    _goto(page, live_server)
+    page.get_by_role("button", name="Kalender").click()
+    expect(page.locator("#road-canvas")).to_contain_text("konnte nicht geladen werden")
+    expect(page.locator("#cal-grid .cal-cell").first).to_be_visible()
+    page.get_by_role("button", name="Karte", exact=True).click()
+    expect(page.locator("#map")).to_contain_text("konnte nicht geladen werden")
+
+    # Opening the tab again retries.
+    page.unroute("**/static/vendor/**")
+    page.get_by_role("button", name="Karte", exact=True).click()
+    expect(page.locator("#map .leaflet-control-zoom")).to_be_visible()
+    assert errors == []

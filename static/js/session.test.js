@@ -6,7 +6,7 @@ import { saveKv, cancelPendingKv, fetchAll } from './api.js';
 
 const ADMIN = { id: 'a', username: 'admin', name: 'Admin', is_admin: true };
 const ANNA = { id: 'b', username: 'anna', name: 'Anna', is_admin: false };
-const PERSONAL = ['kp-ratings', 'kp-notifs', 'kp-location', 'kp-venue-cache', 'kp-city-cache'];
+const PERSONAL = ['kp-ratings', 'kp-notifs', 'kp-location'];
 
 function seedLocal() {
   localStorage.setItem('kp-ratings', '{"e1":{"Band":7}}');
@@ -62,10 +62,11 @@ describe('adoptAccount', () => {
   });
 });
 
-it('removes keys of the former update notices', () => {
+it('removes keys that are no longer used', () => {
   adoptAccount(ADMIN);
-  expect(localStorage.getItem('kp-update-notifs')).toBeNull();
-  expect(localStorage.getItem('kp-update-check')).toBeNull();
+  for (const key of ['kp-update-notifs', 'kp-update-check', 'kp-venue-cache', 'kp-city-cache']) {
+    expect(localStorage.getItem(key)).toBeNull();
+  }
 });
 
 describe('forgetAccount', () => {

@@ -8,6 +8,7 @@ from werkzeug.security import generate_password_hash
 
 import db
 import events
+import push
 from auth import (
     auth_enabled,
     check_credentials,
@@ -132,6 +133,38 @@ def list_sessions():
 def delete_session(session_id):
     if not db.delete_user_session(current_user().id, session_id):
         raise ApiError(404, "Sitzung nicht gefunden")
+    return jsonify({"ok": True})
+
+
+# ── Push messages on this device ──────────────────────────────────────────────
+
+
+@account_bp.route("/api/account/push", methods=["GET"])
+def get_push():
+    return jsonify(push.device_state(current_user().id, g.session_id))
+
+
+@account_bp.route("/api/account/push", methods=["PUT"])
+def subscribe_push():
+    push.subscribe(current_user().id, g.session_id, json_body())
+    return jsonify({"ok": True})
+
+
+@account_bp.route("/api/account/push", methods=["DELETE"])
+def unsubscribe_push():
+    push.unsubscribe(g.session_id)
+    return jsonify({"ok": True})
+
+
+@account_bp.route("/api/account/push/kinds", methods=["PATCH"])
+def set_push_kinds():
+    """Which news the account wants on its devices; only the changed ones."""
+    return jsonify(push.set_kinds(current_user().id, json_body()))
+
+
+@account_bp.route("/api/account/push/test", methods=["POST"])
+def test_push():
+    push.send_test(current_user().id, g.session_id)
     return jsonify({"ok": True})
 
 

@@ -27,6 +27,7 @@ from models import (
     Friendship,
     Image,
     Notification,
+    PushSubscription,
     SongHeard,
     SongPick,
     TicketRequest,
@@ -48,6 +49,7 @@ from validation import (
 NOT_FOUND = "Event nicht gefunden"
 MAX_NOTIFICATIONS = 100
 MAX_MESSAGE = 300
+NOTIFIED = "notified"  # key in `Session.info`, for `push.py`
 
 
 # ── Reading ───────────────────────────────────────────────────────────────────
@@ -391,6 +393,7 @@ def delete_user(user_id: str, acting_id: str) -> None:
             EventTag,
             Notification,
             ArtistFollow,
+            PushSubscription,
             SongHeard,
             SongPick,
             UserKv,
@@ -566,6 +569,26 @@ def _duplicates(ev: Event, index: dict[tuple, list[Event]], names: Names) -> lis
     return list(found.values())
 
 
+def without_own_dates(
+    s: Session, user_id: str, artist: str, dates: list[dict], names: Names
+) -> list[dict]:
+    """The Eventim dates of `artist` that no event of the account contains yet."""
+    own: set[tuple] = set()
+    for row in s.exec(
+        select(EventRow)
+        .join(EventMember, EventMember.event_id == EventRow.id)
+        .where(EventMember.user_id == user_id)
+    ):
+        own |= _signatures(db.row_to_event(row), names)
+
+    def signatures(d: dict) -> set[tuple]:
+        tour = Tour(artist=artist)
+        tour.add_concert(d["date"], d["city"], d["venue"], eventim_id=d["productId"])
+        return _signatures(tour, names)
+
+    return [d for d in dates if not signatures(d) & own]
+
+
 def merge_event(target_id: str, source_id: str, user_id: str) -> Event:
     """Merge the own duplicate `source_id` into `target_id`."""
     with db.write_session() as s:
@@ -697,17 +720,25 @@ def _notify(
     request_id: str | None = None,
     month: str | None = None,
 ) -> None:
-    s.add(
-        Notification(
-            user_id=user_id,
-            type=kind,
-            actor_id=actor_id,
-            event_id=event_id,
-            request_id=request_id,
-            month=month,
-        )
+    create_notification(
+        s,
+        user_id,
+        kind,
+        actor_id=actor_id,
+        event_id=event_id,
+        request_id=request_id,
+        month=month,
     )
+
+
+def create_notification(s: Session, user_id: str, kind: str, **fields) -> Notification:
+    """The only place where notifications are created. `fields` are further columns
+    of `Notification`. Part of the caller's transaction, which may still fail;
+    `push.py` sends it to the account's devices after the commit."""
+    notification = Notification(user_id=user_id, type=kind, push_pending=True, **fields)
+    s.add(notification)
     s.flush()
+    s.info[NOTIFIED] = True
     # Keep the list short: oldest read ones go first, open requests never. Those
     # about songs do not count: `songs.py` would create them again.
     rows = s.exec(
@@ -721,6 +752,7 @@ def _notify(
         closed = [r for r in rows if not (r[3] == "ticket_request" and r[2] == "pending")]
         closed.sort(key=lambda r: not r[1])  # stable: stays ordered by age
         s.execute(delete(Notification).where(Notification.id.in_([r[0] for r in closed[:excess]])))
+    return notification
 
 
 def event_title(ev: Event) -> str:
@@ -831,8 +863,24 @@ def list_notifications(user_id: str) -> list[dict]:
                 item["friend_status"] = friends.get(n.actor_id)
             if n.month:
                 item["month"] = n.month
+            if n.type == "new_dates":
+                item |= _new_dates_json(n.payload, names)
             result.append(item)
         return result
+
+
+def _new_dates_json(payload, names: Names) -> dict:
+    """The artist as the catalogue calls it now, also after renaming or merging, and
+    the dates as stored by `tour_watch.py`."""
+    payload = payload if isinstance(payload, dict) else {}
+    name = payload.get("artist", "")
+    entry = names.get_artist(payload.get("artist_id")) or names.find_artist(name)
+    dates = payload.get("dates") or []
+    return {
+        "artist": {"id": str(entry.id) if entry else None, "name": entry.name if entry else name},
+        "dates": dates,
+        "total": payload.get("total") or len(dates),
+    }
 
 
 def mark_notifications_read(user_id: str, ids: list[str] | None) -> None:

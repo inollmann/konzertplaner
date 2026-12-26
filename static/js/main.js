@@ -23,14 +23,15 @@ import { showAlert } from './ui.js';
 import { initNav } from './nav.js';
 import { renderList } from './list.js';
 import { renderCalendar } from './calendar.js';
-import { initRoad, renderRoad, roadToday } from './road.js';
+import { openRoad, renderRoad } from './road.js';
 import { initMap, resetMap } from './map.js';
 import { renderShows, growHistograms } from './shows.js';
 import { renderFavourites } from './favourites.js';
 import { renderFriends } from './friends.js';
 import { sharingEnabled } from './access.js';
-import { updateNotifBadge, refreshNotifs, checkFavArtistEvents, startFavPolling } from './notifications.js';
-import { loadNotifications, startNotifPolling } from './notif-sync.js';
+import { updateNotifBadge, refreshNotifs, openNotification } from './notifications.js';
+import { loadNotifications, pollNotifications, startNotifPolling } from './notif-sync.js';
+import { syncPush, takePushTarget } from './push.js';
 import { updateAllFilterVisuals } from './filters.js';
 import { showNews } from './news.js';
 import './globals.js';
@@ -61,17 +62,17 @@ async function boot() {
   updateNotifBadge();
   renderList();
   renderCalendar();
-  initRoad();
   renderRoad();
   loadNotifications();
   startNotifPolling();
+  syncPush();
+  const target = takePushTarget();
+  if (target) await openNotification(target);
   showNews();
 }
 
 boot();
 
-// ── Background polling for favourite-artist events ─────────────────────
-setTimeout(() => { checkFavArtistEvents(); startFavPolling(); }, 5000);
 updateNotifBadge();
 
 // ── Cross-module re-render orchestration ───────────────────────────────
@@ -98,7 +99,7 @@ window.addEventListener('tabchange', (/** @type {CustomEvent} */ e) => {
   }
   switch (tab) {
     case 'list':      renderList(); break;
-    case 'calendar': renderCalendar(); renderRoad(); roadToday(); break;
+    case 'calendar': renderCalendar(); openRoad(); break;
     case 'map':       setTimeout(() => { initMap(); }, 100); break;
     case 'shows':     renderShows(); if (opened) growHistograms(); break;
     case 'favourites': renderFavourites(); break;
@@ -130,6 +131,13 @@ window.addEventListener('datachange', () => {
     if (ev) window.refreshDetail(ev);
     else window.closeDetail?.();
   }
+});
+
+// Vom Service Worker: Push-Nachricht angekommen oder angetippt.
+navigator.serviceWorker?.addEventListener('message', (/** @type {MessageEvent} */ e) => {
+  if (!state.user) return;
+  if (e.data?.type === 'push') pollNotifications();
+  else if (e.data?.type === 'open-notification') openNotification(e.data.id);
 });
 
 window.addEventListener('notifchange', () => {

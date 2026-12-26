@@ -63,6 +63,13 @@ class VenueRow(SQLModel, table=True):
     name: str = ""
     city: str = ""
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    # Coordinates, see `geocoding.py`.
+    lat: float | None = None
+    lon: float | None = None
+    geo_source: str | None = None  # 'search' | 'manual' | 'removed' (by hand)
+    geo_searched_at: datetime | None = Field(
+        default=None, sa_type=DateTime(timezone=True), nullable=True
+    )
 
 
 class KvRow(SQLModel, table=True):
@@ -125,6 +132,21 @@ class UserSession(SQLModel, table=True):
     last_seen: datetime = _tz_datetime(default_factory=_utcnow)
 
 
+class PushSubscription(SQLModel, table=True):
+    """Where to send push messages for a logged-in device (`push.py`). Only valid
+    together with its row in `user_sessions`."""
+
+    __tablename__ = "push_subscriptions"
+
+    session_id: str = Field(primary_key=True)
+    user_id: str = Field(index=True)
+    endpoint: str = Field(unique=True)  # secret: whoever knows it can send
+    p256dh: str = ""  # keys of the device, base64url
+    auth: str = ""
+    created_at: datetime = _tz_datetime(default_factory=_utcnow)
+    last_success_at: datetime | None = _tz_datetime(default=None, nullable=True)
+
+
 class UserInvite(SQLModel, table=True):
     """Single-use link for a new account, or a password reset if `user_id` is set."""
 
@@ -185,12 +207,21 @@ class Notification(SQLModel, table=True):
     user_id: str = Field(index=True)
     # 'share' | 'ticket_request' | 'ticket_accepted' | 'ticket_declined'
     # | 'friend_request' | 'friend_accepted' | 'songs_ready' | 'song_reminder'
+    # | 'new_dates'
     type: str = ""
-    actor_id: str | None = None  # None for the news about songs
+    actor_id: str | None = None  # None for the news about songs and dates
     event_id: str | None = None
     request_id: str | None = None
     month: str | None = None  # 'YYYY-MM', only for the news about songs
+    payload: Any = Field(  # only for 'new_dates', see `tour_watch.py`
+        default=None,
+        sa_column=Column(
+            JSON(none_as_null=True).with_variant(JSONB(none_as_null=True), "postgresql"),
+            nullable=True,
+        ),
+    )
     read: bool = False
+    push_pending: bool = False  # not yet looked at by `push.py`
     created_at: datetime = _tz_datetime(default_factory=_utcnow)
 
 
@@ -247,6 +278,22 @@ class ArtistFollow(SQLModel, table=True):
     user_id: str = Field(primary_key=True, index=True)
 
 
+class TourWatch(SQLModel, table=True):
+    """What `tour_watch.py` knows about the dates of a followed artist."""
+
+    __tablename__ = "tour_watch"
+
+    artist_id: uuid.UUID = Field(primary_key=True)
+    search_name: str = ""  # searched on Eventim; another one starts over
+    # Eventim id → {"date", "place"}, kept when a date disappears.
+    known: dict = Field(sa_column=Column(JSON().with_variant(JSONB, "postgresql")))
+    exact: bool = False  # Eventim knows an artist of exactly this name
+    checked_at: datetime | None = _tz_datetime(default=None, nullable=True)  # None: no baseline
+    next_check_at: datetime = _tz_datetime(default_factory=_utcnow)
+    failures: int = 0  # in a row
+    claim: str | None = None  # the check that is running
+
+
 class UserKv(SQLModel, table=True):
     """Per-account client state (ratings, notifications, location settings)."""
 
@@ -295,6 +342,17 @@ class SetlistCache(SQLModel, table=True):
     fetched_at: datetime = _tz_datetime(default_factory=_utcnow)
 
 
+class CityLocation(SQLModel, table=True):
+    """Coordinates of a city (`geocoding.py`). `lat` is None if it was not found."""
+
+    __tablename__ = "city_locations"
+
+    key: str = Field(primary_key=True)  # `catalogue.name_key` of the city
+    lat: float | None = None
+    lon: float | None = None
+    searched_at: datetime = _tz_datetime(default_factory=_utcnow)
+
+
 # ── Column migration ──────────────────────────────────────────────────────────
 
 
@@ -302,13 +360,20 @@ def add_missing_columns(connection) -> None:
     """Add columns introduced after a table was first created (`create_all` only
     creates missing tables). Works on SQLite and PostgreSQL."""
     inspector = inspect(connection)
-    uuid_type = "UUID" if connection.dialect.name == "postgresql" else "CHAR(32)"
+    postgresql = connection.dialect.name == "postgresql"
+    uuid_type = "UUID" if postgresql else "CHAR(32)"
     for table, column, sql_type in (
         ("artists", "logo_mono_id", uuid_type),
         ("artists", "setlistfm_mbid", "VARCHAR"),
+        ("venues", "lat", "DOUBLE PRECISION"),
+        ("venues", "lon", "DOUBLE PRECISION"),
+        ("venues", "geo_source", "VARCHAR"),
+        ("venues", "geo_searched_at", "TIMESTAMP WITH TIME ZONE" if postgresql else "DATETIME"),
         ("events", "owner_id", "VARCHAR"),
         ("images", "owner_id", "VARCHAR"),
         ("notifications", "month", "VARCHAR"),
+        ("notifications", "payload", "JSONB" if postgresql else "JSON"),
+        ("notifications", "push_pending", "BOOLEAN DEFAULT FALSE NOT NULL"),
         ("users", "first_name", "VARCHAR DEFAULT '' NOT NULL"),
         ("users", "last_name", "VARCHAR DEFAULT '' NOT NULL"),
         ("users", "avatar_id", uuid_type),

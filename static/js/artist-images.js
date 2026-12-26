@@ -84,7 +84,7 @@ async function onClick(e) {
     const res = await fetch(fileUrl(btn.dataset.url));
     if (!res.ok) throw new Error((await res.json()).error);
     const blob = await res.blob();
-    const file = new File([blob], blob.type === 'image/png' ? 'bild.png' : blob.type === 'image/webp' ? 'bild.webp' : 'bild.jpg', { type: blob.type });
+    const file = new File([blob], 'bild', { type: blob.type });
     // Inzwischen kann die Karte eines anderen Artists offen oder alles zu sein.
     if (run === _run && document.getElementById('artist-detail-modal').classList.contains('open')) _onPick(btn.dataset.slot, file);
   } catch (err) {
@@ -111,7 +111,7 @@ export async function readClipboardImage() {
   }
   for (const item of items) {
     const type = item.types.find(t => t.startsWith('image/'));
-    if (type) return new File([await item.getType(type)], `bild.${type.split('/')[1]}`, { type });
+    if (type) return new File([await item.getType(type)], 'bild', { type });
   }
   showAlert('In der Zwischenablage ist kein Bild. Halte das Bild im Browser gedrückt und wähle „Bild kopieren“.');
   return null;

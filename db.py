@@ -6,9 +6,12 @@ that depends on being a member of one) and `upgrade.py` (schema and data upgrade
 """
 
 import glob
+import json
 import os
 import secrets
 import shutil
+import threading
+import time
 import uuid
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator
@@ -18,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import and_, delete, func, or_, text, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlmodel import Session, create_engine, select
 
 from concert import Artist, Concert, Event, Festival, Tour, Venue
@@ -335,10 +338,10 @@ def event_images(ev: Event) -> set[str]:
     return {i for i in (ev.poster, getattr(ev, "logo", None)) if i}
 
 
-def _readable_image(s: Session, uid: uuid.UUID, user_id: str) -> Image | None:
-    """The image if `user_id` uploaded it, or it is a profile picture, used in
-    the artist catalogue, in an event the account is a member of or in an event
-    that a friend shows in the friends' feed."""
+def _readable(uid: uuid.UUID, user_id: str):
+    """Condition for `Image`: `user_id` uploaded it, or it is a profile picture,
+    used in the artist catalogue, in an event the account is a member of or in an
+    event that a friend shows in the friends' feed."""
     in_event = (
         select(EventRow.id)
         .join(EventMember, EventMember.event_id == EventRow.id)
@@ -355,12 +358,10 @@ def _readable_image(s: Session, uid: uuid.UUID, user_id: str) -> Image | None:
         .exists()
     )
     is_avatar = select(User.id).where(User.avatar_id == uid).exists()
-    return s.exec(
-        select(Image).where(
-            Image.id == uid,
-            or_(Image.owner_id == user_id, is_avatar, in_catalogue(uid), in_event),
-        )
-    ).first()
+    return and_(
+        Image.id == uid,
+        or_(Image.owner_id == user_id, is_avatar, in_catalogue(uid), in_event),
+    )
 
 
 def in_catalogue(image_id):
@@ -381,8 +382,8 @@ def require_images(s: Session, user_id: str, image_ids: Iterable[str]) -> None:
     """Refuse references to images the account cannot read itself. Profile
     pictures cannot be reused, because they are deleted when replaced."""
     for image_id in image_ids:
-        image = _readable_image(s, uuid.UUID(image_id), user_id)
-        if not image or image.kind == "avatar":
+        kind = s.exec(select(Image.kind).where(_readable(uuid.UUID(image_id), user_id))).first()
+        if kind is None or kind == "avatar":
             raise ApiError(400, "Unbekanntes Bild")
 
 
@@ -396,12 +397,96 @@ def create_image(
     return str(img.id)
 
 
-def get_image(img_id: str, user_id: str) -> Image | None:
+def get_image_info(img_id: str, user_id: str) -> Any:
+    """`id`, `mime` and `size` of an image the account may see, without reading the
+    image itself; else None."""
     uid = str_to_uuid(img_id)
     if not uid:
         return None
     with session() as s:
-        return _readable_image(s, uid, user_id)
+        return s.exec(
+            select(Image.id, Image.mime, func.length(Image.data).label("size")).where(
+                _readable(uid, user_id)
+            )
+        ).first()
+
+
+def get_image(img_id: str) -> bytes | None:
+    """The content; whether the account may see it is up to `get_image_info()`."""
+    with session() as s:
+        return s.exec(select(Image.data).where(Image.id == str_to_uuid(img_id))).first()
+
+
+# ── Unused images ─────────────────────────────────────────────────────────────
+# Images are uploaded before the event or artist using them is saved, and stay
+# behind when they are replaced. An image is deleted once nothing has used it for
+# IMAGE_GRACE. Since when that is, `delete_unused_images()` notes itself: the age
+# of the image says nothing about it, and an open editor may still refer to an
+# image that somebody else just replaced.
+
+# Every column that refers to an image. A missing one would lose images, so a
+# test compares this list with the tables.
+IMAGE_COLUMNS = (
+    EventRow.poster_id,
+    EventRow.logo_id,
+    ArtistRow.logo_id,
+    ArtistRow.photo_id,
+    ArtistRow.logo_mono_id,
+    User.avatar_id,
+)
+IMAGE_GRACE = timedelta(days=7)
+_TIDY_INTERVAL = 24 * 60 * 60  # seconds
+_UNUSED_SINCE = "unused_images"  # row in `app_secrets`: image id → time, as JSON
+
+_tidy_lock = threading.Lock()
+_tidied_at: float | None = None
+
+
+def _unused():
+    return and_(*(Image.id.not_in(select(c).where(c.is_not(None))) for c in IMAGE_COLUMNS))
+
+
+def delete_unused_images() -> int:
+    """Note which images are unused, delete those that have been for long enough."""
+    now = utcnow()
+    with write_session() as s:
+        row = s.get(AppSecretRow, _UNUSED_SINCE)
+        since = json.loads(row.value) if row else {}
+        unused = {str(i) for i in s.exec(select(Image.id).where(_unused()))}
+        due = [
+            uuid.UUID(i)
+            for i in unused
+            if i in since and datetime.fromisoformat(since[i]) <= now - IMAGE_GRACE
+        ][:500]
+        deleted = 0
+        if due:
+            deleted = s.execute(
+                delete(Image).where(
+                    Image.id.in_(due), Image.created_at <= now - IMAGE_GRACE, _unused()
+                )
+            ).rowcount
+            unused = {str(i) for i in s.exec(select(Image.id).where(_unused()))}
+        noted = {i: since.get(i, now.isoformat()) for i in sorted(unused)}
+        if noted != since:
+            s.merge(AppSecretRow(name=_UNUSED_SINCE, value=json.dumps(noted)))
+    return deleted
+
+
+def tidy_images() -> None:
+    """`delete_unused_images()` at most once a day; called at the start, after the
+    upgrade, and with uploads. A failure must not get in the way of either."""
+    global _tidied_at
+    with _tidy_lock:
+        if _tidied_at is not None and time.monotonic() - _tidied_at < _TIDY_INTERVAL:
+            return
+        _tidied_at = time.monotonic()
+    try:
+        deleted = delete_unused_images()
+    except (SQLAlchemyError, ValueError) as e:
+        print(f"[db] Unbenutzte Bilder konnten nicht geprüft werden: {type(e).__name__}")
+        return
+    if deleted:
+        print(f"[db] Unbenutzte Bilder gelöscht: {deleted}")
 
 
 # ── CRUD: key-value stores ────────────────────────────────────────────────────
@@ -858,6 +943,7 @@ def storage_info() -> dict:
                 select(Image.owner_id, func.count(), size).group_by(Image.owner_id)
             )
         }
+        unused = s.exec(select(func.count(), size).where(_unused())).one()
         events = dict(
             s.exec(select(EventMember.user_id, func.count()).group_by(EventMember.user_id)).all()
         )
@@ -867,6 +953,7 @@ def storage_info() -> dict:
                 "count": sum(c for c, _ in images.values()),
                 "bytes": sum(b for _, b in images.values()),
             },
+            "unused_images": {"count": unused[0], "bytes": int(unused[1])},
             "free_bytes": free,
             "copies": copies,
             "accounts": [

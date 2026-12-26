@@ -26,6 +26,21 @@ Der Host-Port ist in `config.yaml` (`ports: 5000/tcp: 8069`) fest verdrahtet und
 nicht über die Add-on-Optionen änderbar. Für einen anderen Port muss dieser Wert
 im Repository angepasst werden.
 
+### In ein Dashboard einbetten
+
+Lege unter **Einstellungen → Dashboards** ein Dashboard vom Typ **Webseite** an
+oder füge einem Dashboard eine **Webseiten-Karte** hinzu, jeweils mit der Adresse
+der App. Du meldest dich darin einmal an. Das klappt unter zwei Bedingungen:
+
+- **Gleicher Hostname oder gleiche Domain:** zum Beispiel
+  `homeassistant.local:8123` und `homeassistant.local:8069`, oder
+  `ha.example.com` und `konzerte.example.com`. Sonst bleibt die App bei der
+  Anmeldung stehen. Bei DynDNS-Anbietern wie DuckDNS zählen zwei eigene Namen
+  (`a.duckdns.org` und `b.duckdns.org`) als verschiedene Domains; nimm dort einen
+  Namen mit zwei Ports.
+- **Beide über HTTPS oder beide über HTTP:** Öffnest du Home Assistant über
+  HTTPS, braucht auch die App eine HTTPS-Adresse.
+
 ## Konfiguration
 
 | Option | Beschreibung |
@@ -82,6 +97,17 @@ pro Tag verbraucht, lehnt YouTube weitere bis zum nächsten Tag ab.
   zusammenführen darf nur der Admin.
 - Events werden nur innerhalb der App mit vorhandenen Konten geteilt. Die früheren
   Einladungslinks zu Events (`/invite/…`) gibt es nicht mehr.
+
+### Push-Benachrichtigungen
+
+- Jede Person schaltet sie in der App unter **Mein Konto** pro Gerät ein und wählt,
+  worüber sie informiert werden möchte. Neue Termine und Songs kommen nur zwischen
+  9 und 21 Uhr.
+- Das geht nur über die HTTPS-Adresse, nicht über `http://<HA-HOST>:8069`. Auf
+  iPhone und iPad muss die App außerdem auf dem Home-Bildschirm liegen (Teilen →
+  „Zum Home-Bildschirm“, ab iOS 16.4).
+- Der Inhalt ist verschlüsselt. Die Push-Dienste von Google, Apple, Mozilla und
+  Microsoft sehen nur, dass und wann eine Nachricht kommt.
 
 ### PostgreSQL verwenden
 

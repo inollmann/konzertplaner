@@ -10,6 +10,7 @@
 import { state, getEvent } from './state.js';
 import { fetchAuthStatus, writesRunning } from './auth.js';
 import { showAlert } from './ui.js';
+import { shrinkImage } from './image-resize.js';
 
 const STATUS_TEXT = {
   403: 'Dafür fehlt dir die Berechtigung.',
@@ -96,7 +97,7 @@ export async function handleEventError(err, hint = '') {
 /**
  * Load all server data in parallel into `state`: events, known bands/venues
  * and the artist/venue catalogue. Also pulls the syncable client-state
- * blobs (ratings, notifications, location, venue geocoding cache) from the
+ * blobs (ratings, notifications, location) from the
  * KV store; on first ever sync (key missing server-side) the existing
  * localStorage value is uploaded so existing users don't lose their data.
  */
@@ -107,7 +108,6 @@ export async function fetchAll() {
     syncKv('ratings', 'kp-ratings', 'ratings'),
     syncKv('notifications', 'kp-notifs', 'notifications'),
     syncKv('location', 'kp-location', 'locationSettings'),
-    syncKv('venueCache', 'kp-venue-cache'),
   ]);
 }
 
@@ -119,8 +119,7 @@ export async function fetchAll() {
  * authoritative server value.
  * @param {string} kvKey     server key ('ratings' | 'notifications' | …)
  * @param {string} lsKey     localStorage key ('kp-ratings' | …)
- * @param {string} [stateKey] field on `state` to write (omit for pure
- *                           localStorage-backed caches like venueCache)
+ * @param {string} stateKey field on `state` to write
  */
 async function syncKv(kvKey, lsKey, stateKey) {
   if (!state.user) return; // erst nach adoptAccount(), sonst fremde Werte
@@ -130,7 +129,7 @@ async function syncKv(kvKey, lsKey, stateKey) {
     if (r.status === 404) {
       const lsVal = JSON.parse(localStorage.getItem(lsKey) || 'null');
       if (lsVal !== null) {
-        if (stateKey) state[stateKey] = lsVal;
+        state[stateKey] = lsVal;
         saveKv(kvKey, lsVal);
       }
       return;
@@ -138,7 +137,7 @@ async function syncKv(kvKey, lsKey, stateKey) {
     if (!r.ok) return;
     const serverVal = await r.json();
     if (kvBusy(kvKey)) return;
-    if (stateKey) state[stateKey] = serverVal;
+    state[stateKey] = serverVal;
     localStorage.setItem(lsKey, JSON.stringify(serverVal));
   } catch (e) {
     // network/server error: keep localStorage value already in state
@@ -472,25 +471,25 @@ export async function toggleFollow(artistId, follow) {
 }
 
 /**
- * Upload an artist logo/photo blob and return the stored filename.
+ * Bild verkleinern und hochladen. Den Typ erkennt der Server am Inhalt.
+ * @param {string} url
+ * @param {'poster'|'logo'} field Name des Formularfelds
  * @param {Blob} blob
- * @param {string|null} [artistName] human-readable name for the file
- * @param {string} [imgType='logo'] 'logo' | 'photo' | 'logo-mono'
- * @param {string} [filename] explicit filename (canvas Blobs have none);
- *   falls back to `blob.name` then 'upload.png'. A named extension is
- *   required — the backend's allowed_file() rejects extensionless blobs.
- * @returns {Promise<string|null>} filename, or null if no blob was given
+ * @param {import('./image-resize.js').ImageUse} use
+ * @param {Record<string, string>} [extra] weitere Formularfelder
+ * @returns {Promise<string>} ID des Bildes
  */
-export async function uploadArtistImg(blob, artistName = null, imgType = 'logo', filename = undefined) {
-  if (!blob) return null;
-  // `Blob` has no `name` (only `File` does); cast so the fallback works for
-  // File uploads while canvas Blobs pass an explicit filename.
-  const name = /** @type {any} */ (blob).name;
-  const fd = new FormData(); fd.append('logo', blob, filename || name || 'upload.png');
-  if (artistName) fd.append('artist', artistName);
-  fd.append('type', imgType);
-  const r = await fetch('/api/upload-logo', { method: 'POST', body: fd });
-  const data = await r.json().catch(() => null);
-  if (!r.ok) throw new ApiError(data?.error || STATUS_TEXT[r.status] || 'Upload fehlgeschlagen.', r.status);
-  return data.id;
+export async function uploadImage(url, field, blob, use, extra = {}) {
+  const form = new FormData();
+  form.append(field, await shrinkImage(blob, use), 'bild');
+  for (const [key, value] of Object.entries(extra)) form.append(key, value);
+  return (await apiCall(url, 'POST', form)).id;
 }
+
+/**
+ * Logo oder Foto eines Künstlers hochladen.
+ * @param {Blob} blob
+ * @param {'logo'|'photo'|'logo-mono'} [type]
+ * @returns {Promise<string>} ID des Bildes
+ */
+export const uploadArtistImg = (blob, type = 'logo') => uploadImage('/api/upload-logo', 'logo', blob, type, { type });

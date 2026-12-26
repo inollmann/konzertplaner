@@ -34,6 +34,7 @@ import * as map       from './map.js';
 import * as news      from './news.js';
 import * as notifs    from './notifications.js';
 import * as notifSync from './notif-sync.js';
+import * as push      from './push.js';
 import * as ratings   from './ratings.js';
 import * as road      from './road.js';
 import * as session   from './session.js';
@@ -51,7 +52,7 @@ const w = /** @type {any} */ (window);
 
 for (const [name, mod] of Object.entries({
   access, accounts, admin, api, artistImages, auth, avatar, avatarEditor, calendar, catalogues, editor, eventim, favourites, filters, friends,
-  icons, list, logoEditor, map, news, notifs, notifSync, ratings, road, session, setlists, sharing, shows, songs, state, theme, tools, ui, yearStrip,
+  icons, list, logoEditor, map, news, notifs, notifSync, push, ratings, road, session, setlists, sharing, shows, songs, state, theme, tools, ui, yearStrip,
 })) {
   for (const [exportName, value] of Object.entries(mod)) {
     w[exportName] = value;

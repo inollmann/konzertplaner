@@ -13,6 +13,7 @@ konzertplaner/
 ├── catalogue.py       Künstler- und Venue-Katalog ohne Duplikate
 ├── setlists.py        Setlists von setlist.fm (Regeln und Abruf)
 ├── songs.py           Song des Monats und Suche nach dem YouTube-Video
+├── push.py            Push-Benachrichtigungen (Web Push): Verschlüsselung, Abos, Versand
 ├── services.py        Abrufe und Zwischenspeicher für externe Dienste
 ├── validation.py      Prüfung aller Eingaben
 ├── concert.py         Datenmodelle (Tour/Festival/Concert/Artist/Venue)
@@ -27,7 +28,7 @@ konzertplaner/
 ├── tests/             pytest (Unit) + Playwright E2E
 ├── .github/workflows/ CI (ruff, pytest, tsc, vitest, e2e, docker build)
 ├── pyproject.toml     uv/Dev-Abhängigkeiten
-├── requirements.txt   Docker-Abhängigkeiten
+├── requirements.txt   Abhängigkeiten für Docker und Add-on (aus uv.lock erzeugt)
 ├── repository.yaml    Home-Assistant-Add-on-Repository
 ├── Dockerfile / docker-compose.yml
 ├── AGENTS.md          Architektur-Doku (autoritativ)
@@ -130,6 +131,17 @@ Ein Rechnungskonto ist nicht nötig, Kosten entstehen nicht: Sind die 100 Suchen
 
 ---
 
+## Push-Benachrichtigungen
+
+Unter **Mein Konto → Push-Benachrichtigungen** meldet sich ein Gerät auch dann, wenn die App geschlossen ist: bei neuen Terminen, Ticket-Anfragen, geteilten Events, Freundschaftsanfragen und beim Song des Monats. Jede Art lässt sich abschalten. Neue Termine und Songs kommen nur zwischen 9 und 21 Uhr (deutsche Zeit).
+
+- Voraussetzung sind eine aktive Anmeldung und der Aufruf über **HTTPS**. Auf iPhone und iPad (ab iOS 16.4) muss die App auf dem Home-Bildschirm liegen.
+- Zu konfigurieren ist nichts, das Schlüsselpaar des Servers entsteht von selbst und liegt in der Datenbank.
+- Der Server braucht ausgehenden Zugriff auf die Push-Dienste der Browser (Google, Mozilla, Apple, Microsoft). Die Nachrichten sind Ende-zu-Ende verschlüsselt, die Dienste sehen nur, dass und wann eine kommt.
+- Abmelden, Entfernen des Geräts und Passwortwechsel beenden Push auf den betroffenen Geräten.
+
+---
+
 ## Upgrade von einer älteren Version (PostgreSQL → SQLite)
 
 Frühere Versionen nutzten standardmäßig PostgreSQL (Docker Compose mit `db`-Service).
@@ -180,7 +192,10 @@ So übernimmst du bestehende PostgreSQL-Daten:
 
 ### Import/Export
 - Export als HTML, CSV oder iCal (.ics)
-- Backup (vollständiges JSON) / Restore
+- Backup / Restore als eine JSON-Datei: eigene Events samt Bildern, Künstler, Venues, Bewertungen und Einstellungen (ohne Profilbilder)
+  - Lässt sich auf einem frischen Server einlesen; mehrfaches Einlesen legt nichts doppelt an
+  - Bei vorhandenen Events und Künstlern werden nur fehlende Bilder und Angaben ergänzt; Bewertungen aus dem Backup ersetzen abweichende
+  - Ältere Backups (Version 1 bis 3) bleiben lesbar, enthalten aber keine Bilder
 - Statistiken (Konzerte, Ausgaben, etc.)
 
 ### Design & Anpassung

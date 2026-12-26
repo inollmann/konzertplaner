@@ -322,7 +322,7 @@ def test_get_venues_query(client):
 def test_put_convert_tour_to_festival_and_back(client):
     poster = client.post(
         "/api/upload-poster",
-        data={"poster": (io.BytesIO(b"x"), "p.png")},
+        data={"poster": (io.BytesIO(b"GIF89a"), "p.png")},
         content_type="multipart/form-data",
     ).get_json()["id"]
     eid = client.post(

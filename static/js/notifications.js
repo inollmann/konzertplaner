@@ -1,11 +1,12 @@
 // ══════════════════════════════════════════════════════════════════════
-// notifications.js — Glocke mit Zähler und Liste, Termin-Suche für Favoriten
+// notifications.js — Glocke mit Zähler und Liste
 //
 // Die Liste mischt zwei Quellen nach Datum:
-//   • `state.serverNotifs`: geteilte Events und Ticket-Anfragen, geladen von
+//   • `state.serverNotifs`: geteilte Events, Ticket-Anfragen und neue Termine
+//     gefolgter Artists (`new_dates`, gefunden vom Server), geladen von
 //     notif-sync.js; Anfragen lassen sich direkt beantworten.
-//   • `state.notifications`: neue Termine gefolgter Artists. Die findet
-//     `checkFavArtistEvents` alle 30 min im Browser; gespeichert werden sie in
+//   • `state.notifications`: ältere Hinweise auf neue Termine, die noch der
+//     Browser gefunden hat. Neue kommen nicht hinzu; gespeichert sind sie in
 //     localStorage (`kp-notifs`, höchstens 50) und im KV-Speicher.
 // ══════════════════════════════════════════════════════════════════════
 
@@ -24,9 +25,11 @@ import { eventimId } from './event-convert.js';
 import { pop } from './motion.js';
 
 let _notifImportData = null;
-let _lastEventimCheck = {};
-let _pollInterval = null;
 let _lastUnread = 0;
+/** So viele neue Termine zeigt eine Benachrichtigung zuerst. */
+const SHOWN_DATES = 5;
+/** Benachrichtigungen, deren Termine alle gezeigt werden. @type {Set<string>} */
+const _expanded = new Set();
 
 /** Cap `state.notifications` to the most recent 50 and persist to localStorage
  *  (instant UI cache) plus the server KV store (debounced) for cross-device sync. */
@@ -99,6 +102,7 @@ export function notifTitle(n) {
     case 'friend_accepted': return `${who} hat deine Freundschaftsanfrage angenommen`;
     case 'songs_ready': return `Die Songs des Monats ${monthOnly(n.month)} sind da`;
     case 'song_reminder': return `Wähle deinen Song für ${monthOnly(n.month)}`;
+    case 'new_dates': return n.artist?.name || 'Neue Termine';
     default: return `Neuigkeit von ${who}`;
   }
 }
@@ -157,11 +161,33 @@ function serverRowHtml(n) {
   </div>`;
 }
 
-const favRowHtml = n => `
-    <button class="unstyled notif-item ${n.read?'':'unread'}" type="button" data-notif-id="${esc(n.id)}" data-source="fav">
-      <div class="notif-artist">${icon('star-filled')} ${esc(n.artistName)}</div>
-      <div class="notif-event">${icon('calendar')} ${n.date?fmtDateShort(n.date):'?'} · ${esc(n.venue||'')}${n.city?', '+esc(n.city):''}</div>
+const dateHtml = d => `${icon('calendar')} ${d.date?fmtDateShort(d.date):'?'} · ${esc(d.venue||'')}${d.city?', '+esc(d.city):''}`;
+
+const datesItemHtml = (n, source, body) => `<div class="notif-item notif-server ${n.read?'':'unread'}" data-notif-id="${esc(n.id)}" data-source="${source}">
+    <div class="notif-body">${body}</div>
+  </div>`;
+
+/** Artist und ein Termin; die ganze Zeile öffnet ihn. */
+const oneDateHtml = (artist, d) => `<button class="unstyled notif-open" type="button" data-date-index="0">
+      <span class="notif-artist">${icon('star-filled')} ${esc(artist)}</span>
+      <span class="notif-event">${dateHtml(d)}</span>
     </button>`;
+
+/** Neue Termine eines Artists; mehrere sind einzeln anklickbar. */
+function newDatesRowHtml(n) {
+  const dates = n.dates || [];
+  if (dates.length === 1) return datesItemHtml(n, 'server', oneDateHtml(notifTitle(n), dates[0]));
+  // Eine einzelne weitere Zeile braucht genauso viel Platz wie der Knopf dafür.
+  const shown = _expanded.has(n.id) || dates.length <= SHOWN_DATES + 1 ? dates : dates.slice(0, SHOWN_DATES);
+  const more = (n.total || dates.length) - shown.length;
+  const line = (attrs, html) => `<button class="unstyled notif-open" type="button" style="padding:4px 0" ${attrs}><span class="notif-event">${html}</span></button>`;
+  return datesItemHtml(n, 'server', `<div class="notif-artist">${icon('star-filled')} ${esc(notifTitle(n))}</div>
+      ${shown.map((d, i) => line(`data-date-index="${i}"`, dateHtml(d))).join('')}
+      ${more <= 0 ? '' : shown.length < dates.length ? line('data-all-dates', `und ${more} weitere`)
+        : `<div class="notif-event">und ${more} weitere</div>`}`);
+}
+
+const favRowHtml = n => datesItemHtml(n, 'fav', oneDateHtml(n.artistName, n));
 
 /** Liste in `#notif-list` zeichnen, neueste zuerst. */
 export function renderNotifPanel() {
@@ -169,7 +195,7 @@ export function renderNotifPanel() {
   el.onclick = onPanelClick;
   const rows = mergeNotifs(state.serverNotifs, state.notifications);
   el.innerHTML = rows.length
-    ? rows.map(({ source, n }) => (source === 'server' ? serverRowHtml(n) : favRowHtml(n))).join('')
+    ? rows.map(({ source, n }) => (source === 'fav' ? favRowHtml(n) : n.type === 'new_dates' ? newDatesRowHtml(n) : serverRowHtml(n))).join('')
     : `<div class="empty-state"><div class="icon">${icon('bell')}</div><h3>Keine Benachrichtigungen</h3><p>Geteilte Events, Ticket-Anfragen, Freundschaftsanfragen und neue Termine gefolgter Artists erscheinen hier.</p></div>`;
 }
 
@@ -177,19 +203,58 @@ function onPanelClick(e) {
   const item = e.target.closest('[data-notif-id]');
   if (!item) return;
   const id = item.dataset.notifId;
-  if (item.dataset.source === 'fav') { onNotifClick(id); return; }
+  if (item.dataset.source === 'fav') {
+    if (e.target.closest('.notif-open')) onNotifClick(id);
+    return;
+  }
   const n = state.serverNotifs.find(x => x.id === id);
   if (!n) return;
+  if (n.type === 'new_dates') { onDatesClick(n, e.target); return; }
   markServerRead([id]);
   const friendBtn = e.target.closest('[data-friend-action]');
   if (friendBtn) friendAction(friendBtn.dataset.friendAction, friendBtn.dataset.user);
-  else if (isFriendNotif(n) && e.target.closest('.notif-open')) {
-    openFriendsTab();
-    if (n.type === 'songs_ready') openSongs(n.month);
-    else if (n.type === 'song_reminder') openNextSong();
-  }
+  else if (isFriendNotif(n) && e.target.closest('.notif-open')) openFriendNotif(n);
   else if (e.target.closest('[data-notif-merge]')) openMergeModal(id);
   else if (e.target.closest('.notif-open')) openNotifEvent(n);
+}
+
+function openFriendNotif(n) {
+  openFriendsTab();
+  if (n.type === 'songs_ready') openSongs(n.month);
+  else if (n.type === 'song_reminder') openNextSong();
+}
+
+/**
+ * Ziel einer angetippten Push-Nachricht öffnen. Was sich erst in der Liste
+ * beantworten oder auswählen lässt, öffnet die Liste.
+ * @param {string} id
+ */
+export async function openNotification(id) {
+  await loadNotifications();
+  const n = state.serverNotifs.find(x => x.id === id);
+  const inList = !n || (n.type === 'new_dates' ? n.dates?.length !== 1 : n.request?.status === 'pending');
+  if (inList) {
+    if (n) _expanded.add(n.id);
+    if (!isPanelOpen()) toggleNotifPanel();
+    return;
+  }
+  markServerRead([id]);
+  if (n.type === 'new_dates') openNotifEventModal(n.dates[0], n.artist?.name || '');
+  else if (isFriendNotif(n)) openFriendNotif(n);
+  else await openNotifEvent(n);
+}
+
+/** Klick auf einen neuen Termin oder „und N weitere“. @param {any} n @param {Element} target */
+function onDatesClick(n, target) {
+  const showAll = !!target.closest('[data-all-dates]');
+  if (showAll) _expanded.add(n.id);
+  markServerRead([n.id]);
+  if (showAll) { renderNotifPanel(); return; }
+  const index = /** @type {HTMLElement|null} */ (target.closest('[data-date-index]'))?.dataset.dateIndex;
+  const date = index && n.dates[Number(index)];
+  if (!date) return;
+  openNotifEventModal(date, n.artist?.name || '');
+  document.getElementById('notif-panel').classList.remove('open');
 }
 
 /** Event einer Benachrichtigung mit frischen Daten öffnen. @param {any} n */
@@ -279,42 +344,4 @@ export async function importNotifEvent() {
   closeModal('notif-event-modal');
   await fetchAll();
   window.dispatchEvent(new CustomEvent('datachange'));
-}
-
-/**
- * Install the 30-minute interval that polls followed artists' Eventim
- * concerts for new events. Idempotent: a no-op if already running.
- */
-export function startFavPolling() {
-  if (_pollInterval) return;
-  _pollInterval = setInterval(checkFavArtistEvents, 30*60*1000);
-}
-
-/**
- * For each followed artist with an Eventim name, fetch upcoming concerts
- * and push a notification for every productId not seen in the previous
- * pass. Also refreshes any open fav card's cached concerts. Errors per
- * artist are swallowed so one failure doesn't abort the rest.
- */
-export async function checkFavArtistEvents() {
-  const followed = state.artists.filter(a=>a.followed&&a.id&&(a.eventim_name||a.name));
-  for (const a of followed) {
-    const searchName = a.eventim_name||a.name;
-    try {
-      const r = await fetch(`/api/eventim/artist-events?name=${encodeURIComponent(searchName)}`);
-      const data = await r.json();
-      if (data.error||!data.concerts) continue;
-      const seen = _lastEventimCheck[a.id]||new Set();
-      const newC = data.concerts.filter(c=>c.productId&&!seen.has(c.productId));
-      if (newC.length && seen.size>0) {
-        newC.forEach(c=>{
-          state.notifications.push({id:`${a.id}-${c.productId}-${Date.now()}`,artistName:a.name,
-            concertName:c.name||'',date:c.date,city:c.city,venue:c.venue,link:c.link,read:false,created_at:new Date().toISOString(),concertData:c});
-        });
-        saveNotifications(); updateNotifBadge();
-        if (state.favCardState[a.id]) {state.favCardState[a.id].concerts=data.concerts;state.favCardState[a.id].loadedAt=Date.now();}
-      }
-      _lastEventimCheck[a.id] = new Set(data.concerts.map(c=>c.productId).filter(Boolean));
-    } catch(e){}
-  }
 }

@@ -2,6 +2,7 @@
 
 import re
 import shutil
+import struct
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import parse_qs, urlsplit
 
@@ -122,12 +123,23 @@ def test_static_and_api_return_401_json(anon, path):
         "/static/icon-180x180.png",
         "/static/icon-192x192.png",
         "/static/icon-512x512.png",
+        "/static/badge-96x96.png",
         "/api/auth/status",
         "/login",
     ],
 )
 def test_public_paths(anon, path):
     assert anon.get(path).status_code == 200
+
+
+def test_manifest_icons_are_public_and_have_the_stated_size(anon):
+    icons = anon.get("/static/manifest.json").get_json()["icons"]
+    assert {icon["purpose"] for icon in icons} == {"any", "maskable"}
+    for icon in icons:
+        response = anon.get(icon["src"])
+        assert (response.status_code, response.mimetype) == (200, icon["type"]), icon["src"]
+        width, height = struct.unpack(">II", response.data[16:24])  # PNG header
+        assert f"{width}x{height}" == icon["sizes"]
 
 
 def test_pages_redirect_with_next(anon):

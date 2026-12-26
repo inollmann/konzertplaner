@@ -527,10 +527,18 @@ def test_access_and_missing_key(web, accounts, monkeypatch):
     assert (refused.status_code, refused.get_json()["error"]) == (404, "Event nicht gefunden")
     assert (bob.get(url).status_code, bob.get(f"{url}?concert_id=x").status_code) == (404, 404)
     status = "/api/auth/status"
-    assert bob.get(status).get_json()["features"] == {"setlists": True, "songs": True}
+    assert bob.get(status).get_json()["features"] == {
+        "setlists": True,
+        "songs": True,
+        "push": True,
+    }
     monkeypatch.setenv("SETLISTFM_API_KEY", " ")
     assert bob.get(concert).status_code == 404
-    assert bob.get(status).get_json()["features"] == {"setlists": False, "songs": True}
+    assert bob.get(status).get_json()["features"] == {
+        "setlists": False,
+        "songs": True,
+        "push": True,
+    }
     bob.post("/api/auth/logout")
     assert bob.get(status).get_json()["features"] == {}
 

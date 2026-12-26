@@ -8,7 +8,7 @@ Local concert/tour planning app: Flask backend + vanilla-JS single-page frontend
 uv venv --python 3.13 && uv sync   # dev setup (uv is the package manager)
 uv run pre-commit install          # once after clone — activates .git/hooks/pre-commit
 python main.py                     # server on http://localhost:5000, debug=True
-# or: docker compose up --build    # uses requirements.txt, NOT pyproject.toml
+# or: docker compose up --build    # uses requirements.txt, generated from uv.lock
 ```
 
 Python **3.13** required (uses `str | None`, `dict[str, ...]`). No `.env`, no config files.
@@ -47,16 +47,21 @@ The available project skills are stored in `.agents/skills`.
 - `songs.py` — song of the month: matching the YouTube video, picks, visibility for friends (see "Song of the month" below).
 - `services.py` — shared by `setlists.py` and `songs.py`: requests without redirects, pacing, short-lived cache, MusicBrainz.
 - `artist_images.py` — logo/photo suggestions from TheAudioDB and Deezer; also proxies the images (allowlisted addresses only, no redirects).
+- `delivery.py` — security headers (CSP), gzip and cache headers for all answers, `frontend_version()`. A new external host must be added to `CONTENT_SECURITY_POLICY`. Answers containing secrets must be `no-store` or on `account_bp`/`admin_bp`, which keeps them uncompressed (BREACH). Embedding in other pages (Home Assistant dashboards) is allowed only with an active login, never for `/join`; it relies on the `SameSite=Lax` session cookie.
+- `eventim.py` — Eventim API: headers, primed shared session, parsing. Used by the `/api/eventim/*` routes and `tour_watch.py`.
+- `tour_watch.py` — daemon thread that looks for new Eventim dates of followed artists (about every 6 h per artist) and creates `new_dates` notifications. State and claims are in table `tour_watch`; the first successful check is only a baseline. `KP_TOUR_WATCH=0` turns it off; it never starts with `KP_TESTING=1` or in the reloader's parent process. Never hold a DB session during the request.
+- `push.py` — Web Push: encryption and VAPID (only `cryptography`), subscriptions, daemon thread that sends (see "Push" below). Same start rules as `tour_watch.py`.
 - `catalogue.py` — artists and venues without duplicates. `Names` is the pure matching part; `canonicalise()` runs on every event write.
+- `geocoding.py` — coordinates of venues (`venues.lat/lon/geo_source`) and cities (`city_locations`), shared by all accounts. The only place that asks Nominatim, never the browser (1 request per 1.1 s, at most 2 waiting threads, otherwise 429). "Not found" is kept for 30 days, failures are not. `geo_source = 'removed'`: marker deleted by hand, never searched again. Merging prefers `manual`; a new name drops searched coordinates, a new city drops all.
 - `upgrade.py` — `init_db()`: backup, schema and data upgrade, import of legacy JSON.
-- `models.py` — SQLModel tables: `Image`, `EventRow` (polymorphic, JSONB `attrs`), `ArtistRow`, `VenueRow`, `CatalogueAlias`, `User`, `UserSession`, `UserInvite`, `EventMember`, `EventTag`, `TicketRequest`, `Notification`, `ArtistFollow`, `UserKv`, `SongPick`, `SongHeard`, `SetlistCache`, `AppSecretRow`; legacy, read only by the upgrade: `KvRow`, `EventShare`. Plus `add_missing_columns()`.
-- `static/` — SPA, **no build step**: `index.html` + ES modules under `static/js/` + `style.css`. Served as-is by Flask. Leaflet.js (map) loaded via CDN. Entry point is `static/js/main.js` (`<script type="module">`); inline `onclick` handlers resolve via `globals.js` which assigns all module exports to `window`.
+- `models.py` — SQLModel tables: `Image`, `EventRow` (polymorphic, JSONB `attrs`), `ArtistRow`, `VenueRow`, `CatalogueAlias`, `User`, `UserSession`, `PushSubscription`, `UserInvite`, `EventMember`, `EventTag`, `TicketRequest`, `Notification`, `ArtistFollow`, `TourWatch`, `UserKv`, `SongPick`, `SongHeard`, `SetlistCache`, `CityLocation`, `AppSecretRow`; legacy, read only by the upgrade: `KvRow`, `EventShare`. Plus `add_missing_columns()`.
+- `static/` — SPA, **no build step**: `index.html` + ES modules under `static/js/` + `style.css`. Served as-is by Flask. Leaflet and Three.js are in `static/vendor/<name>-<version>/` and are loaded on demand by `vendor.js`. Entry point is `static/js/main.js` (`<script type="module">`); inline `onclick` handlers resolve via `globals.js` which assigns all module exports to `window`.
 
 ### Frontend module structure (`static/js/`)
 
 | Module | Responsibility |
 |---|---|
-| `main.js` | Boot, initial fetch, cross-module re-render event orchestration (`tabchange`, `filterchange`, `ratingchange`, `showsfilterchange`) |
+| `main.js` | Boot, initial fetch, cross-module re-render event orchestration (events: see "Cross-module communication" below) |
 | `globals.js` | Window shim — imports all module exports and assigns them to `window` for inline `onclick` handlers |
 | `update.js` | Classic script in `<head>`, no imports: registers the service worker and reloads the page once a new version took over (only while idle) |
 | `auth.js` | Must be imported first: wraps `window.fetch` (401 + `X-KP-Auth` → `/login`) |
@@ -66,10 +71,12 @@ The available project skills are stored in `.agents/skills`.
 | `sharing.js` | Sharing events, ticket requests, merging duplicates, removing from the own list, personal note |
 | `avatar.js` | The only place that renders people: round avatars, single or stacked per concert |
 | `avatar-editor.js` | Choose, crop and upload the profile picture |
-| `notif-sync.js` | Polls `/api/notifications` (60 s, visible tab only), reloads events on news |
+| `notif-sync.js` | Polls `/api/notifications` (60 s, visible tab only), reloads events on news; without a login it only fetches new dates |
+| `push.js` | Push on this device: settings in "Mein Konto", keeps browser and server in step (`syncPush`), click target from the URL |
 | `admin.js` | "Datenbank" modal: sizes, merging duplicate catalogue entries |
 | `state.js` | Central mutable `state` object (avoids ES module read-only binding limitation) + `getEvent(id)` + `today` |
 | `utils.js` | Pure helpers: `esc`, `localIso`, `parseDate`, `fmtDate*`, `fmtPrice`, `dlBlob`, `eventLatestDate`, `eventEarliestDate`, `pipColor`, `venueMapHtml` |
+| `icons.js` | Lucide icon sprite and `icon(name)`; use it instead of emoji or unicode glyphs |
 | `nav.js` | Floating navigation (`plans/navigation.md`): moves menu and bell between header and rail, hides the phone bar behind the on-screen keyboard |
 | `motion.js` | Building blocks for transitions (`glide`, `flip`, `expand`, `resize`, `slideIn`, `play`, `pop`; spec: `plans/animationen.md`). Knows nothing about the app; without `Element.animate` or with reduced motion only the end state applies |
 | `theme.js` | Runtime theming, color presets, design panel |
@@ -79,25 +86,32 @@ The available project skills are stored in `.agents/skills`.
 | `list.js` | Event list rendering, tour/festival cards, detail panel |
 | `ratings.js` | Rating storage, rating bars, artist rating summaries |
 | `calendar.js` | Month-grid calendar view |
-| `timeline.js` | Epoch-based virtualized horizontal timeline |
+| `road.js` | Timeline as a 3D road (Three.js) in the calendar tab: depth is time, one scroll step is about one day |
 | `friends.js` | "Freunde" tab: people and requests, merged feed of the friends' events, read-only event view |
 | `setlists.js` | Setlists per concert in the detail panel; keeps its state across re-renders |
 | `songs.js` | Song of the month in the "Freunde" tab: cards, click-to-load player (redrawing never touches a playing video), picker |
 | `news.js` | One-time popup per account for new core features: append an entry to `NEWS`, never change an `id` |
 | `year-strip.js` | Year timeline below calendar and road, drawn by `renderCalendar()` |
-| `map.js` | Leaflet map, geocoding, `resetMap()` (extracted from duplicated code) |
+| `map.js` | Leaflet map: draws known positions, then asks the server for missing ones one by one (`mapRun` stops outdated runs); `knownCities()` / `geocodeCity()` for the favourites |
 | `shows.js` | Shows tab: one row per rated act or one card per show, histograms (spec: `plans/shows.md`) |
 | `event-editor.js` | Create/edit tour/festival modal, pill tags, concert blocks |
 | `catalogues.js` | Artist/venue catalogues, image upload |
+| `image-resize.js` | Shrinks images before the upload (`shrinkImage`); upload only through `uploadImage()` / `uploadArtistImg()` in `api.js` |
 | `artist-images.js` | Image suggestions in the artist card, reading an image from the clipboard |
+| `logo-editor.js` | Canvas editor for the monochrome artist logo (`logo_mono`): background removal, crop; never overwrites the original |
 | `favourites.js` | Favourite artists tab, Eventim artist lookup |
-| `notifications.js` | Notification badge/panel, background polling |
+| `notifications.js` | Notification badge/panel; `state.notifications` only holds old dates found by the browser, no new ones are added |
 | `eventim.js` | Eventim tour search, concert selection, import |
+| `event-convert.js` | Pure helpers: Eventim products to tour/festival payloads, conversion between tour and festival |
 | `tools.js` | Location settings, backup/restore, statistics, export (CSV/iCal/HTML) |
+| `backup.js` | Pure rules for backup/restore: file format (version 4, images embedded), recognising existing events, mapping ratings to new ids; the flow is in `tools.js` |
+| `vendor.js` | Loads Leaflet (map) and Three.js (road) when their tab is first opened, retries after a failure; `showNotice()` for the message in the affected area |
 | `types.d.ts` | Ambient type overrides (`getElementById` → `any`, `L` global for Leaflet) |
 | `tsconfig.json` | `checkJs: true` type checking config (at repo root) |
 
-**Cross-module communication**: Feature modules dispatch `window` custom events (`filterchange`, `tabchange`, `ratingchange`, `showsfilterchange`) instead of importing each other's render functions — this avoids circular imports. `main.js` listens and orchestrates re-renders.
+**Updating a library in `static/vendor/`**: new folder with the new version (the service worker caches it forever), change the path in `vendor.js`, raise `VENDOR_CACHE` in `service-worker.js`, keep the licence. `leaflet.css` must stay before `style.css`.
+
+**Cross-module communication**: Feature modules dispatch `window` custom events (`datachange` after any change to events or catalogue, `ratingchange`, `filterchange`, `listviewchange`, `showsfilterchange`, `tabchange`, `notifchange`, `profilechange`) instead of importing each other's render functions — this avoids circular imports. `main.js` listens and orchestrates re-renders; a few modules also listen themselves (`accounts.js`: `profilechange`, `catalogues.js`: `datachange`, `songs.js`: `tabchange`).
 
 ### Database (SQLite by default, PostgreSQL optional, via SQLModel)
 All data lives in one database — events, artists, venues, and images (BLOB/BYTEA). The app is **multi-worker safe** (no in-memory state; every request reads/writes the DB). `db.py` creates the engine at import; `init_db()` in `upgrade.py` creates missing tables and columns, and imports legacy JSON files on first boot if the DB is empty.
@@ -123,6 +137,7 @@ Specs: `plans/benutzerkonten.md`, overridden in part by `plans/multi-user-0.5.md
 - Personal: tags (`event_tags`), `note` (`event_members`), ratings and other kv values, `followed`. `comment` is shared.
 - Others see a person only as `{id, name, avatar}`. `name` is computed by `db.display_names()`; usernames are for admins only. Messages of ticket requests go only to sender and recipient.
 - **Friends** (`plans/freunde.md`): friends see each other's events in the feed, except those a member hid with the personal `event_members.friends_hidden`. Of a shared event a friend only sees the friends among its members, never notes, `comment`, other members, requests or tags of non-friends. `_readable_image` also allows posters/logos of such visible events.
+- Notifications are created only through `events.create_notification()`. The column `payload` holds the cleaned data of `new_dates`.
 - Single ratings are saved with `PATCH /api/kv/ratings` (changes only); a `PUT` replaces everything (backup restore).
 - Ratings are keyed by act name, so renames and merges must go through `db.edit_ratings()`.
 - Images are readable only if uploaded by the account, used in the artist catalogue or in an own event, or a profile picture. New image references are checked the same way.
@@ -140,28 +155,26 @@ Specs: `plans/benutzerkonten.md`, overridden in part by `plans/multi-user-0.5.md
 - `data/events.json` was the former events store; `load_events()` no longer exists — use `list_events()` from `events.py`.
 - Image uploads (`/api/upload-poster`, `/api/upload-logo`, `/api/upload-festival-logo`) now store bytes in the `images` table and return `{"id": "<uuid>"}`. The frontend uses the UUID as the `poster`/`logo`/`photo` field value, and constructs URLs as `/api/img/<uuid>`.
 
+- Uploads: the type is decided by content (`upload_mime`), max. 20 MB per image. Images are sent as `private, no-cache` + ETag: access is checked every time, a 304 does not read the BLOB.
+- Images without a reference are deleted after 7 days (`db.tidy_images()`, at the start and at most daily with uploads; since when they are unused is in the `app_secrets` row `unused_images`). **Every new column that refers to an image must be added to `db.IMAGE_COLUMNS`**, otherwise its images are deleted. Never store image ids in JSON.
+- `scripts/migrate_pg_to_sqlite.py` copies all tables except `SKIPPED_MODELS`.
+
 ## Home Assistant add-on (`homeassistant/`)
 
 Packages the app as a HAOS add-on while keeping standalone hosting intact. Access is **port-based** (`webui` link on host port **8069** → container 5000); ingress is intentionally not used yet (it would break the frontend's absolute `/static/...` paths + Service Worker).
 - `repository.yaml` (repo root) makes the GitHub repo an add-on repository.
 - `homeassistant/config.yaml` — add-on metadata: `ports: {5000/tcp: 8069}`, `webui`, options `password` (required, password of the `admin` account, min. 10 characters, enforced in `run.sh`), `log_level` + optional `database_url`, `setlistfm_api_key` and `youtube_api_key`, `environment` (`KP_DEBUG=0`, `PORT=5000`). `version` must be kept in sync with `pyproject.toml`.
-- `homeassistant/Dockerfile` — **the add-on build context is only this folder**, so the app source is `git clone`d from GitHub at build time (`--build-arg KP_REF=<tag>` pins a ref; `.git` is removed afterwards).
+- `homeassistant/Dockerfile` — the build context is only this folder, so the source is cloned from the tag `v<version>` (`BUILD_VERSION`; `KP_REF` overrides). It retries for about 3 minutes and never falls back to main.
+- Release: same version in `pyproject.toml` and `homeassistant/config.yaml`, `uv lock`, changelog, push to main; `release-tag.yml` creates the tag. Tags are never moved, so every fix for add-on users needs a new version.
 - `homeassistant/run.sh` — reads `/data/options.json` via `jq`; defaults `DATABASE_URL=sqlite:////data/konzertplaner.db` (the add-on's persistent volume, included in HA backups) and starts `python3 /app/main.py`.
-- Icons: `icon.png` / `logo.png` (copied from `static/icon-192x192.png` / `icon-512x512.png`).
+- Icons: all PNG/ICO files (`static/`, `homeassistant/icon.png`, `logo.png`) are rendered from `scripts/icons/*.svg` by `uv run python scripts/generate_icons.py` (`KP_CHROMIUM=<path>` for an existing Chromium); never edit them by hand. After changing the drawing, raise `?v=` in `static/manifest.json`, otherwise installed apps may keep the old icon.
 
-## Dependencies — pyproject.toml vs requirements.txt disagree
+## Dependencies
 
-| Package | pyproject.toml (uv/dev) | requirements.txt (Docker) | Actually used? |
-|---|---|---|---|
-| flask, werkzeug | yes | yes | yes (runtime) |
-| sqlmodel | yes | yes | yes (database layer) |
-| psycopg[binary] | yes | yes | only for PostgreSQL — optional with the default SQLite DB; also used by `scripts/migrate_pg_to_sqlite.py` |
-| requests | yes | **no** | optional — lazy-imported in `main.py` with `try/except`; falls back to `urllib` |
-| tzdata | yes | yes | time zones for `songs.py` where the system has none (Windows, slim images) |
-| pillow | yes | **no** | only by `static/generate_favicons.py` (one-off script), not the app |
-| beautifulsoup4 | no | yes | **never imported** (dead) |
-
-`requests` is optional on purpose. The Eventim proxy (`/api/eventim/*`) needs it for proper cookie/session handling but degrades to `urllib`.
+`pyproject.toml` + `uv.lock` are the only source. `requirements.txt` (Docker, add-on) is a generated export with hashes, never edit it: `uv export --frozen --no-dev --no-emit-project --quiet -o requirements.txt` (pre-commit hook; CI fails if it is outdated).
+- Runtime: flask, werkzeug, sqlmodel, requests (Eventim cookies/session; the code still falls back to `urllib`), waitress (server when `KP_DEBUG=0`), tzdata, cryptography (push), psycopg (only for PostgreSQL). Dev only: pillow (`scripts/generate_icons.py`).
+- jsdom stays on 29: 30 and 31 break two focus tests in `songs.test.js`.
+- `KP_DEBUG=0` serves with waitress (one process, 8 threads), otherwise Flask's development server. `clear_untrusted_proxy_headers=False` must stay: `auth.py` evaluates `X-Forwarded-For`/`-Proto` itself.
 
 ## Setlists (`setlists.py`)
 
@@ -182,9 +195,18 @@ Spec: `plans/song-des-monats.md`. Only with an active login (`features.songs`, e
 - `/api/song-thumb/<id>` passes on the preview image, so the browser contacts Google only when a video is played. Nothing is stored on the server; YouTube allows at most 30 days.
 - YouTube allows 100 searches per day for the whole key: 24 h cache, 20 per account and day. Store only the video id. The key goes into the header `X-goog-api-key`, never into a URL or log.
 
+## Push (`push.py`)
+
+- Only with an active login. A subscription belongs to a row in `user_sessions`; `_active()` is the only query for devices to send to.
+- `notifications.push_pending` is the queue: set in the caller's transaction, the commit only wakes the thread. Dates and songs are sent 9–21 h (`Europe/Berlin`), news from people at once.
+- A new notification type needs an entry in `push.KINDS` and `push.describe()` (worded like `notifTitle()` in `notifications.js`).
+- Endpoints come from clients: only hosts allowed by `is_push_service()`, no redirects. Never hold a DB session during a request, never log endpoints or keys.
+- `kp-push` in `localStorage` marks that the account wants push here. It is a personal key, so an account switch ends the old subscription.
+- Never change the secret `push_vapid`: all subscriptions would become useless.
+
 ## Eventim proxy (`/api/eventim/*`)
 
-Proxies `https://public-api.eventim.com` to dodge browser CORS. `_eventim_get()` uses a **persistent `requests.Session` primed by first hitting `https://www.eventim.de/`** to collect cookies, and sends full Chrome-like headers (incl. `Sec-Fetch-*`, `sec-ch-ua`) — Eventim checks these. If you change headers or the session priming, expect 403s.
+Proxies `https://public-api.eventim.com` to dodge browser CORS. `_eventim_get()` in `eventim.py` uses a **persistent `requests.Session` primed by first hitting `https://www.eventim.de/`** to collect cookies, and sends full Chrome-like headers (incl. `Sec-Fetch-*`, `sec-ch-ua`) — Eventim checks these. If you change headers or the session priming, expect 403s.
 
 ## Backward-compat conventions
 
@@ -194,13 +216,16 @@ Proxies `https://public-api.eventim.com` to dodge browser CORS. `_eventim_get()`
 
 ## Verification
 
-CI (`.github/workflows/ci.yml`) runs on every push to `main` and on PRs across six jobs:
+CI (`.github/workflows/ci.yml`) runs on every push to `main` and on PRs across seven jobs:
+- **Lockfile, requirements.txt, versions**: `scripts/check_versions.py`, `uv lock --check`, export up to date
 - **Lint (ruff)**: `uv run ruff check` + `uv run ruff format --check`
-- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 785 tests; 8 e2e tests deselected by default via `-m "not e2e"`
+- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 997 tests; 10 e2e tests deselected by default via `-m "not e2e"`
 - **Typecheck (tsc)**: `npx tsc --noEmit` (uses `tsconfig.json`, `checkJs: true`)
-- **Tests (vitest)**: `npm test` — 412 tests across `static/js/*.test.js`
+- **Tests (vitest)**: `npm test` — 493 tests across `static/js/*.test.js`
 - **E2E (Playwright)**: `uv run pytest -m e2e` (chromium)
-- **Docker build**: `docker build .`
+- **Docker build**: builds and starts the image, checks health, `/login`, `/api/auth/status` and a clean stop
+
+Separate workflows: `release-tag.yml` (push to main), `audit.yml` (weekly pip-audit + npm audit). Dependabot: weekly, grouped.
 
 Local pre-commit hooks (`.pre-commit-config.yaml`, run via `uv run pre-commit run --all-files`):
 - `ruff check --fix` + `ruff format` on staged Python files

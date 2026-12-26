@@ -4,7 +4,7 @@ import io
 def _upload(client):
     resp = client.post(
         "/api/upload-logo",
-        data={"logo": (io.BytesIO(b"x"), "logo.png")},
+        data={"logo": (io.BytesIO(b"GIF89a"), "logo.png")},
         content_type="multipart/form-data",
     )
     return resp.get_json()["id"]

@@ -6,17 +6,19 @@ import subprocess
 import sys
 import uuid
 from contextlib import closing
+from datetime import date
 from pathlib import Path
 
 import pytest
-from sqlmodel import select
+from sqlalchemy import JSON, Boolean, Date, DateTime, Float, Integer, LargeBinary, Uuid
+from sqlmodel import SQLModel, select
 
 import auth
 import db
 import events
 import main
 import upgrade
-from models import EventMember, EventRow, EventShare, EventTag, KvRow, User
+from models import EventMember, EventRow, EventShare, EventTag, KvRow, User, UserKv, VenueRow
 
 PASSWORD = "ein-gutes-passwort"
 
@@ -257,6 +259,21 @@ def test_upgrade_from_0_4_0(old_db):
         assert list(c.iterdump()) == list(old.iterdump())
 
 
+def test_upgrade_moves_coordinates_to_the_venues(old_db):
+    """From an old schema: new columns, venues without a catalogue entry yet."""
+    build_0_4_0(old_db)
+    cache = {"Arena|Berlin": {"lat": 52.4970123456, "lon": 13.4}, "Weg|Bonn": {"lat": 1, "lon": 2}}
+    with closing(sqlite3.connect(old_db)) as c, c:
+        c.execute("INSERT INTO kv VALUES ('venueCache', ?, ?)", (json.dumps(cache), NOW))
+    for _ in range(2):
+        upgrade.init_db()
+        with db.session() as s:
+            [venue] = s.exec(select(VenueRow)).all()
+            assert (venue.name, venue.geo_source) == ("Arena", "manual")
+            assert (venue.lat, venue.lon) == (52.4970123456, 13.4)
+            assert not s.exec(select(UserKv).where(UserKv.key == "venueCache")).all()
+
+
 def test_failed_upgrade_changes_nothing(old_db, monkeypatch):
     build_0_4_0(old_db)
     with closing(sqlite3.connect(old_db)) as c:
@@ -391,3 +408,46 @@ def test_migration_script_converts_0_4_0(old_db, tmp_path):
     tour, fest = events.list_events("bob")
     assert [m["id"] for m in tour.meta["members"]] == ["admin", "bob", "eve"]
     assert (fest.comment, fest.meta["note"]) == ("", "k")
+
+
+def test_migration_script_copies_every_table(old_db, tmp_path):
+    """Including those added later: songs, watched tours, …"""
+    upgrade.init_db()
+    admin = db.find_user("admin")
+    skipped = {"user_sessions", "app_secrets", "setlist_cache", "push_subscriptions"}
+    tables = {t.name: t for t in SQLModel.metadata.sorted_tables if t.name not in skipped}
+
+    def value(column):
+        if column.name in ("user_id", "owner_id"):
+            return admin.id
+        for sql_type, make in (
+            (Uuid, uuid.uuid4),
+            (DateTime, db.utcnow),
+            (Date, date.today),
+            (JSON, lambda: {"a": 1}),
+            (LargeBinary, lambda: b"x"),
+            ((Boolean, Integer, Float), lambda: 1),
+        ):
+            if isinstance(column.type, sql_type):
+                return make()
+        return "1"
+
+    with db.engine.begin() as c:
+        for name, table in tables.items():
+            if name != "users":
+                c.execute(table.insert().values({x.name: value(x) for x in table.columns}))
+
+    def rows(path):
+        with closing(sqlite3.connect(path)) as c:
+            return {name: c.execute(f"SELECT * FROM {name}").fetchall() for name in tables}
+
+    target = tmp_path / "neu.db"
+    result = run_migration(old_db, target)
+    assert result.returncode == 0, result.stderr
+    before = rows(old_db)
+    assert all(before.values())
+    assert rows(target) == before
+    # Again, with something in between: nothing twice.
+    assert run_migration(old_db, target).returncode == 1
+    assert run_migration(old_db, target, "--force").returncode == 0
+    assert rows(target) == before

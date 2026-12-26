@@ -323,10 +323,10 @@ def test_storage(accounts):
 
     bob = accounts.join("bob")
     tour(bob, concert())
-    logo = {"logo": (io.BytesIO(b"12345"), "l.png")}
+    logo = {"logo": (io.BytesIO(b"GIF89a"), "l.png")}
     bob.post("/api/upload-logo", data=logo)
     info = accounts.admin.get("/api/admin/storage").get_json()
-    assert info["images"] == {"count": 1, "bytes": 5}
+    assert info["images"] == {"count": 1, "bytes": 6} == info["unused_images"]
     assert (info["free_bytes"], info["copies"]) == (None, [])  # in memory
     account = next(a for a in info["accounts"] if a["name"] == "Bob")
     assert account == {
@@ -335,7 +335,7 @@ def test_storage(accounts):
         "avatar": None,
         "events": 1,
         "images": 1,
-        "image_bytes": 5,
+        "image_bytes": 6,
     }
 
 

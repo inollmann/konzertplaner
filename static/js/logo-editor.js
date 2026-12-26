@@ -390,15 +390,12 @@ export async function saveLogoEdit() {
     closeModal('logo-edit-modal');
     return;
   }
-  // Canvas Blobs have no filename; pass one explicitly so the backend's
-  // allowed_file() extension check passes (api.js uploadArtistImg default
-  // would yield "blob", which has no extension and is rejected).
   try {
     /** @type {Record<string, string>} */
-    const payload = { logo_mono: await uploadArtistImg(monoBlob, _ieArtist.name, 'logo-mono', 'logo-mono.png') };
+    const payload = { logo_mono: await uploadArtistImg(monoBlob, 'logo-mono') };
     // When the source was a new upload, also persist the raw blob as `logo`
     // (original colors). Both fields go in one PUT.
-    if (_ieSourceBlob) payload.logo = await uploadArtistImg(_ieSourceBlob, _ieArtist.name, 'logo', 'logo.png');
+    if (_ieSourceBlob) payload.logo = await uploadArtistImg(_ieSourceBlob, 'logo');
     await apiCall('/api/artists/' + encodeURIComponent(_ieArtist.id), 'PUT', payload);
     await reloadCatalogue();
   } catch (err) {
