@@ -2,12 +2,12 @@ from datetime import date, timedelta
 
 import pytest
 
-import main
+import eventim
 
 
 @pytest.fixture(autouse=True)
 def _no_real_session(monkeypatch):
-    monkeypatch.setattr(main, "_get_session", lambda: None)
+    monkeypatch.setattr(eventim, "_get_session", lambda: None)
 
 
 def _product(
@@ -62,7 +62,7 @@ def test_artist_search_extracts_and_sorts(client, monkeypatch):
             ]
         }, 200
 
-    monkeypatch.setattr(main, "_eventim_get", fake_get)
+    monkeypatch.setattr(eventim, "_eventim_get", fake_get)
     resp = client.get("/api/eventim/artist-search?q=tool")
     assert resp.status_code == 200
     body = resp.get_json()
@@ -89,7 +89,7 @@ def test_artist_search_no_attractions_uses_product_name(client, monkeypatch):
             ]
         }, 200
 
-    monkeypatch.setattr(main, "_eventim_get", fake_get)
+    monkeypatch.setattr(eventim, "_eventim_get", fake_get)
     resp = client.get("/api/eventim/artist-search?q=tool")
     assert resp.status_code == 200
     body = resp.get_json()
@@ -110,7 +110,7 @@ def test_artist_search_multiple_attractions(client, monkeypatch):
             ]
         }, 200
 
-    monkeypatch.setattr(main, "_eventim_get", fake_get)
+    monkeypatch.setattr(eventim, "_eventim_get", fake_get)
     resp = client.get("/api/eventim/artist-search?q=tool")
     body = resp.get_json()
     assert body["total"] == 2
@@ -123,7 +123,7 @@ def test_artist_search_error_passthrough(client, monkeypatch):
     def fake_get(path, params):
         return {"error": "boom"}, 502
 
-    monkeypatch.setattr(main, "_eventim_get", fake_get)
+    monkeypatch.setattr(eventim, "_eventim_get", fake_get)
     resp = client.get("/api/eventim/artist-search?q=tool")
     assert resp.status_code == 502
     assert resp.get_json() == {"error": "boom"}
@@ -172,7 +172,7 @@ def test_artist_events_filters_by_name(client, monkeypatch):
             ]
         }, 200
 
-    monkeypatch.setattr(main, "_eventim_get", fake_get)
+    monkeypatch.setattr(eventim, "_eventim_get", fake_get)
     resp = client.get("/api/eventim/artist-events?name=Tool")
     assert resp.status_code == 200
     body = resp.get_json()
@@ -195,7 +195,7 @@ def test_artist_events_error_passthrough(client, monkeypatch):
     def fake_get(path, params):
         return {"error": "boom"}, 502
 
-    monkeypatch.setattr(main, "_eventim_get", fake_get)
+    monkeypatch.setattr(eventim, "_eventim_get", fake_get)
     resp = client.get("/api/eventim/artist-events?name=Tool")
     assert resp.status_code == 502
     assert resp.get_json() == {"error": "boom"}
@@ -230,7 +230,7 @@ def test_artist_events_no_date_from_and_filters_past(client, monkeypatch):
             ]
         }, 200
 
-    monkeypatch.setattr(main, "_eventim_get", fake_get)
+    monkeypatch.setattr(eventim, "_eventim_get", fake_get)
     resp = client.get("/api/eventim/artist-events?name=Tool")
     assert resp.status_code == 200
     assert "date_from" not in captured["params"]
@@ -281,7 +281,7 @@ def test_search_groups_by_artist_and_group(client, monkeypatch):
             "totalPages": 1,
         }, 200
 
-    monkeypatch.setattr(main, "_eventim_get", fake_get)
+    monkeypatch.setattr(eventim, "_eventim_get", fake_get)
     resp = client.get("/api/eventim/search?q=tool")
     assert resp.status_code == 200
     body = resp.get_json()
@@ -337,7 +337,7 @@ def test_search_groups_multiple_products_same_group(client, monkeypatch):
             "totalPages": 1,
         }, 200
 
-    monkeypatch.setattr(main, "_eventim_get", fake_get)
+    monkeypatch.setattr(eventim, "_eventim_get", fake_get)
     resp = client.get("/api/eventim/search?q=tool")
     body = resp.get_json()
     assert len(body["tours"]) == 1
@@ -356,7 +356,7 @@ def test_search_error_passthrough(client, monkeypatch):
     def fake_get(path, params):
         return {"error": "boom"}, 502
 
-    monkeypatch.setattr(main, "_eventim_get", fake_get)
+    monkeypatch.setattr(eventim, "_eventim_get", fake_get)
     resp = client.get("/api/eventim/search?q=tool")
     assert resp.status_code == 502
     assert resp.get_json() == {"error": "boom"}
@@ -382,7 +382,7 @@ def test_prices_passthrough(client, monkeypatch):
         captured["params"] = params
         return {"minPrice": 50.0, "currency": "EUR"}, 200
 
-    monkeypatch.setattr(main, "_eventim_get", fake_get)
+    monkeypatch.setattr(eventim, "_eventim_get", fake_get)
     resp = client.get("/api/eventim/prices?product_id=p1&date=2026-09-01")
     assert resp.status_code == 200
     assert resp.get_json() == {"minPrice": 50.0, "currency": "EUR"}
@@ -401,7 +401,7 @@ def test_prices_city_uppercased(client, monkeypatch):
         captured["params"] = params
         return {}, 200
 
-    monkeypatch.setattr(main, "_eventim_get", fake_get)
+    monkeypatch.setattr(eventim, "_eventim_get", fake_get)
     resp = client.get("/api/eventim/prices?product_id=p1&date=2026-09-01&city=berlin")
     assert resp.status_code == 200
     assert captured["params"]["city"] == "BERLIN"
@@ -411,7 +411,7 @@ def test_prices_error_passthrough(client, monkeypatch):
     def fake_get(path, params):
         return {"error": "boom"}, 502
 
-    monkeypatch.setattr(main, "_eventim_get", fake_get)
+    monkeypatch.setattr(eventim, "_eventim_get", fake_get)
     resp = client.get("/api/eventim/prices?product_id=p1&date=2026-09-01")
     assert resp.status_code == 502
     assert resp.get_json() == {"error": "boom"}
@@ -424,7 +424,7 @@ def test_no_sort_param_sent(client, monkeypatch):
         seen.append(params)
         return {"products": []}, 200
 
-    monkeypatch.setattr(main, "_eventim_get", fake_get)
+    monkeypatch.setattr(eventim, "_eventim_get", fake_get)
     client.get("/api/eventim/artist-search?q=Allt")
     client.get("/api/eventim/artist-events?name=Allt")
     client.get("/api/eventim/search?q=Allt")
@@ -446,7 +446,7 @@ def test_artist_events_sorted_and_substring_fallback(client, monkeypatch):
             ]
         }, 200
 
-    monkeypatch.setattr(main, "_eventim_get", fake_get)
+    monkeypatch.setattr(eventim, "_eventim_get", fake_get)
     body = client.get("/api/eventim/artist-events?name=Polaris").get_json()
     assert [c["productId"] for c in body["concerts"]] == ["a", "b"]
 
@@ -461,7 +461,7 @@ def test_artist_events_exact_casefold_and_sorted(client, monkeypatch):
             ]
         }, 200
 
-    monkeypatch.setattr(main, "_eventim_get", fake_get)
+    monkeypatch.setattr(eventim, "_eventim_get", fake_get)
     body = client.get("/api/eventim/artist-events?name=allt").get_json()
     assert [c["productId"] for c in body["concerts"]] == ["early", "late"]
 
@@ -480,7 +480,7 @@ def test_artist_events_fetches_up_to_three_pages(client, monkeypatch):
             "totalPages": 9,
         }, 200
 
-    monkeypatch.setattr(main, "_eventim_get", fake_get)
+    monkeypatch.setattr(eventim, "_eventim_get", fake_get)
     body = client.get("/api/eventim/artist-events?name=Allt").get_json()
     assert pages == ["1", "2", "3"]
     assert body["total"] == 3
@@ -494,7 +494,7 @@ def test_artist_events_stops_at_page_without_hits(client, monkeypatch):
         prods = [_product(attractions=[{"name": "Allt"}])] if params["page"] == "1" else []
         return {"products": prods, "totalPages": 9}, 200
 
-    monkeypatch.setattr(main, "_eventim_get", fake_get)
+    monkeypatch.setattr(eventim, "_eventim_get", fake_get)
     client.get("/api/eventim/artist-events?name=Allt")
     assert pages == ["1", "2"]
 
@@ -512,7 +512,7 @@ def test_search_tours_sorted_by_date(client, monkeypatch):
             ]
         }, 200
 
-    monkeypatch.setattr(main, "_eventim_get", fake_get)
+    monkeypatch.setattr(eventim, "_eventim_get", fake_get)
     tours = client.get("/api/eventim/search?q=x").get_json()["tours"]
     assert [t["artist"] for t in tours] == ["A", "B"]
 
@@ -535,7 +535,7 @@ def test_search_marks_festival_and_end_date(client, monkeypatch):
     plain = _product(pid="p9", gid="g9")
     plain["typeAttributes"]["liveEntertainment"]["endDate"] = "2026-09-01T23:00:00"
     monkeypatch.setattr(
-        main, "_eventim_get", lambda path, params: ({"products": [prod, plain]}, 200)
+        eventim, "_eventim_get", lambda path, params: ({"products": [prod, plain]}, 200)
     )
     tours = client.get("/api/eventim/search?q=vainstream").get_json()["tours"]
     fest = next(t for t in tours if t["group_id"] == "4185862")

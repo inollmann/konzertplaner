@@ -185,11 +185,19 @@ class Notification(SQLModel, table=True):
     user_id: str = Field(index=True)
     # 'share' | 'ticket_request' | 'ticket_accepted' | 'ticket_declined'
     # | 'friend_request' | 'friend_accepted' | 'songs_ready' | 'song_reminder'
+    # | 'new_dates'
     type: str = ""
-    actor_id: str | None = None  # None for the news about songs
+    actor_id: str | None = None  # None for the news about songs and dates
     event_id: str | None = None
     request_id: str | None = None
     month: str | None = None  # 'YYYY-MM', only for the news about songs
+    payload: Any = Field(  # only for 'new_dates', see `tour_watch.py`
+        default=None,
+        sa_column=Column(
+            JSON(none_as_null=True).with_variant(JSONB(none_as_null=True), "postgresql"),
+            nullable=True,
+        ),
+    )
     read: bool = False
     created_at: datetime = _tz_datetime(default_factory=_utcnow)
 
@@ -247,6 +255,22 @@ class ArtistFollow(SQLModel, table=True):
     user_id: str = Field(primary_key=True, index=True)
 
 
+class TourWatch(SQLModel, table=True):
+    """What `tour_watch.py` knows about the dates of a followed artist."""
+
+    __tablename__ = "tour_watch"
+
+    artist_id: uuid.UUID = Field(primary_key=True)
+    search_name: str = ""  # searched on Eventim; another one starts over
+    # Eventim id → {"date", "place"}, kept when a date disappears.
+    known: dict = Field(sa_column=Column(JSON().with_variant(JSONB, "postgresql")))
+    exact: bool = False  # Eventim knows an artist of exactly this name
+    checked_at: datetime | None = _tz_datetime(default=None, nullable=True)  # None: no baseline
+    next_check_at: datetime = _tz_datetime(default_factory=_utcnow)
+    failures: int = 0  # in a row
+    claim: str | None = None  # the check that is running
+
+
 class UserKv(SQLModel, table=True):
     """Per-account client state (ratings, notifications, location settings)."""
 
@@ -302,13 +326,15 @@ def add_missing_columns(connection) -> None:
     """Add columns introduced after a table was first created (`create_all` only
     creates missing tables). Works on SQLite and PostgreSQL."""
     inspector = inspect(connection)
-    uuid_type = "UUID" if connection.dialect.name == "postgresql" else "CHAR(32)"
+    postgresql = connection.dialect.name == "postgresql"
+    uuid_type = "UUID" if postgresql else "CHAR(32)"
     for table, column, sql_type in (
         ("artists", "logo_mono_id", uuid_type),
         ("artists", "setlistfm_mbid", "VARCHAR"),
         ("events", "owner_id", "VARCHAR"),
         ("images", "owner_id", "VARCHAR"),
         ("notifications", "month", "VARCHAR"),
+        ("notifications", "payload", "JSONB" if postgresql else "JSON"),
         ("users", "first_name", "VARCHAR DEFAULT '' NOT NULL"),
         ("users", "last_name", "VARCHAR DEFAULT '' NOT NULL"),
         ("users", "avatar_id", uuid_type),

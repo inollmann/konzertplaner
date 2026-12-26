@@ -47,9 +47,11 @@ The available project skills are stored in `.agents/skills`.
 - `songs.py` — song of the month: matching the YouTube video, picks, visibility for friends (see "Song of the month" below).
 - `services.py` — shared by `setlists.py` and `songs.py`: requests without redirects, pacing, short-lived cache, MusicBrainz.
 - `artist_images.py` — logo/photo suggestions from TheAudioDB and Deezer; also proxies the images (allowlisted addresses only, no redirects).
+- `eventim.py` — Eventim API: headers, primed shared session, parsing. Used by the `/api/eventim/*` routes and `tour_watch.py`.
+- `tour_watch.py` — daemon thread that looks for new Eventim dates of followed artists (about every 6 h per artist) and creates `new_dates` notifications. State and claims are in table `tour_watch`; the first successful check is only a baseline. `KP_TOUR_WATCH=0` turns it off; it never starts with `KP_TESTING=1` or in the reloader's parent process. Never hold a DB session during the request.
 - `catalogue.py` — artists and venues without duplicates. `Names` is the pure matching part; `canonicalise()` runs on every event write.
 - `upgrade.py` — `init_db()`: backup, schema and data upgrade, import of legacy JSON.
-- `models.py` — SQLModel tables: `Image`, `EventRow` (polymorphic, JSONB `attrs`), `ArtistRow`, `VenueRow`, `CatalogueAlias`, `User`, `UserSession`, `UserInvite`, `EventMember`, `EventTag`, `TicketRequest`, `Notification`, `ArtistFollow`, `UserKv`, `SongPick`, `SongHeard`, `SetlistCache`, `AppSecretRow`; legacy, read only by the upgrade: `KvRow`, `EventShare`. Plus `add_missing_columns()`.
+- `models.py` — SQLModel tables: `Image`, `EventRow` (polymorphic, JSONB `attrs`), `ArtistRow`, `VenueRow`, `CatalogueAlias`, `User`, `UserSession`, `UserInvite`, `EventMember`, `EventTag`, `TicketRequest`, `Notification`, `ArtistFollow`, `TourWatch`, `UserKv`, `SongPick`, `SongHeard`, `SetlistCache`, `AppSecretRow`; legacy, read only by the upgrade: `KvRow`, `EventShare`. Plus `add_missing_columns()`.
 - `static/` — SPA, **no build step**: `index.html` + ES modules under `static/js/` + `style.css`. Served as-is by Flask. Leaflet and Three.js are in `static/vendor/<name>-<version>/` and are loaded on demand by `vendor.js`. Entry point is `static/js/main.js` (`<script type="module">`); inline `onclick` handlers resolve via `globals.js` which assigns all module exports to `window`.
 
 ### Frontend module structure (`static/js/`)
@@ -66,7 +68,7 @@ The available project skills are stored in `.agents/skills`.
 | `sharing.js` | Sharing events, ticket requests, merging duplicates, removing from the own list, personal note |
 | `avatar.js` | The only place that renders people: round avatars, single or stacked per concert |
 | `avatar-editor.js` | Choose, crop and upload the profile picture |
-| `notif-sync.js` | Polls `/api/notifications` (60 s, visible tab only), reloads events on news |
+| `notif-sync.js` | Polls `/api/notifications` (60 s, visible tab only), reloads events on news; without a login it only fetches new dates |
 | `admin.js` | "Datenbank" modal: sizes, merging duplicate catalogue entries |
 | `state.js` | Central mutable `state` object (avoids ES module read-only binding limitation) + `getEvent(id)` + `today` |
 | `utils.js` | Pure helpers: `esc`, `localIso`, `parseDate`, `fmtDate*`, `fmtPrice`, `dlBlob`, `eventLatestDate`, `eventEarliestDate`, `pipColor`, `venueMapHtml` |
@@ -93,7 +95,7 @@ The available project skills are stored in `.agents/skills`.
 | `artist-images.js` | Image suggestions in the artist card, reading an image from the clipboard |
 | `logo-editor.js` | Canvas editor for the monochrome artist logo (`logo_mono`): background removal, crop; never overwrites the original |
 | `favourites.js` | Favourite artists tab, Eventim artist lookup |
-| `notifications.js` | Notification badge/panel, background polling |
+| `notifications.js` | Notification badge/panel; `state.notifications` only holds old dates found by the browser, no new ones are added |
 | `eventim.js` | Eventim tour search, concert selection, import |
 | `event-convert.js` | Pure helpers: Eventim products to tour/festival payloads, conversion between tour and festival |
 | `tools.js` | Location settings, backup/restore, statistics, export (CSV/iCal/HTML) |
@@ -130,6 +132,7 @@ Specs: `plans/benutzerkonten.md`, overridden in part by `plans/multi-user-0.5.md
 - Personal: tags (`event_tags`), `note` (`event_members`), ratings and other kv values, `followed`. `comment` is shared.
 - Others see a person only as `{id, name, avatar}`. `name` is computed by `db.display_names()`; usernames are for admins only. Messages of ticket requests go only to sender and recipient.
 - **Friends** (`plans/freunde.md`): friends see each other's events in the feed, except those a member hid with the personal `event_members.friends_hidden`. Of a shared event a friend only sees the friends among its members, never notes, `comment`, other members, requests or tags of non-friends. `_readable_image` also allows posters/logos of such visible events.
+- Notifications are created only through `events.create_notification()`. The column `payload` holds the cleaned data of `new_dates`.
 - Single ratings are saved with `PATCH /api/kv/ratings` (changes only); a `PUT` replaces everything (backup restore).
 - Ratings are keyed by act name, so renames and merges must go through `db.edit_ratings()`.
 - Images are readable only if uploaded by the account, used in the artist catalogue or in an own event, or a profile picture. New image references are checked the same way.
@@ -191,7 +194,7 @@ Spec: `plans/song-des-monats.md`. Only with an active login (`features.songs`, e
 
 ## Eventim proxy (`/api/eventim/*`)
 
-Proxies `https://public-api.eventim.com` to dodge browser CORS. `_eventim_get()` uses a **persistent `requests.Session` primed by first hitting `https://www.eventim.de/`** to collect cookies, and sends full Chrome-like headers (incl. `Sec-Fetch-*`, `sec-ch-ua`) — Eventim checks these. If you change headers or the session priming, expect 403s.
+Proxies `https://public-api.eventim.com` to dodge browser CORS. `_eventim_get()` in `eventim.py` uses a **persistent `requests.Session` primed by first hitting `https://www.eventim.de/`** to collect cookies, and sends full Chrome-like headers (incl. `Sec-Fetch-*`, `sec-ch-ua`) — Eventim checks these. If you change headers or the session priming, expect 403s.
 
 ## Backward-compat conventions
 

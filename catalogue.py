@@ -16,7 +16,7 @@ from sqlmodel import Session, select
 
 import db
 from concert import Artist, Event, Festival, Tour, Venue
-from models import ArtistFollow, ArtistRow, CatalogueAlias, EventRow, VenueRow
+from models import ArtistFollow, ArtistRow, CatalogueAlias, EventRow, TourWatch, VenueRow
 from validation import ApiError, clean_image_id, clean_text
 
 _SEPARATORS = " ,-–—/"
@@ -65,9 +65,11 @@ class Names:
         # By name without the city, for the comparison within one city.
         self._bases: dict[tuple[str, str], Entry] = {}
         self._exact: dict[tuple[str, ...], Entry] = {}
+        self._artist_ids: dict[str, Entry] = {}
         self._cities: dict[str, str] = {}
 
     def register_artist(self, entry: Entry) -> None:
+        self._artist_ids[str(entry.id)] = entry
         self._exact.setdefault((entry.name,), entry)
         self._artists.setdefault(name_key(entry.name), entry)
 
@@ -89,6 +91,9 @@ class Names:
             self._artists.setdefault(name, entry)
         else:
             self._register_venue_key(name, city, entry)
+
+    def get_artist(self, artist_id: str | None) -> Entry | None:
+        return self._artist_ids.get(artist_id or "")
 
     def find_artist(self, name: str) -> Entry | None:
         return self._exact.get((name,)) or self._artists.get(name_key(name))
@@ -349,6 +354,7 @@ def _delete_entry(model, entry_id: str, not_found: str) -> None:
         if not uid or not s.execute(delete(model).where(model.id == uid)).rowcount:
             raise ApiError(404, not_found)
         s.execute(delete(ArtistFollow).where(ArtistFollow.artist_id == uid))
+        s.execute(delete(TourWatch).where(TourWatch.artist_id == uid))
         s.execute(delete(CatalogueAlias).where(CatalogueAlias.target_id == uid))
 
 
@@ -492,6 +498,7 @@ def merge_entries(kind: str, keep: str, remove: list[str]) -> None:
                 for col in (*_MERGED_COLUMNS, *_EVENTIM_FIELDS):
                     if not getattr(kept, col):
                         setattr(kept, col, getattr(row, col))
+            _merge_tour_watch(s, kept, group)
         else:
 
             def venue(name: str, city: str) -> tuple[str, str]:
@@ -515,6 +522,33 @@ def merge_entries(kind: str, keep: str, remove: list[str]) -> None:
                 )
             )
             s.delete(row)
+
+
+def eventim_search_name(artist: ArtistRow) -> str:
+    """What to search for on Eventim; the favourites tab uses the same."""
+    return artist.eventim_name or artist.name
+
+
+def _merge_tour_watch(s: Session, kept: ArtistRow, group: set) -> None:
+    """Keep the known dates of all entries that were searched under the name now
+    used. Without any, `tour_watch.py` starts over."""
+    rows = s.exec(select(TourWatch).where(TourWatch.artist_id.in_(group))).all()
+    name = eventim_search_name(kept)
+    same = [r for r in rows if r.checked_at and name_key(r.search_name) == name_key(name)]
+    if same:
+        known: dict = {}
+        for row in same:
+            known |= row.known
+        merged = TourWatch(
+            artist_id=kept.id,
+            search_name=name,
+            known=known,
+            exact=any(r.exact for r in same),
+            checked_at=max(r.checked_at for r in same),
+        )
+    s.execute(delete(TourWatch).where(TourWatch.artist_id.in_(group)))
+    if same:
+        s.add(merged)
 
 
 def known_names(events: Iterable[Event]) -> tuple[set[str], set[tuple[str, str]]]:

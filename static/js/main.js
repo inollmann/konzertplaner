@@ -29,7 +29,7 @@ import { renderShows, growHistograms } from './shows.js';
 import { renderFavourites } from './favourites.js';
 import { renderFriends } from './friends.js';
 import { sharingEnabled } from './access.js';
-import { updateNotifBadge, refreshNotifs, checkFavArtistEvents, startFavPolling } from './notifications.js';
+import { updateNotifBadge, refreshNotifs } from './notifications.js';
 import { loadNotifications, startNotifPolling } from './notif-sync.js';
 import { updateAllFilterVisuals } from './filters.js';
 import { showNews } from './news.js';
@@ -69,8 +69,6 @@ async function boot() {
 
 boot();
 
-// ── Background polling for favourite-artist events ─────────────────────
-setTimeout(() => { checkFavArtistEvents(); startFavPolling(); }, 5000);
 updateNotifBadge();
 
 // ── Cross-module re-render orchestration ───────────────────────────────
