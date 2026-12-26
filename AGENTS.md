@@ -56,7 +56,7 @@ The available project skills are stored in `.agents/skills`.
 
 | Module | Responsibility |
 |---|---|
-| `main.js` | Boot, initial fetch, cross-module re-render event orchestration (`tabchange`, `filterchange`, `ratingchange`, `showsfilterchange`) |
+| `main.js` | Boot, initial fetch, cross-module re-render event orchestration (events: see "Cross-module communication" below) |
 | `globals.js` | Window shim — imports all module exports and assigns them to `window` for inline `onclick` handlers |
 | `update.js` | Classic script in `<head>`, no imports: registers the service worker and reloads the page once a new version took over (only while idle) |
 | `auth.js` | Must be imported first: wraps `window.fetch` (401 + `X-KP-Auth` → `/login`) |
@@ -100,7 +100,7 @@ The available project skills are stored in `.agents/skills`.
 | `types.d.ts` | Ambient type overrides (`getElementById` → `any`, `L` global for Leaflet) |
 | `tsconfig.json` | `checkJs: true` type checking config (at repo root) |
 
-**Cross-module communication**: Feature modules dispatch `window` custom events (`filterchange`, `tabchange`, `ratingchange`, `showsfilterchange`) instead of importing each other's render functions — this avoids circular imports. `main.js` listens and orchestrates re-renders.
+**Cross-module communication**: Feature modules dispatch `window` custom events (`datachange` after any change to events or catalogue, `ratingchange`, `filterchange`, `listviewchange`, `showsfilterchange`, `tabchange`, `notifchange`, `profilechange`) instead of importing each other's render functions — this avoids circular imports. `main.js` listens and orchestrates re-renders; a few modules also listen themselves (`accounts.js`: `profilechange`, `catalogues.js`: `datachange`, `songs.js`: `tabchange`).
 
 ### Database (SQLite by default, PostgreSQL optional, via SQLModel)
 All data lives in one database — events, artists, venues, and images (BLOB/BYTEA). The app is **multi-worker safe** (no in-memory state; every request reads/writes the DB). `db.py` creates the engine at import; `init_db()` in `upgrade.py` creates missing tables and columns, and imports legacy JSON files on first boot if the DB is empty.
