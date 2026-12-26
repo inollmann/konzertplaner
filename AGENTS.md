@@ -70,6 +70,7 @@ The available project skills are stored in `.agents/skills`.
 | `admin.js` | "Datenbank" modal: sizes, merging duplicate catalogue entries |
 | `state.js` | Central mutable `state` object (avoids ES module read-only binding limitation) + `getEvent(id)` + `today` |
 | `utils.js` | Pure helpers: `esc`, `localIso`, `parseDate`, `fmtDate*`, `fmtPrice`, `dlBlob`, `eventLatestDate`, `eventEarliestDate`, `pipColor`, `venueMapHtml` |
+| `icons.js` | Lucide icon sprite and `icon(name)`; use it instead of emoji or unicode glyphs |
 | `nav.js` | Floating navigation (`plans/navigation.md`): moves menu and bell between header and rail, hides the phone bar behind the on-screen keyboard |
 | `motion.js` | Building blocks for transitions (`glide`, `flip`, `expand`, `resize`, `slideIn`, `play`, `pop`; spec: `plans/animationen.md`). Knows nothing about the app; without `Element.animate` or with reduced motion only the end state applies |
 | `theme.js` | Runtime theming, color presets, design panel |
@@ -79,7 +80,7 @@ The available project skills are stored in `.agents/skills`.
 | `list.js` | Event list rendering, tour/festival cards, detail panel |
 | `ratings.js` | Rating storage, rating bars, artist rating summaries |
 | `calendar.js` | Month-grid calendar view |
-| `timeline.js` | Epoch-based virtualized horizontal timeline |
+| `road.js` | Timeline as a 3D road (Three.js) in the calendar tab: depth is time, one scroll step is about one day |
 | `friends.js` | "Freunde" tab: people and requests, merged feed of the friends' events, read-only event view |
 | `setlists.js` | Setlists per concert in the detail panel; keeps its state across re-renders |
 | `songs.js` | Song of the month in the "Freunde" tab: cards, click-to-load player (redrawing never touches a playing video), picker |
@@ -90,9 +91,11 @@ The available project skills are stored in `.agents/skills`.
 | `event-editor.js` | Create/edit tour/festival modal, pill tags, concert blocks |
 | `catalogues.js` | Artist/venue catalogues, image upload |
 | `artist-images.js` | Image suggestions in the artist card, reading an image from the clipboard |
+| `logo-editor.js` | Canvas editor for the monochrome artist logo (`logo_mono`): background removal, crop; never overwrites the original |
 | `favourites.js` | Favourite artists tab, Eventim artist lookup |
 | `notifications.js` | Notification badge/panel, background polling |
 | `eventim.js` | Eventim tour search, concert selection, import |
+| `event-convert.js` | Pure helpers: Eventim products to tour/festival payloads, conversion between tour and festival |
 | `tools.js` | Location settings, backup/restore, statistics, export (CSV/iCal/HTML) |
 | `types.d.ts` | Ambient type overrides (`getElementById` → `any`, `L` global for Leaflet) |
 | `tsconfig.json` | `checkJs: true` type checking config (at repo root) |
