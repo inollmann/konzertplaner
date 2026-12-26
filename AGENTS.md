@@ -169,6 +169,12 @@ Packages the app as a HAOS add-on while keeping standalone hosting intact. Acces
 - `homeassistant/run.sh` — reads `/data/options.json` via `jq`; defaults `DATABASE_URL=sqlite:////data/konzertplaner.db` (the add-on's persistent volume, included in HA backups) and starts `python3 /app/main.py`.
 - Icons: all PNG/ICO files (`static/`, `homeassistant/icon.png`, `logo.png`) are rendered from `scripts/icons/*.svg` by `uv run python scripts/generate_icons.py` (`KP_CHROMIUM=<path>` for an existing Chromium); never edit them by hand. After changing the drawing, raise `?v=` in `static/manifest.json`, otherwise installed apps may keep the old icon.
 
+## Project page (`site/`)
+
+Static page at https://inollmann.github.io/konzertplaner/, deployed by `pages.yml` without `site/tools`. No build step, no external requests, relative URLs, no part of the app or its Docker image.
+- Pictures: `uv run python site/tools/screenshots.py [--only NAME]` starts the app with invented data in a throwaway DB. Never use real artists or people.
+- When features, installation steps or contacted services change, update `site/index.html` too, especially the tables under "Deine Daten".
+
 ## Dependencies
 
 `pyproject.toml` + `uv.lock` are the only source. `requirements.txt` (Docker, add-on) is a generated export with hashes, never edit it: `uv export --frozen --no-dev --no-emit-project --quiet -o requirements.txt` (pre-commit hook; CI fails if it is outdated).
@@ -226,7 +232,7 @@ CI (`.github/workflows/ci.yml`) runs on every push to `main` and on PRs across s
 - **E2E (Playwright)**: `uv run pytest -m e2e` (chromium)
 - **Docker build**: builds and starts the image, checks health, `/login`, `/api/auth/status` and a clean stop
 
-Separate workflows: `release-tag.yml` (push to main), `audit.yml` (weekly pip-audit + npm audit). Dependabot: weekly, grouped.
+Separate workflows: `release-tag.yml` (push to main), `pages.yml` (project page, push to main touching `site/**`), `audit.yml` (weekly pip-audit + npm audit). Dependabot: weekly, grouped.
 
 Local pre-commit hooks (`.pre-commit-config.yaml`, run via `uv run pre-commit run --all-files`):
 - `ruff check --fix` + `ruff format` on staged Python files

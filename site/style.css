@@ -1,0 +1,165 @@
+/* Projektseite. Farben und Schriften wie in der App (DESIGN.md), hell und dunkel nach
+   der Einstellung des Geräts. Das Gelb trägt nur Flächen mit dunkler Schrift. */
+
+@font-face { font-family: 'Bebas Neue'; src: url(fonts/bebas-neue.woff2) format('woff2'); font-display: swap; }
+@font-face { font-family: 'DM Sans'; font-weight: 100 1000; src: url(fonts/dm-sans.woff2) format('woff2'); font-display: swap; }
+
+:root {
+  color-scheme: dark light;
+  --bg: #0d0d0d; --surface: #191919; --line: #343434;
+  --text: #f0f0f0; --muted: #a8a8a8;
+  --accent: #e8ff47; --tour: #19c6e6; --festival: #ff4d8d;
+  --ticket: #e8ff47; --ink: #121212; --stub: #f0f0f0;
+  --gap: clamp(72px, 10vw, 136px);
+  --side: max(20px, 5vw);
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #ececec; --surface: #fff; --line: #cfcfcf;
+    --text: #1a1a1a; --muted: #595959;
+    --accent: #006b66; --tour: #0e7c9c; --festival: #c8286a;
+    --stub: #1a1a1a;
+  }
+}
+
+* { box-sizing: border-box; min-width: 0; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.6 'DM Sans', system-ui, sans-serif; overflow-x: clip; }
+header, main, footer { max-width: 1320px; margin-inline: auto; padding-inline: var(--side); }
+img { display: block; width: 100%; height: auto; }
+h1, h2, h3, .wordmark { font-family: 'Bebas Neue', Impact, sans-serif; font-weight: 400; line-height: 1; margin: 0; text-wrap: balance; }
+h2 { font-size: clamp(2.5rem, 5.4vw, 4.2rem); letter-spacing: .01em; }
+h3 { font-size: clamp(1.6rem, 2.6vw, 2rem); letter-spacing: .02em; }
+p { margin: 0; max-width: 62ch; }
+a { color: var(--accent); text-underline-offset: .2em; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 3px; }
+.skip { position: absolute; left: -999px; }
+.skip:focus { left: 12px; top: 12px; z-index: 5; padding: 10px 16px; background: var(--ticket); color: var(--ink); }
+
+/* ── Kopf ── */
+header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 28px; padding-block: 18px; }
+.wordmark { font-size: 1.9rem; letter-spacing: 3px; color: var(--accent); text-decoration: none; }
+.wordmark span { color: var(--text); }
+nav { display: flex; gap: 4px 26px; flex-wrap: wrap; }
+nav a { color: var(--text); text-decoration: none; padding-block: 9px; }
+nav a:hover { text-decoration: underline; }
+
+/* ── Ticket: Einriss oben und unten an der Perforation, dahinter ein zweites ── */
+.hero { position: relative; margin-top: 14px; }
+.hero::before { content: ''; position: absolute; inset: 0; background: var(--stub); border-radius: 14px; transform: rotate(1.6deg); }
+/* Durch die Einrisse soll der Grund zu sehen sein, nicht das hintere Ticket. */
+.hero::after { content: ''; position: absolute; inset: 0; background: radial-gradient(circle at var(--cut) 0, var(--bg) 24px, #0000 24.5px), radial-gradient(circle at var(--cut) 100%, var(--bg) 24px, #0000 24.5px); }
+.hero { --cut: calc(100% - 330px); --hole: 20px; }
+.ticket {
+  z-index: 1; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 330px;
+  background: var(--ticket); color: var(--ink); border-radius: 14px;
+  mask: radial-gradient(circle at var(--cut) 0, #0000 var(--hole), #000 calc(var(--hole) + .5px)) top / 100% 51% no-repeat,
+        radial-gradient(circle at var(--cut) 100%, #0000 var(--hole), #000 calc(var(--hole) + .5px)) bottom / 100% 51% no-repeat;
+}
+.ticket > div { padding: clamp(26px, 4vw, 56px); }
+.ticket h1 { font-size: clamp(3.3rem, 6.7vw, 6rem); line-height: .92; }
+.ticket p { margin-top: 20px; font-size: clamp(1.05rem, 1.5vw, 1.25rem); line-height: 1.5; max-width: 46ch; }
+.stub { position: relative; display: flex; flex-direction: column; justify-content: center; }
+.stub::before { content: ''; position: absolute; left: -2px; top: 32px; bottom: 32px; border-left: 4px dashed var(--ink); }
+.stub a { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 0; color: inherit; font-weight: 600; text-decoration: none; border-bottom: 1.5px solid; }
+.stub a:last-child { border: 0; }
+.stub a::after { content: '→'; font-size: 1.2em; transition: transform .2s; }
+.stub a:hover::after { transform: translateX(5px); }
+.ticket :focus-visible { outline-color: var(--ink); }
+
+/* ── Bilder aus der App ── */
+figure { margin: 0; }
+.shot { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--surface); }
+.lead { margin-top: clamp(40px, 5vw, 64px); }
+figcaption, .small { margin-top: 12px; font-size: .9rem; line-height: 1.5; color: var(--muted); }
+
+/* ── Abschnitte ── */
+section { margin-top: var(--gap); }
+.intro { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px clamp(28px, 5vw, 80px); align-items: start; margin-bottom: clamp(26px, 3.4vw, 44px); }
+.intro p:first-child, .intro > p { margin-top: 6px; }
+.intro p + p { margin-top: 12px; }
+.facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px clamp(24px, 4vw, 56px); margin-top: 34px; }
+.facts p { margin-top: 6px; }
+.tour { color: var(--tour); } .festival { color: var(--festival); }
+
+.road { display: grid; grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr); gap: clamp(20px, 3vw, 40px); align-items: end; }
+.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: clamp(28px, 5vw, 80px); align-items: center; }
+.split.flip { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+.split h2 + p, .text p + p { margin-top: 16px; }
+.text p + h3 { margin-top: 34px; } .text h3 + p { margin-top: 8px; }
+.pair { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); gap: 40px clamp(28px, 5vw, 80px); }
+.pair h2 { font-size: clamp(2.2rem, 4vw, 3.2rem); }
+.pair h2 + p { margin: 14px 0 26px; }
+.pair figure { max-width: 700px; }
+.pair > div:last-child figure { max-width: 420px; }
+.pair > div { display: flex; flex-direction: column; }
+
+.phones { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(14px, 2.2vw, 30px); margin: 0; padding: 0; list-style: none; }
+.phones .shot { border-radius: clamp(20px, 2.4vw, 32px); border-width: 5px; border-color: var(--line); }
+
+/* Dieselbe Ansicht in drei Farbschemata, schräg angeschnitten */
+.themes { position: relative; }
+.themes picture:not(:first-child) { position: absolute; inset: 0; }
+.themes picture:nth-child(2) { clip-path: polygon(39% 0, 72% 0, 61% 100%, 28% 100%); }
+.themes picture:nth-child(3) { clip-path: polygon(72% 0, 100% 0, 100% 100%, 61% 100%); }
+.names { display: grid; grid-template-columns: 28fr 33fr 39fr; margin-top: 12px; font-family: 'Bebas Neue', Impact, sans-serif; font-size: 1.4rem; letter-spacing: .04em; }
+
+/* ── Installation ── */
+.install { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(28px, 4vw, 64px); }
+.install > div { border-top: 4px dashed var(--line); padding-top: 26px; }
+ol { margin: 18px 0; padding: 0; list-style: none; counter-reset: step; }
+.install li { counter-increment: step; position: relative; padding: 0 0 16px 46px; }
+.install li::before { content: counter(step); position: absolute; left: 0; top: -3px; font: 1.8rem/1.2 'Bebas Neue', Impact, sans-serif; color: var(--accent); }
+code { font: .88em/1.6 ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.code { position: relative; margin-top: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.code pre { margin: 0; padding: 14px 16px; overflow-x: auto; }
+.code code { overflow-wrap: normal; }
+.copy { display: block; min-height: 44px; width: 100%; border: 0; border-top: 1px solid var(--line); border-radius: 0 0 10px 10px; background: none; color: var(--accent); font: 600 .92rem 'DM Sans', system-ui, sans-serif; cursor: pointer; }
+.copy:hover { text-decoration: underline; }
+
+/* ── Datenschutz ── */
+table { width: 100%; border-collapse: collapse; margin-top: 34px; }
+caption { text-align: left; font: 1.6rem/1 'Bebas Neue', Impact, sans-serif; letter-spacing: .02em; padding-bottom: 12px; }
+th, td { text-align: left; vertical-align: top; padding: 13px 24px 13px 0; border-top: 1px solid var(--line); font-size: 1rem; line-height: 1.5; }
+thead th { border: 0; padding-block: 0 8px; font-size: .9rem; font-weight: 500; color: var(--muted); }
+tbody th { font-weight: 600; width: 25%; } td { width: 37.5%; }
+
+footer { margin-top: var(--gap); padding-block: 34px 48px; display: flex; flex-wrap: wrap; gap: 14px 40px; justify-content: space-between; align-items: baseline; border-top: 4px dashed var(--line); }
+footer p { font-size: .9rem; color: var(--muted); }
+
+@media (max-width: 860px) {
+  .intro, .road, .split, .split.flip, .pair, .install { grid-template-columns: minmax(0, 1fr); }
+  .intro { align-items: start; }
+  .split.flip .text { order: -1; }
+  .facts { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  /* Die Perforation liegt jetzt quer, der Abriss unten. */
+  .hero { --stub-h: 196px; --cut: calc(100% - var(--stub-h)); }
+  .hero::after { background: radial-gradient(circle at 0 var(--cut), var(--bg) 24px, #0000 24.5px), radial-gradient(circle at 100% var(--cut), var(--bg) 24px, #0000 24.5px); }
+  .ticket {
+    grid-template-columns: minmax(0, 1fr);
+    mask: radial-gradient(circle at 0 var(--cut), #0000 var(--hole), #000 calc(var(--hole) + .5px)) left / 51% 100% no-repeat,
+          radial-gradient(circle at 100% var(--cut), #0000 var(--hole), #000 calc(var(--hole) + .5px)) right / 51% 100% no-repeat;
+  }
+  .hero::before { transform: rotate(2.2deg); }
+  .ticket .stub { height: var(--stub-h); padding-block: 12px; }
+  .stub a { padding: 12px 0; }
+  .stub::before { left: 32px; right: 32px; top: -2px; bottom: auto; border-left: 0; border-top: 4px dashed var(--ink); }
+  /* Vier Handys nebeneinander wären zu klein: zum Wischen, nur diese Reihe scrollt. */
+  .phones { grid-template-columns: repeat(4, min(68vw, 290px)); overflow-x: auto; margin-inline: calc(var(--side) * -1); padding-inline: var(--side); padding-bottom: 12px; scroll-snap-type: x proximity; scroll-padding-inline: var(--side); }
+  .phones li { scroll-snap-align: start; }
+}
+@media (max-width: 600px) {
+  body { font-size: 16px; }
+  .wide { display: none; }
+  /* Beschnitt statt ganzer Handyseite, damit der Text nicht weit nach unten rutscht. */
+  .crop img { aspect-ratio: 390 / 610; object-fit: cover; object-position: top; }
+  table, tbody, tr, th, td { display: block; }
+  thead { display: none; } caption { display: block; }
+  tr { border-top: 1px solid var(--line); padding-block: 12px; }
+  tbody th, td { width: auto; border: 0; padding: 2px 0; }
+  td + td { color: var(--muted); }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  * { transition: none !important; }
+}
