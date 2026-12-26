@@ -10,7 +10,9 @@ from collections import OrderedDict
 from functools import lru_cache
 from pathlib import Path
 
-from flask import Flask, Response, request
+from flask import Flask, Response, current_app, request
+
+from auth import auth_enabled
 
 # ── Security headers ──────────────────────────────────────────────────────────
 
@@ -31,13 +33,18 @@ CONTENT_SECURITY_POLICY = "; ".join(
         "object-src 'none'",
         "base-uri 'self'",
         "form-action 'self'",
-        "frame-ancestors 'self'",
     )
 )
 
+# With a login, other pages may embed the app, e.g. a dashboard of Home Assistant.
+# The session cookie is SameSite=Lax: in a frame on another site only the login
+# page appears; a logged-in frame needs the same site (same host with any port, or
+# a subdomain of the same domain). Without a login nothing protects the frame. The
+# links of /join are never embedded.
+_NOT_EMBEDDED = "; frame-ancestors 'self'"
+
 _SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
-    "Content-Security-Policy": CONTENT_SECURITY_POLICY,
     # The tiles of OpenStreetMap and the YouTube player need the origin.
     "Referrer-Policy": "strict-origin-when-cross-origin",
     "Permissions-Policy": "camera=(), geolocation=(), microphone=(), payment=(), usb=()",
@@ -166,7 +173,14 @@ def frontend_version(static: Path) -> str:
 # ── Setup ─────────────────────────────────────────────────────────────────────
 
 
+def _security_policy() -> str:
+    if auth_enabled(current_app) and request.endpoint != "join":
+        return CONTENT_SECURITY_POLICY
+    return CONTENT_SECURITY_POLICY + _NOT_EMBEDDED
+
+
 def _finish(response: Response) -> Response:
+    response.headers.setdefault("Content-Security-Policy", _security_policy())
     for name, value in _SECURITY_HEADERS.items():
         response.headers.setdefault(name, value)  # /join is stricter on its own
     _cache_vendor(response)

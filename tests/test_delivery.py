@@ -6,6 +6,7 @@ import re
 import pytest
 from waitress.buffers import ReadOnlyFileBasedBuffer
 
+import auth
 import delivery
 import main
 
@@ -49,7 +50,29 @@ def test_security_headers(client, path, status):
 def test_join_keeps_its_stricter_referrer_policy(accounts):
     page = main.app.test_client().get("/join/x")
     assert page.headers["Referrer-Policy"] == "no-referrer"
-    assert "Content-Security-Policy" in page.headers
+    assert directives(page)["frame-ancestors"] == ["'self'"]
+
+
+def test_embedding_needs_a_login(accounts):
+    """Home Assistant shows the app in a frame of another origin."""
+    stranger = main.app.test_client()
+    for client, path, status in (
+        (accounts.admin, "/", 200),
+        (accounts.admin, "/api/events", 200),
+        (accounts.admin, "/design-tool", 200),
+        (stranger, "/", 302),
+        (stranger, "/login", 200),
+    ):
+        response = client.get(path)
+        assert response.status_code == status
+        csp = directives(response)
+        assert "frame-ancestors" not in csp, path
+        assert csp["default-src"] == ["'self'"]
+    # What makes this safe: pages of other sites get no session in their frame.
+    assert "SameSite=Lax" in accounts.admin.get("/api/events").headers["Set-Cookie"]
+    # The state is read for every answer.
+    main.app.extensions[auth.EXTENSION_KEY].enabled = False
+    assert directives(stranger.get("/"))["frame-ancestors"] == ["'self'"]
 
 
 def test_policy_covers_the_hosts_of_the_frontend():
