@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.9.0
+
+- Push-Benachrichtigungen: Dein Gerät meldet sich bei neuen Terminen, Ticket-Anfragen, geteilten
+  Events, Freundschaftsanfragen und Songs des Monats, auch wenn die App zu ist. Schalte sie unter
+  „Mein Konto“ auf jedem Gerät ein und wähle aus, was dich interessiert. Das geht nur mit Anmeldung
+  und über HTTPS, auf iPhone und iPad muss die App außerdem auf dem Home-Bildschirm liegen.
+- Neue Eventim-Termine deiner Favoriten sucht jetzt der Server, etwa alle sechs Stunden. Bisher
+  musste die App dafür länger geöffnet sein.
+- Backup: Bewertungen und Bilder bleiben beim Wiederherstellen erhalten. Die Bilder stecken jetzt in
+  der Backup-Datei, ältere Backups enthalten sie noch nicht. Lege dir deshalb am besten ein neues an.
+- Karte: Die Positionen der Venues liegen auf dem Server und gelten für alle Konten, auch von Hand
+  korrigierte. Gelöschte Markierungen bleiben gelöscht.
+- Neues Logo. Eine installierte App zeigt eventuell noch eine Weile das alte. Android übernimmt das
+  neue nach einiger Zeit von selbst oder fragt vorher nach. Auf iPhone und iPad musst du die App vom
+  Home-Bildschirm entfernen und neu hinzufügen, dich danach wieder anmelden und Push neu einschalten.
+- Die App lädt schneller: Daten werden komprimiert übertragen, Karte und 3D-Straße erst beim Öffnen
+  geladen. Die Bibliotheken dafür kommen vom eigenen Server, der Start hängt nicht mehr von unpkg.com ab.
+- Bilder werden beim Hochladen geprüft und große verkleinert. Bilder, die nirgends mehr verwendet
+  werden, löscht der Server nach sieben Tagen.
+- Menü am Handy: Beim Öffnen sollte die Seite dahinter nicht mehr kurz aufblitzen.
+- Hinweis: In ein Dashboard von Home Assistant lässt sich die App nur einbetten, wenn die Anmeldung
+  aktiv ist und beide unter demselben Hostnamen oder derselben Domain laufen. Mehr dazu steht in der
+  Dokumentation des Add-ons.
+- Das Add-on wird jetzt genau aus dem Stand seiner Version gebaut, mit fest vorgegebenen
+  Abhängigkeiten.
+- Das Skript für den Umzug von PostgreSQL zu SQLite übernimmt auch die Songs des Monats.
+
 ## 0.8.2
 
 - Die Bedienung ist jetzt fließend animiert: Die Markierung in der Tab-Leiste und in Umschaltern

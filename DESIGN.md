@@ -354,7 +354,8 @@ Runtime theming, no build step:
 ## 10. PWA
 
 - `static/manifest.json` — `theme_color #e8ff47`, `background_color #0d0d0d`,
-  standalone display, icons at 192/512.
+  standalone display, icons at 192/512, each also as `maskable`. All icons are
+  rendered from the SVGs in `scripts/icons/` by `scripts/generate_icons.py`.
 - `static/service-worker.js` — cache-first with `CACHE_NAME
   'konzertplaner-v7'`. Registered at `/service-worker.js` (served by Flask
   via a dedicated route in `main.py`). The cache version must be bumped

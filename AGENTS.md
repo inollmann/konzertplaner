@@ -167,12 +167,12 @@ Packages the app as a HAOS add-on while keeping standalone hosting intact. Acces
 - `homeassistant/Dockerfile` — the build context is only this folder, so the source is cloned from the tag `v<version>` (`BUILD_VERSION`; `KP_REF` overrides). It retries for about 3 minutes and never falls back to main.
 - Release: same version in `pyproject.toml` and `homeassistant/config.yaml`, `uv lock`, changelog, push to main; `release-tag.yml` creates the tag. Tags are never moved, so every fix for add-on users needs a new version.
 - `homeassistant/run.sh` — reads `/data/options.json` via `jq`; defaults `DATABASE_URL=sqlite:////data/konzertplaner.db` (the add-on's persistent volume, included in HA backups) and starts `python3 /app/main.py`.
-- Icons: `icon.png` / `logo.png` (copied from `static/icon-192x192.png` / `icon-512x512.png`).
+- Icons: all PNG/ICO files (`static/`, `homeassistant/icon.png`, `logo.png`) are rendered from `scripts/icons/*.svg` by `uv run python scripts/generate_icons.py` (`KP_CHROMIUM=<path>` for an existing Chromium); never edit them by hand. After changing the drawing, raise `?v=` in `static/manifest.json`, otherwise installed apps may keep the old icon.
 
 ## Dependencies
 
 `pyproject.toml` + `uv.lock` are the only source. `requirements.txt` (Docker, add-on) is a generated export with hashes, never edit it: `uv export --frozen --no-dev --no-emit-project --quiet -o requirements.txt` (pre-commit hook; CI fails if it is outdated).
-- Runtime: flask, werkzeug, sqlmodel, requests (Eventim cookies/session; the code still falls back to `urllib`), waitress (server when `KP_DEBUG=0`), tzdata, cryptography (push), psycopg (only for PostgreSQL). Dev only: pillow (`static/generate_favicons.py`).
+- Runtime: flask, werkzeug, sqlmodel, requests (Eventim cookies/session; the code still falls back to `urllib`), waitress (server when `KP_DEBUG=0`), tzdata, cryptography (push), psycopg (only for PostgreSQL). Dev only: pillow (`scripts/generate_icons.py`).
 - jsdom stays on 29: 30 and 31 break two focus tests in `songs.test.js`.
 - `KP_DEBUG=0` serves with waitress (one process, 8 threads), otherwise Flask's development server. `clear_untrusted_proxy_headers=False` must stay: `auth.py` evaluates `X-Forwarded-For`/`-Proto` itself.
 
@@ -219,7 +219,7 @@ Proxies `https://public-api.eventim.com` to dodge browser CORS. `_eventim_get()`
 CI (`.github/workflows/ci.yml`) runs on every push to `main` and on PRs across seven jobs:
 - **Lockfile, requirements.txt, versions**: `scripts/check_versions.py`, `uv lock --check`, export up to date
 - **Lint (ruff)**: `uv run ruff check` + `uv run ruff format --check`
-- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 995 tests; 10 e2e tests deselected by default via `-m "not e2e"`
+- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 997 tests; 10 e2e tests deselected by default via `-m "not e2e"`
 - **Typecheck (tsc)**: `npx tsc --noEmit` (uses `tsconfig.json`, `checkJs: true`)
 - **Tests (vitest)**: `npm test` — 493 tests across `static/js/*.test.js`
 - **E2E (Playwright)**: `uv run pytest -m e2e` (chromium)

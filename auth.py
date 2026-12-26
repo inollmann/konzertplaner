@@ -62,6 +62,8 @@ PUBLIC_STATIC_FILES = {
     "icon-180x180.png",
     "icon-192x192.png",
     "icon-512x512.png",
+    "icon-maskable-192x192.png",
+    "icon-maskable-512x512.png",
     "badge-96x96.png",
 }
 ADMIN_STATIC_FILES = {"design_tool.html"}

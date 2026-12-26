@@ -16,4 +16,7 @@ htmlcov/
 **/*.db-*
 *.md
 static/js/**/*.test.js
-static/generate_favicons.py
+# Old drafts of the logo, not used by the app
+static/icon-new*.png
+static/icon-192.png
+static/icon-512.png
