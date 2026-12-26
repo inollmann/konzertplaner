@@ -1,0 +1,19 @@
+# Only what the image needs may get in; the Dockerfile copies *.py, static/ and
+# templates/. Everything below would only slow down the build or leak data.
+.*
+data/
+backups/
+node_modules/
+tests/
+plans/
+scripts/
+homeassistant/
+graphify-out/
+htmlcov/
+**/__pycache__/
+**/*.py[cod]
+**/*.db
+**/*.db-*
+*.md
+static/js/**/*.test.js
+static/generate_favicons.py

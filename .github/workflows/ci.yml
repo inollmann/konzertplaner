@@ -5,7 +5,31 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
+  release-files:
+    name: Lockfile, requirements.txt, versions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
+          enable-cache: true
+      - name: pyproject.toml and homeassistant/config.yaml have the same version
+        run: uv run --no-project python scripts/check_versions.py
+      - name: uv.lock matches pyproject.toml
+        run: uv lock --check
+      - name: requirements.txt matches uv.lock
+        run: |
+          uv export --frozen --no-dev --no-emit-project --quiet -o requirements.txt
+          if ! git diff --exit-code -- requirements.txt; then
+            echo "::error file=requirements.txt::Out of date. Run the command in its header and commit the result."
+            exit 1
+          fi
+
   lint:
     name: Lint (ruff)
     runs-on: ubuntu-latest
@@ -42,7 +66,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
           cache: npm
       - run: npm ci
       - run: npx tsc --noEmit
@@ -54,7 +78,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
           cache: npm
       - run: npm ci
       - run: npm test
@@ -77,4 +101,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker build .
+      - run: docker build -t konzertplaner .
+      - name: Smoke test
+        run: |
+          docker run -d --name kp -p 5000:5000 -e KP_PASSWORD=smoke-test-password konzertplaner
+          trap 'docker logs kp' EXIT
+          for _ in $(seq 45); do
+            state=$(docker inspect -f '{{.State.Status}} {{.State.Health.Status}}' kp)
+            case "$state" in
+              "running healthy") break ;;
+              running*) sleep 2 ;;
+              *) echo "Container is not running: $state"; exit 1 ;;
+            esac
+          done
+          test "$state" = "running healthy"
+          curl -fsS http://localhost:5000/login | grep -qi '<form'
+          curl -fsS http://localhost:5000/api/auth/status
+          # SIGTERM must end the server itself (0), not the kill after the timeout (137)
+          docker stop -t 10 kp
+          test "$(docker inspect -f '{{.State.ExitCode}}' kp)" = 0

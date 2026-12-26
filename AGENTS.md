@@ -8,7 +8,7 @@ Local concert/tour planning app: Flask backend + vanilla-JS single-page frontend
 uv venv --python 3.13 && uv sync   # dev setup (uv is the package manager)
 uv run pre-commit install          # once after clone — activates .git/hooks/pre-commit
 python main.py                     # server on http://localhost:5000, debug=True
-# or: docker compose up --build    # uses requirements.txt, NOT pyproject.toml
+# or: docker compose up --build    # uses requirements.txt, generated from uv.lock
 ```
 
 Python **3.13** required (uses `str | None`, `dict[str, ...]`). No `.env`, no config files.
@@ -155,23 +155,17 @@ Specs: `plans/benutzerkonten.md`, overridden in part by `plans/multi-user-0.5.md
 Packages the app as a HAOS add-on while keeping standalone hosting intact. Access is **port-based** (`webui` link on host port **8069** → container 5000); ingress is intentionally not used yet (it would break the frontend's absolute `/static/...` paths + Service Worker).
 - `repository.yaml` (repo root) makes the GitHub repo an add-on repository.
 - `homeassistant/config.yaml` — add-on metadata: `ports: {5000/tcp: 8069}`, `webui`, options `password` (required, password of the `admin` account, min. 10 characters, enforced in `run.sh`), `log_level` + optional `database_url`, `setlistfm_api_key` and `youtube_api_key`, `environment` (`KP_DEBUG=0`, `PORT=5000`). `version` must be kept in sync with `pyproject.toml`.
-- `homeassistant/Dockerfile` — **the add-on build context is only this folder**, so the app source is `git clone`d from GitHub at build time (`--build-arg KP_REF=<tag>` pins a ref; `.git` is removed afterwards).
+- `homeassistant/Dockerfile` — the build context is only this folder, so the source is cloned from the tag `v<version>` (`BUILD_VERSION`; `KP_REF` overrides). It retries for about 3 minutes and never falls back to main.
+- Release: same version in `pyproject.toml` and `homeassistant/config.yaml`, `uv lock`, changelog, push to main; `release-tag.yml` creates the tag. Tags are never moved, so every fix for add-on users needs a new version.
 - `homeassistant/run.sh` — reads `/data/options.json` via `jq`; defaults `DATABASE_URL=sqlite:////data/konzertplaner.db` (the add-on's persistent volume, included in HA backups) and starts `python3 /app/main.py`.
 - Icons: `icon.png` / `logo.png` (copied from `static/icon-192x192.png` / `icon-512x512.png`).
 
-## Dependencies — pyproject.toml vs requirements.txt disagree
+## Dependencies
 
-| Package | pyproject.toml (uv/dev) | requirements.txt (Docker) | Actually used? |
-|---|---|---|---|
-| flask, werkzeug | yes | yes | yes (runtime) |
-| sqlmodel | yes | yes | yes (database layer) |
-| psycopg[binary] | yes | yes | only for PostgreSQL — optional with the default SQLite DB; also used by `scripts/migrate_pg_to_sqlite.py` |
-| requests | yes | **no** | optional — lazy-imported in `main.py` with `try/except`; falls back to `urllib` |
-| tzdata | yes | yes | time zones for `songs.py` where the system has none (Windows, slim images) |
-| pillow | yes | **no** | only by `static/generate_favicons.py` (one-off script), not the app |
-| beautifulsoup4 | no | yes | **never imported** (dead) |
-
-`requests` is optional on purpose. The Eventim proxy (`/api/eventim/*`) needs it for proper cookie/session handling but degrades to `urllib`.
+`pyproject.toml` + `uv.lock` are the only source. `requirements.txt` (Docker, add-on) is a generated export with hashes, never edit it: `uv export --frozen --no-dev --no-emit-project --quiet -o requirements.txt` (pre-commit hook; CI fails if it is outdated).
+- Runtime: flask, werkzeug, sqlmodel, requests (Eventim cookies/session; the code still falls back to `urllib`), waitress (server when `KP_DEBUG=0`), tzdata, psycopg (only for PostgreSQL). Dev only: pillow (`static/generate_favicons.py`).
+- jsdom stays on 29: 30 and 31 break two focus tests in `songs.test.js`.
+- `KP_DEBUG=0` serves with waitress (one process, 8 threads), otherwise Flask's development server. `clear_untrusted_proxy_headers=False` must stay: `auth.py` evaluates `X-Forwarded-For`/`-Proto` itself.
 
 ## Setlists (`setlists.py`)
 
@@ -204,13 +198,16 @@ Proxies `https://public-api.eventim.com` to dodge browser CORS. `_eventim_get()`
 
 ## Verification
 
-CI (`.github/workflows/ci.yml`) runs on every push to `main` and on PRs across six jobs:
+CI (`.github/workflows/ci.yml`) runs on every push to `main` and on PRs across seven jobs:
+- **Lockfile, requirements.txt, versions**: `scripts/check_versions.py`, `uv lock --check`, export up to date
 - **Lint (ruff)**: `uv run ruff check` + `uv run ruff format --check`
 - **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 785 tests; 8 e2e tests deselected by default via `-m "not e2e"`
 - **Typecheck (tsc)**: `npx tsc --noEmit` (uses `tsconfig.json`, `checkJs: true`)
 - **Tests (vitest)**: `npm test` — 412 tests across `static/js/*.test.js`
 - **E2E (Playwright)**: `uv run pytest -m e2e` (chromium)
-- **Docker build**: `docker build .`
+- **Docker build**: builds and starts the image, checks health, `/login`, `/api/auth/status` and a clean stop
+
+Separate workflows: `release-tag.yml` (push to main), `audit.yml` (weekly pip-audit + npm audit). Dependabot: weekly, grouped.
 
 Local pre-commit hooks (`.pre-commit-config.yaml`, run via `uv run pre-commit run --all-files`):
 - `ruff check --fix` + `ruff format` on staged Python files

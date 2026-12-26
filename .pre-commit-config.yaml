@@ -29,3 +29,11 @@ repos:
         pass_filenames: false        # tsc reads tsconfig.json, no file list
         files: ^static/js/.*\.(js|d\.ts)$
         types: [file]
+
+      - id: requirements
+        name: requirements.txt from uv.lock
+        # Same command as in CI. Fails when it changed the file: stage it again.
+        entry: uv export --frozen --no-dev --no-emit-project --quiet -o requirements.txt
+        language: system
+        pass_filenames: false
+        files: ^(pyproject\.toml|uv\.lock|requirements\.txt)$

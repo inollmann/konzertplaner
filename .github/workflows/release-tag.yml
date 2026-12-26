@@ -1,0 +1,46 @@
+name: Release tag
+
+# The Home Assistant add-on is built from the tag v<version>. This creates it as
+# soon as a new version arrives on main. Existing tags are never moved.
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: release-tag
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    name: Create v<version>
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Check the versions
+        id: version
+        run: |
+          version=$(python scripts/check_versions.py)
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+      - name: Create the tag unless it exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          # Prints the names of all tags starting with $TAG; fails on API errors.
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq '.[].ref')
+          if grep -qxF "refs/tags/$TAG" <<< "$existing"; then
+            echo "$TAG already exists, nothing to do."
+            exit 0
+          fi
+          # Creating a ref fails if it exists, so a tag can never be moved here.
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
+          echo "Created $TAG at $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"

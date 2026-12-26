@@ -766,17 +766,42 @@ tour_watch.start(app, script=__name__ == "__main__")
 
 if __name__ == "__main__":
     # Debug defaults to on for local development (auto-reload + verbose errors).
-    # In containers set KP_DEBUG=0; the Werkzeug reloader is disabled when
-    # debug is off so the process runs as a plain single-process server.
+    # In containers set KP_DEBUG=0: waitress then serves the app from a single
+    # process (SQLite has one writer, the login throttle lives in memory).
     debug = os.environ.get("KP_DEBUG", "1") not in ("0", "false", "False")
     port = int(os.environ.get("PORT", "5000"))
-    # The Werkzeug debugger answers its requests before Flask's before_request
-    # hooks run, i.e. it bypasses the login and would offer a remote Python
-    # console. Never enable it when a password is set.
-    app.run(
-        host="0.0.0.0",
-        port=port,
-        debug=debug,
-        use_reloader=debug,
-        use_debugger=debug and not auth_enabled(app),
-    )
+    if debug:
+        # The Werkzeug debugger answers its requests before Flask's before_request
+        # hooks run, i.e. it bypasses the login and would offer a remote Python
+        # console. Never enable it when a password is set.
+        app.run(
+            host="0.0.0.0",
+            port=port,
+            debug=True,
+            use_reloader=True,
+            use_debugger=not auth_enabled(app),
+        )
+    else:
+        import logging
+        import signal
+        import sys
+
+        from waitress import serve
+
+        # INFO shows "Serving on ..."; waitress does not log single requests.
+        logging.getLogger("waitress").setLevel(logging.INFO)
+        # As PID 1 in a container Python would ignore SIGTERM. waitress catches
+        # SystemExit and gives running requests up to 5 seconds to finish.
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+        serve(
+            app,
+            host="0.0.0.0",
+            port=port,
+            threads=8,
+            # auth.py reads X-Forwarded-For/-Proto and decides itself whom to trust;
+            # waitress would remove both by default.
+            clear_untrusted_proxy_headers=False,
+            # Twice Flask's own limit, so that slightly too large uploads still get
+            # the German error message; anything above is refused early.
+            max_request_body_size=2 * app.config["MAX_CONTENT_LENGTH"],
+        )

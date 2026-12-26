@@ -6,8 +6,8 @@
     "typecheck": "node scripts/tsc-check.mjs"
   },
   "devDependencies": {
-    "jsdom": "^25",
+    "jsdom": "^29.1.1",
     "typescript": "^7.0.2",
-    "vitest": "^2"
+    "vitest": "^5.1.2"
   }
 }

@@ -27,7 +27,7 @@ konzertplaner/
 ├── tests/             pytest (Unit) + Playwright E2E
 ├── .github/workflows/ CI (ruff, pytest, tsc, vitest, e2e, docker build)
 ├── pyproject.toml     uv/Dev-Abhängigkeiten
-├── requirements.txt   Docker-Abhängigkeiten
+├── requirements.txt   Abhängigkeiten für Docker und Add-on (aus uv.lock erzeugt)
 ├── repository.yaml    Home-Assistant-Add-on-Repository
 ├── Dockerfile / docker-compose.yml
 ├── AGENTS.md          Architektur-Doku (autoritativ)
