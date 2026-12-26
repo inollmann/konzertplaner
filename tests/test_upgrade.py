@@ -414,7 +414,7 @@ def test_migration_script_copies_every_table(old_db, tmp_path):
     """Including those added later: songs, watched tours, …"""
     upgrade.init_db()
     admin = db.find_user("admin")
-    skipped = {"user_sessions", "app_secrets", "setlist_cache"}
+    skipped = {"user_sessions", "app_secrets", "setlist_cache", "push_subscriptions"}
     tables = {t.name: t for t in SQLModel.metadata.sorted_tables if t.name not in skipped}
 
     def value(column):

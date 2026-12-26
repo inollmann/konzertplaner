@@ -213,13 +213,35 @@ function onPanelClick(e) {
   markServerRead([id]);
   const friendBtn = e.target.closest('[data-friend-action]');
   if (friendBtn) friendAction(friendBtn.dataset.friendAction, friendBtn.dataset.user);
-  else if (isFriendNotif(n) && e.target.closest('.notif-open')) {
-    openFriendsTab();
-    if (n.type === 'songs_ready') openSongs(n.month);
-    else if (n.type === 'song_reminder') openNextSong();
-  }
+  else if (isFriendNotif(n) && e.target.closest('.notif-open')) openFriendNotif(n);
   else if (e.target.closest('[data-notif-merge]')) openMergeModal(id);
   else if (e.target.closest('.notif-open')) openNotifEvent(n);
+}
+
+function openFriendNotif(n) {
+  openFriendsTab();
+  if (n.type === 'songs_ready') openSongs(n.month);
+  else if (n.type === 'song_reminder') openNextSong();
+}
+
+/**
+ * Ziel einer angetippten Push-Nachricht öffnen. Was sich erst in der Liste
+ * beantworten oder auswählen lässt, öffnet die Liste.
+ * @param {string} id
+ */
+export async function openNotification(id) {
+  await loadNotifications();
+  const n = state.serverNotifs.find(x => x.id === id);
+  const inList = !n || (n.type === 'new_dates' ? n.dates?.length !== 1 : n.request?.status === 'pending');
+  if (inList) {
+    if (n) _expanded.add(n.id);
+    if (!isPanelOpen()) toggleNotifPanel();
+    return;
+  }
+  markServerRead([id]);
+  if (n.type === 'new_dates') openNotifEventModal(n.dates[0], n.artist?.name || '');
+  else if (isFriendNotif(n)) openFriendNotif(n);
+  else await openNotifEvent(n);
 }
 
 /** Klick auf einen neuen Termin oder „und N weitere“. @param {any} n @param {Element} target */

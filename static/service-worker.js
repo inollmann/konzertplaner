@@ -76,3 +76,70 @@ self.addEventListener('fetch', (event) => {
     );
   }
 });
+
+// ── Push-Nachrichten ─────────────────────────────────────────────────────
+// Inhalt vom Server (push.py): {id, type, event, title, body}.
+
+/** Offene Fenster der App selbst, nicht der Login-Seite. */
+async function appWindows() {
+  const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  return all.filter((client) => new URL(client.url).pathname === '/');
+}
+
+async function showPush(data) {
+  let message;
+  try { message = data?.json(); } catch { /* unlesbar: allgemeiner Text */ }
+  const windows = await appWindows();
+  // Browser verlangen zu jeder Nachricht eine Anzeige. Ist die App gerade zu
+  // sehen, bleibt sie stumm, und die Glocke holt sich den neuen Stand sofort.
+  await self.registration.showNotification(message?.title || 'Konzertplaner', {
+    body: message?.body || 'Es gibt Neuigkeiten.',
+    icon: '/static/icon-192x192.png',
+    badge: '/static/badge-96x96.png',
+    lang: 'de',
+    tag: message?.id || 'konzertplaner',
+    data: { id: message?.id || '', type: message?.type || '', event: message?.event || null },
+    silent: windows.some((client) => client.visibilityState === 'visible'),
+  });
+  for (const client of windows) client.postMessage({ type: 'push' });
+}
+
+self.addEventListener('push', (event) => event.waitUntil(showPush(event.data)));
+
+/** Offenes Fenster nach vorn holen, sonst die App öffnen; das Ziel kennt die App. */
+async function openTarget({ id, type }) {
+  const target = type === 'test' ? '' : id;
+  const windows = await appWindows();
+  const client = windows.find((c) => c.focused) || windows.find((c) => c.visibilityState === 'visible') || windows[0];
+  if (client) {
+    try {
+      await client.focus();
+      if (target) client.postMessage({ type: 'open-notification', id: target });
+      return;
+    } catch { /* lässt sich nicht nach vorn holen: neues Fenster */ }
+  }
+  // Als Parameter, nicht als #Hash: nur der übersteht die Anmeldung.
+  await self.clients.openWindow(target ? `/?notification=${encodeURIComponent(target)}` : '/');
+}
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(openTarget(event.notification.data || {}));
+});
+
+/** Der Browser hat das Abo ersetzt: neu anmelden, sofern Push hier noch an ist.
+ *  Klappt es nicht, holt es die App beim nächsten Öffnen nach (js/push.js). */
+async function renewSubscription() {
+  const response = await fetch('/api/account/push');
+  if (!response.ok) return;
+  const { public_key: applicationServerKey, endpoint } = await response.json();
+  if (!endpoint) return;
+  const subscription = await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
+  await fetch('/api/account/push', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(subscription),
+  });
+}
+
+self.addEventListener('pushsubscriptionchange', (event) => event.waitUntil(renewSubscription()));

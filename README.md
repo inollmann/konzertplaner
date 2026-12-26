@@ -13,6 +13,7 @@ konzertplaner/
 ├── catalogue.py       Künstler- und Venue-Katalog ohne Duplikate
 ├── setlists.py        Setlists von setlist.fm (Regeln und Abruf)
 ├── songs.py           Song des Monats und Suche nach dem YouTube-Video
+├── push.py            Push-Benachrichtigungen (Web Push): Verschlüsselung, Abos, Versand
 ├── services.py        Abrufe und Zwischenspeicher für externe Dienste
 ├── validation.py      Prüfung aller Eingaben
 ├── concert.py         Datenmodelle (Tour/Festival/Concert/Artist/Venue)
@@ -127,6 +128,17 @@ YOUTUBE_API_KEY='…' python main.py
 ```
 
 Ein Rechnungskonto ist nicht nötig, Kosten entstehen nicht: Sind die 100 Suchen pro Tag verbraucht, lehnt YouTube weitere ab. Das Home-Assistant-Add-on hat dafür die Option `youtube_api_key`. An YouTube und MusicBrainz gehen bei der Suche nur Interpret und Titel. Vorschaubilder lädt der Server, der Browser verbindet sich erst beim Abspielen mit YouTube.
+
+---
+
+## Push-Benachrichtigungen
+
+Unter **Mein Konto → Push-Benachrichtigungen** meldet sich ein Gerät auch dann, wenn die App geschlossen ist: bei neuen Terminen, Ticket-Anfragen, geteilten Events, Freundschaftsanfragen und beim Song des Monats. Jede Art lässt sich abschalten. Neue Termine und Songs kommen nur zwischen 9 und 21 Uhr (deutsche Zeit).
+
+- Voraussetzung sind eine aktive Anmeldung und der Aufruf über **HTTPS**. Auf iPhone und iPad (ab iOS 16.4) muss die App auf dem Home-Bildschirm liegen.
+- Zu konfigurieren ist nichts, das Schlüsselpaar des Servers entsteht von selbst und liegt in der Datenbank.
+- Der Server braucht ausgehenden Zugriff auf die Push-Dienste der Browser (Google, Mozilla, Apple, Microsoft). Die Nachrichten sind Ende-zu-Ende verschlüsselt, die Dienste sehen nur, dass und wann eine kommt.
+- Abmelden, Entfernen des Geräts und Passwortwechsel beenden Push auf den betroffenen Geräten.
 
 ---
 

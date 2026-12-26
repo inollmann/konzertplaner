@@ -29,8 +29,9 @@ import { renderShows, growHistograms } from './shows.js';
 import { renderFavourites } from './favourites.js';
 import { renderFriends } from './friends.js';
 import { sharingEnabled } from './access.js';
-import { updateNotifBadge, refreshNotifs } from './notifications.js';
-import { loadNotifications, startNotifPolling } from './notif-sync.js';
+import { updateNotifBadge, refreshNotifs, openNotification } from './notifications.js';
+import { loadNotifications, pollNotifications, startNotifPolling } from './notif-sync.js';
+import { syncPush, takePushTarget } from './push.js';
 import { updateAllFilterVisuals } from './filters.js';
 import { showNews } from './news.js';
 import './globals.js';
@@ -64,6 +65,9 @@ async function boot() {
   renderRoad();
   loadNotifications();
   startNotifPolling();
+  syncPush();
+  const target = takePushTarget();
+  if (target) await openNotification(target);
   showNews();
 }
 
@@ -127,6 +131,13 @@ window.addEventListener('datachange', () => {
     if (ev) window.refreshDetail(ev);
     else window.closeDetail?.();
   }
+});
+
+// Vom Service Worker: Push-Nachricht angekommen oder angetippt.
+navigator.serviceWorker?.addEventListener('message', (/** @type {MessageEvent} */ e) => {
+  if (!state.user) return;
+  if (e.data?.type === 'push') pollNotifications();
+  else if (e.data?.type === 'open-notification') openNotification(e.data.id);
 });
 
 window.addEventListener('notifchange', () => {

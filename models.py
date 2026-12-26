@@ -132,6 +132,21 @@ class UserSession(SQLModel, table=True):
     last_seen: datetime = _tz_datetime(default_factory=_utcnow)
 
 
+class PushSubscription(SQLModel, table=True):
+    """Where to send push messages for a logged-in device (`push.py`). Only valid
+    together with its row in `user_sessions`."""
+
+    __tablename__ = "push_subscriptions"
+
+    session_id: str = Field(primary_key=True)
+    user_id: str = Field(index=True)
+    endpoint: str = Field(unique=True)  # secret: whoever knows it can send
+    p256dh: str = ""  # keys of the device, base64url
+    auth: str = ""
+    created_at: datetime = _tz_datetime(default_factory=_utcnow)
+    last_success_at: datetime | None = _tz_datetime(default=None, nullable=True)
+
+
 class UserInvite(SQLModel, table=True):
     """Single-use link for a new account, or a password reset if `user_id` is set."""
 
@@ -206,6 +221,7 @@ class Notification(SQLModel, table=True):
         ),
     )
     read: bool = False
+    push_pending: bool = False  # not yet looked at by `push.py`
     created_at: datetime = _tz_datetime(default_factory=_utcnow)
 
 
@@ -357,6 +373,7 @@ def add_missing_columns(connection) -> None:
         ("images", "owner_id", "VARCHAR"),
         ("notifications", "month", "VARCHAR"),
         ("notifications", "payload", "JSONB" if postgresql else "JSON"),
+        ("notifications", "push_pending", "BOOLEAN DEFAULT FALSE NOT NULL"),
         ("users", "first_name", "VARCHAR DEFAULT '' NOT NULL"),
         ("users", "last_name", "VARCHAR DEFAULT '' NOT NULL"),
         ("users", "avatar_id", uuid_type),

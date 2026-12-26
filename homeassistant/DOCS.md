@@ -98,6 +98,17 @@ pro Tag verbraucht, lehnt YouTube weitere bis zum nächsten Tag ab.
 - Events werden nur innerhalb der App mit vorhandenen Konten geteilt. Die früheren
   Einladungslinks zu Events (`/invite/…`) gibt es nicht mehr.
 
+### Push-Benachrichtigungen
+
+- Jede Person schaltet sie in der App unter **Mein Konto** pro Gerät ein und wählt,
+  worüber sie informiert werden möchte. Neue Termine und Songs kommen nur zwischen
+  9 und 21 Uhr.
+- Das geht nur über die HTTPS-Adresse, nicht über `http://<HA-HOST>:8069`. Auf
+  iPhone und iPad muss die App außerdem auf dem Home-Bildschirm liegen (Teilen →
+  „Zum Home-Bildschirm“, ab iOS 16.4).
+- Der Inhalt ist verschlüsselt. Die Push-Dienste von Google, Apple, Mozilla und
+  Microsoft sehen nur, dass und wann eine Nachricht kommt.
+
 ### PostgreSQL verwenden
 
 Statt SQLite kann eine PostgreSQL-Datenbank genutzt werden. Dazu die Option

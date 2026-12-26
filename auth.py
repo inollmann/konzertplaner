@@ -62,6 +62,7 @@ PUBLIC_STATIC_FILES = {
     "icon-180x180.png",
     "icon-192x192.png",
     "icon-512x512.png",
+    "badge-96x96.png",
 }
 ADMIN_STATIC_FILES = {"design_tool.html"}
 
@@ -450,7 +451,11 @@ def status():
                 "enabled": _state().enabled,
                 "authenticated": user is not None,
                 "user": user_json(user) if user else None,
-                "features": {"setlists": setlists.enabled(), "songs": _state().enabled}
+                "features": {
+                    "setlists": setlists.enabled(),
+                    "songs": _state().enabled,
+                    "push": _state().enabled,
+                }
                 if user
                 else {},
             }

@@ -52,6 +52,7 @@ from models import (  # noqa: E402
     Friendship,
     Image,
     KvRow,
+    PushSubscription,
     SetlistCache,
     SongHeard,
     TicketRequest,
@@ -63,8 +64,9 @@ from models import (  # noqa: E402
 
 # Shared content, copied first. A target with rows in one of these is not empty.
 CONTENT_MODELS = [Image, EventRow, ArtistRow, VenueRow, KvRow, CatalogueAlias]
-# Left out on purpose: logins, secrets and short-lived answers of web services.
-SKIPPED_MODELS = {UserSession, AppSecretRow, SetlistCache}
+# Left out on purpose: logins, their push subscriptions, secrets and short-lived
+# answers of web services.
+SKIPPED_MODELS = {UserSession, PushSubscription, AppSecretRow, SetlistCache}
 
 
 def _all_models() -> list:

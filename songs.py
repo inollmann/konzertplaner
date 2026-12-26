@@ -652,7 +652,8 @@ def mark_heard(user_id: str, owner_id: str, month: str) -> None:
 
 def song_news(user_id: str) -> set[tuple[str, str]]:
     """Type and month of the news about songs that apply now. Missing ones are
-    created here, as there is no background job. Stored ones that no longer apply
+    created here: whenever the app asks for its notifications, and once an hour for
+    accounts with push messages (`push.py`). Stored ones that no longer apply
     are only hidden: deleting them would create them again."""
     now = db.utcnow()
     current = month_of(now)

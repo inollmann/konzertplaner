@@ -8,6 +8,7 @@ from werkzeug.exceptions import HTTPException
 
 import eventim
 import geocoding
+import push
 import tour_watch
 from accounts import account_bp, admin_bp, json_body
 from artist_images import fetch_image, suggest_images
@@ -799,10 +800,11 @@ def eventim_prices():
     return jsonify(data), status
 
 
-# ── Background job ────────────────────────────────────────────────────────────
+# ── Background jobs ────────────────────────────────────────────────────────────
 # Here and not below, so that it also runs under a WSGI server.
 
 tour_watch.start(app, script=__name__ == "__main__")
+push.start(app, script=__name__ == "__main__")
 
 
 if __name__ == "__main__":

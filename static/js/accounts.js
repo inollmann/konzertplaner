@@ -14,6 +14,7 @@ import { fetchAuthStatus } from './auth.js';
 import { avatarHtml } from './avatar.js';
 import { forgetAccount } from './session.js';
 import { isAdmin, sharingEnabled } from './access.js';
+import { dropSubscription, openPushSettings } from './push.js';
 
 /** @type {any[]} */
 let _users = [];
@@ -91,6 +92,8 @@ export async function logout() {
     showAlert('Abmelden fehlgeschlagen. Bitte versuche es erneut.');
     return;
   }
+  // Der Server sendet ab jetzt nichts mehr; das Abo im Browser ist damit nutzlos.
+  await dropSubscription();
   forgetAccount();
   location.assign('/login');
 }
@@ -106,6 +109,7 @@ export function openAccountModal() {
   $('acc-pw-form').reset();
   renderAccountAvatar();
   openModal('account-modal');
+  openPushSettings();
   loadSessions();
 }
 

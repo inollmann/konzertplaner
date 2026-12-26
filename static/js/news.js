@@ -36,6 +36,15 @@ export const NEWS = [
       + 'ab dem 1. hören ihn deine Freunde.\n'
       + 'Interpret und Titel genügen, das YouTube-Video sucht die App.',
   },
+  {
+    id: 'push',
+    feature: 'push',
+    icon: 'bell',
+    title: 'Push-Benachrichtigungen',
+    text: 'Neue Termine, Ticket-Anfragen oder geteilte Events: Dein Gerät meldet sich jetzt auch, wenn die App zu ist.\n'
+      + 'Schalte es unter „Mein Konto“ auf jedem Gerät ein, auf dem du es möchtest, und wähle aus, was dich interessiert.\n'
+      + 'Auf iPhone und iPad geht das nur, wenn die App auf dem Home-Bildschirm liegt.',
+  },
 ];
 
 /** Stand vom Server und die gerade gezeigten Einträge. */

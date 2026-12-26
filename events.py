@@ -27,6 +27,7 @@ from models import (
     Friendship,
     Image,
     Notification,
+    PushSubscription,
     SongHeard,
     SongPick,
     TicketRequest,
@@ -48,6 +49,7 @@ from validation import (
 NOT_FOUND = "Event nicht gefunden"
 MAX_NOTIFICATIONS = 100
 MAX_MESSAGE = 300
+NOTIFIED = "notified"  # key in `Session.info`, for `push.py`
 
 
 # ── Reading ───────────────────────────────────────────────────────────────────
@@ -391,6 +393,7 @@ def delete_user(user_id: str, acting_id: str) -> None:
             EventTag,
             Notification,
             ArtistFollow,
+            PushSubscription,
             SongHeard,
             SongPick,
             UserKv,
@@ -730,10 +733,12 @@ def _notify(
 
 def create_notification(s: Session, user_id: str, kind: str, **fields) -> Notification:
     """The only place where notifications are created. `fields` are further columns
-    of `Notification`. Part of the caller's transaction, which may still fail."""
-    notification = Notification(user_id=user_id, type=kind, **fields)
+    of `Notification`. Part of the caller's transaction, which may still fail;
+    `push.py` sends it to the account's devices after the commit."""
+    notification = Notification(user_id=user_id, type=kind, push_pending=True, **fields)
     s.add(notification)
     s.flush()
+    s.info[NOTIFIED] = True
     # Keep the list short: oldest read ones go first, open requests never. Those
     # about songs do not count: `songs.py` would create them again.
     rows = s.exec(

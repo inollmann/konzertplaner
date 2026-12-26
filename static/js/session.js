@@ -11,7 +11,7 @@ import { state } from './state.js';
 const USER_KEY = 'kp-user';
 /** Nach dem Abmelden: gehört niemandem, auch nicht dem Admin. */
 const NOBODY = '-';
-const PERSONAL_KEYS = ['kp-ratings', 'kp-notifs', 'kp-location'];
+const PERSONAL_KEYS = ['kp-ratings', 'kp-notifs', 'kp-location', 'kp-push'];
 /** Versionshinweise bis 0.4.0; Koordinaten, die jetzt der Server speichert. */
 const OBSOLETE_KEYS = ['kp-update-notifs', 'kp-update-check', 'kp-venue-cache', 'kp-city-cache'];
 

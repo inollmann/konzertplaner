@@ -281,3 +281,27 @@ describe('events', () => {
       .toEqual({ id: 'e', rev: 3, note: 'n', concerts: [{ id: 'c', tags: [] }] });
   });
 });
+
+describe('opening the target of a push message', () => {
+  const open = async n => {
+    vi.stubGlobal('fetch', vi.fn(async url => json(url === '/api/notifications' && n ? [n] : [])));
+    const { openNotification } = await import('./notifications.js');
+    await openNotification('n');
+    return document.getElementById('notif-panel').classList.contains('open');
+  };
+  const base = { id: 'n', read: false, actor: { id: 'a', name: 'Anna', avatar: null }, event: null, request: null, duplicates: [], created_at: '2026-12-20T10:00:00Z' };
+  const date = { productId: '1', date: '2027-01-01', venue: 'Arena', city: 'Köln' };
+
+  it.each([
+    ['an open request', { ...base, type: 'ticket_request', request: { id: 'r', status: 'pending', message: '' } }],
+    ['several dates', { ...base, type: 'new_dates', artist: { name: 'Tool' }, dates: [date, date], total: 2 }],
+    ['an unknown one', null],
+  ])('shows the list for %s', async (_, n) => { expect(await open(n)).toBe(true); });
+
+  it('opens a single date directly', async () => {
+    document.body.insertAdjacentHTML('beforeend', '<div id="notif-event-modal"><div id="notif-event-title"></div><div id="notif-event-body"></div></div>');
+    expect(await open({ ...base, type: 'new_dates', artist: { name: 'Tool' }, dates: [date], total: 1 })).toBe(false);
+    expect(document.getElementById('notif-event-modal').classList.contains('open')).toBe(true);
+    expect(state.serverNotifs[0].read).toBe(true);
+  });
+});
