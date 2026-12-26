@@ -63,6 +63,13 @@ class VenueRow(SQLModel, table=True):
     name: str = ""
     city: str = ""
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    # Coordinates, see `geocoding.py`.
+    lat: float | None = None
+    lon: float | None = None
+    geo_source: str | None = None  # 'search' | 'manual' | 'removed' (by hand)
+    geo_searched_at: datetime | None = Field(
+        default=None, sa_type=DateTime(timezone=True), nullable=True
+    )
 
 
 class KvRow(SQLModel, table=True):
@@ -319,6 +326,17 @@ class SetlistCache(SQLModel, table=True):
     fetched_at: datetime = _tz_datetime(default_factory=_utcnow)
 
 
+class CityLocation(SQLModel, table=True):
+    """Coordinates of a city (`geocoding.py`). `lat` is None if it was not found."""
+
+    __tablename__ = "city_locations"
+
+    key: str = Field(primary_key=True)  # `catalogue.name_key` of the city
+    lat: float | None = None
+    lon: float | None = None
+    searched_at: datetime = _tz_datetime(default_factory=_utcnow)
+
+
 # ── Column migration ──────────────────────────────────────────────────────────
 
 
@@ -331,6 +349,10 @@ def add_missing_columns(connection) -> None:
     for table, column, sql_type in (
         ("artists", "logo_mono_id", uuid_type),
         ("artists", "setlistfm_mbid", "VARCHAR"),
+        ("venues", "lat", "DOUBLE PRECISION"),
+        ("venues", "lon", "DOUBLE PRECISION"),
+        ("venues", "geo_source", "VARCHAR"),
+        ("venues", "geo_searched_at", "TIMESTAMP WITH TIME ZONE" if postgresql else "DATETIME"),
         ("events", "owner_id", "VARCHAR"),
         ("images", "owner_id", "VARCHAR"),
         ("notifications", "month", "VARCHAR"),

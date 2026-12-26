@@ -11,8 +11,8 @@ tables, so the copy order does not matter. Rows are written with
 
 Sources from any older version work too: the app converts their data on its next
 start (e.g. events without an account go to the first admin). If the source has
-accounts, they replace those of the target. Login sessions and secrets are not
-copied, so every device has to log in again.
+accounts, they replace those of the target. Login sessions, secrets and cached
+answers of web services are not copied, so every device has to log in again.
 
 Usage examples::
 
@@ -44,41 +44,35 @@ from sqlalchemy.exc import SQLAlchemyError  # noqa: E402
 from sqlmodel import Session, SQLModel, select  # noqa: E402
 
 from models import (  # noqa: E402
-    ArtistFollow,
+    AppSecretRow,
     ArtistRow,
     CatalogueAlias,
     EventMember,
     EventRow,
-    EventShare,
-    EventTag,
     Friendship,
     Image,
     KvRow,
-    Notification,
+    SetlistCache,
+    SongHeard,
     TicketRequest,
     User,
-    UserInvite,
-    UserKv,
     UserSession,
     VenueRow,
     add_missing_columns,
 )
 
-# Fixed copy order: images first, then events, artists, venues and the kv store.
-MODELS = [Image, EventRow, ArtistRow, VenueRow, KvRow, CatalogueAlias]
-# Accounts and what belongs to them.
-ACCOUNT_MODELS = [
-    User,
-    UserInvite,
-    EventMember,
-    EventShare,
-    EventTag,
-    ArtistFollow,
-    UserKv,
-    TicketRequest,
-    Notification,
-    Friendship,
-]
+# Shared content, copied first. A target with rows in one of these is not empty.
+CONTENT_MODELS = [Image, EventRow, ArtistRow, VenueRow, KvRow, CatalogueAlias]
+# Left out on purpose: logins, secrets and short-lived answers of web services.
+SKIPPED_MODELS = {UserSession, AppSecretRow, SetlistCache}
+
+
+def _all_models() -> list:
+    """Every mapped table, so that a new one cannot be forgotten: content, then the
+    accounts, then what belongs to them."""
+    known = {m.class_ for m in SQLModel._sa_registry.mappers}
+    rest = known - SKIPPED_MODELS - {*CONTENT_MODELS, User}
+    return [*CONTENT_MODELS, User, *sorted(rest, key=lambda m: m.__tablename__)]
 
 
 def _target_url_and_path(target: str) -> tuple[str, Path | None]:
@@ -126,16 +120,10 @@ def _replace_accounts(target_session: Session, users: list[User]) -> None:
                     friends_hidden=member.friends_hidden,
                 )
             )
-    for model in (
-        EventShare,
-        EventTag,
-        ArtistFollow,
-        UserKv,
-        UserSession,
-        UserInvite,
-        Notification,
-    ):
-        target_session.execute(delete(model).where(model.user_id.not_in(known)))
+    for model in [*_all_models(), UserSession]:
+        if model is not EventMember and "user_id" in model.__table__.columns:
+            target_session.execute(delete(model).where(model.user_id.not_in(known)))
+    target_session.execute(delete(SongHeard).where(SongHeard.owner_id.not_in(known)))
     target_session.execute(
         delete(TicketRequest).where(
             or_(TicketRequest.from_user.not_in(known), TicketRequest.to_user.not_in(known))
@@ -185,7 +173,7 @@ def main() -> int:
     # Not even its schema: the app recognises by it that a backup is due.
     existing = set(inspect(target_engine).get_table_names())
     with Session(target_engine) as target_session:
-        for model in MODELS:
+        for model in CONTENT_MODELS:
             if model.__tablename__ not in existing:
                 continue
             count = target_session.exec(select(func.count()).select_from(model)).one()
@@ -198,7 +186,7 @@ def main() -> int:
                 return 1
 
     try:
-        data = [(model, _read_rows(source_engine, model)) for model in MODELS + ACCOUNT_MODELS]
+        data = [(model, _read_rows(source_engine, model)) for model in _all_models()]
     except SQLAlchemyError as exc:
         print(f"error: cannot read from source database: {exc}", file=sys.stderr)
         return 1

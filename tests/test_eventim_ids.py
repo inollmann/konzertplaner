@@ -47,7 +47,7 @@ def own_events(client):
 def upload(client):
     resp = client.post(
         "/api/upload-poster",
-        data={"poster": (io.BytesIO(b"PNG"), "p.png")},
+        data={"poster": (io.BytesIO(b"GIF89a"), "p.png")},
         content_type="multipart/form-data",
     )
     return resp.get_json()["id"]

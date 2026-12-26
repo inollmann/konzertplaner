@@ -47,11 +47,13 @@ The available project skills are stored in `.agents/skills`.
 - `songs.py` — song of the month: matching the YouTube video, picks, visibility for friends (see "Song of the month" below).
 - `services.py` — shared by `setlists.py` and `songs.py`: requests without redirects, pacing, short-lived cache, MusicBrainz.
 - `artist_images.py` — logo/photo suggestions from TheAudioDB and Deezer; also proxies the images (allowlisted addresses only, no redirects).
+- `delivery.py` — security headers (CSP), gzip and cache headers for all answers, `frontend_version()`. A new external host must be added to `CONTENT_SECURITY_POLICY`. Answers containing secrets must be `no-store` or on `account_bp`/`admin_bp`, which keeps them uncompressed (BREACH).
 - `eventim.py` — Eventim API: headers, primed shared session, parsing. Used by the `/api/eventim/*` routes and `tour_watch.py`.
 - `tour_watch.py` — daemon thread that looks for new Eventim dates of followed artists (about every 6 h per artist) and creates `new_dates` notifications. State and claims are in table `tour_watch`; the first successful check is only a baseline. `KP_TOUR_WATCH=0` turns it off; it never starts with `KP_TESTING=1` or in the reloader's parent process. Never hold a DB session during the request.
 - `catalogue.py` — artists and venues without duplicates. `Names` is the pure matching part; `canonicalise()` runs on every event write.
+- `geocoding.py` — coordinates of venues (`venues.lat/lon/geo_source`) and cities (`city_locations`), shared by all accounts. The only place that asks Nominatim, never the browser (1 request per 1.1 s, at most 2 waiting threads, otherwise 429). "Not found" is kept for 30 days, failures are not. `geo_source = 'removed'`: marker deleted by hand, never searched again. Merging prefers `manual`; a new name drops searched coordinates, a new city drops all.
 - `upgrade.py` — `init_db()`: backup, schema and data upgrade, import of legacy JSON.
-- `models.py` — SQLModel tables: `Image`, `EventRow` (polymorphic, JSONB `attrs`), `ArtistRow`, `VenueRow`, `CatalogueAlias`, `User`, `UserSession`, `UserInvite`, `EventMember`, `EventTag`, `TicketRequest`, `Notification`, `ArtistFollow`, `TourWatch`, `UserKv`, `SongPick`, `SongHeard`, `SetlistCache`, `AppSecretRow`; legacy, read only by the upgrade: `KvRow`, `EventShare`. Plus `add_missing_columns()`.
+- `models.py` — SQLModel tables: `Image`, `EventRow` (polymorphic, JSONB `attrs`), `ArtistRow`, `VenueRow`, `CatalogueAlias`, `User`, `UserSession`, `UserInvite`, `EventMember`, `EventTag`, `TicketRequest`, `Notification`, `ArtistFollow`, `TourWatch`, `UserKv`, `SongPick`, `SongHeard`, `SetlistCache`, `CityLocation`, `AppSecretRow`; legacy, read only by the upgrade: `KvRow`, `EventShare`. Plus `add_missing_columns()`.
 - `static/` — SPA, **no build step**: `index.html` + ES modules under `static/js/` + `style.css`. Served as-is by Flask. Leaflet and Three.js are in `static/vendor/<name>-<version>/` and are loaded on demand by `vendor.js`. Entry point is `static/js/main.js` (`<script type="module">`); inline `onclick` handlers resolve via `globals.js` which assigns all module exports to `window`.
 
 ### Frontend module structure (`static/js/`)
@@ -88,10 +90,11 @@ The available project skills are stored in `.agents/skills`.
 | `songs.js` | Song of the month in the "Freunde" tab: cards, click-to-load player (redrawing never touches a playing video), picker |
 | `news.js` | One-time popup per account for new core features: append an entry to `NEWS`, never change an `id` |
 | `year-strip.js` | Year timeline below calendar and road, drawn by `renderCalendar()` |
-| `map.js` | Leaflet map, geocoding, `resetMap()` (extracted from duplicated code) |
+| `map.js` | Leaflet map: draws known positions, then asks the server for missing ones one by one (`mapRun` stops outdated runs); `knownCities()` / `geocodeCity()` for the favourites |
 | `shows.js` | Shows tab: one row per rated act or one card per show, histograms (spec: `plans/shows.md`) |
 | `event-editor.js` | Create/edit tour/festival modal, pill tags, concert blocks |
 | `catalogues.js` | Artist/venue catalogues, image upload |
+| `image-resize.js` | Shrinks images before the upload (`shrinkImage`); upload only through `uploadImage()` / `uploadArtistImg()` in `api.js` |
 | `artist-images.js` | Image suggestions in the artist card, reading an image from the clipboard |
 | `logo-editor.js` | Canvas editor for the monochrome artist logo (`logo_mono`): background removal, crop; never overwrites the original |
 | `favourites.js` | Favourite artists tab, Eventim artist lookup |
@@ -150,6 +153,10 @@ Specs: `plans/benutzerkonten.md`, overridden in part by `plans/multi-user-0.5.md
 - `data/events.json` was the former events store; `load_events()` no longer exists — use `list_events()` from `events.py`.
 - Image uploads (`/api/upload-poster`, `/api/upload-logo`, `/api/upload-festival-logo`) now store bytes in the `images` table and return `{"id": "<uuid>"}`. The frontend uses the UUID as the `poster`/`logo`/`photo` field value, and constructs URLs as `/api/img/<uuid>`.
 
+- Uploads: the type is decided by content (`upload_mime`), max. 20 MB per image. Images are sent as `private, no-cache` + ETag: access is checked every time, a 304 does not read the BLOB.
+- Images without a reference are deleted after 7 days (`db.tidy_images()`, at the start and at most daily with uploads; since when they are unused is in the `app_secrets` row `unused_images`). **Every new column that refers to an image must be added to `db.IMAGE_COLUMNS`**, otherwise its images are deleted. Never store image ids in JSON.
+- `scripts/migrate_pg_to_sqlite.py` copies all tables except `SKIPPED_MODELS`.
+
 ## Home Assistant add-on (`homeassistant/`)
 
 Packages the app as a HAOS add-on while keeping standalone hosting intact. Access is **port-based** (`webui` link on host port **8069** → container 5000); ingress is intentionally not used yet (it would break the frontend's absolute `/static/...` paths + Service Worker).
@@ -201,9 +208,9 @@ Proxies `https://public-api.eventim.com` to dodge browser CORS. `_eventim_get()`
 CI (`.github/workflows/ci.yml`) runs on every push to `main` and on PRs across seven jobs:
 - **Lockfile, requirements.txt, versions**: `scripts/check_versions.py`, `uv lock --check`, export up to date
 - **Lint (ruff)**: `uv run ruff check` + `uv run ruff format --check`
-- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 785 tests; 8 e2e tests deselected by default via `-m "not e2e"`
+- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 907 tests; 10 e2e tests deselected by default via `-m "not e2e"`
 - **Typecheck (tsc)**: `npx tsc --noEmit` (uses `tsconfig.json`, `checkJs: true`)
-- **Tests (vitest)**: `npm test` — 412 tests across `static/js/*.test.js`
+- **Tests (vitest)**: `npm test` — 468 tests across `static/js/*.test.js`
 - **E2E (Playwright)**: `uv run pytest -m e2e` (chromium)
 - **Docker build**: builds and starts the image, checks health, `/login`, `/api/auth/status` and a clean stop
 

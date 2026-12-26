@@ -24,7 +24,7 @@
 import { state, getEvent } from './state.js';
 import { esc, jsArg, imgUrl } from './utils.js';
 import { openModal, closeModal, closeDrawer, showAlert, showConfirm, chooseImageTarget } from './ui.js';
-import { fetchAll, apiCall, handleEventError } from './api.js';
+import { fetchAll, apiCall, handleEventError, uploadImage } from './api.js';
 import { openDetail, closeDetail } from './list.js';
 import { icon } from './icons.js';
 import { sharingEnabled } from './access.js';
@@ -213,10 +213,7 @@ export function handleFestLogoDrop(e) {
 export async function uploadFestivalLogoIfNeeded() {
   const blob = pendingFestLogo;
   if (!blob) return savedFestLogo;
-  const fd = new FormData(); fd.append('logo', blob);
-  const r = await fetch('/api/upload-festival-logo', { method: 'POST', body: fd });
-  if (!r.ok) throw new Error('Upload fehlgeschlagen');
-  return (await r.json()).id;
+  return uploadImage('/api/upload-festival-logo', 'logo', blob, 'logo');
 }
 
 /**
@@ -228,10 +225,7 @@ export async function uploadFestivalLogoIfNeeded() {
 export async function uploadBlobIfNeeded(which) {
   const blob = pendingBlob[which];
   if (!blob) return savedPoster[which];
-  const fd = new FormData(); fd.append('poster', blob);
-  const r = await fetch('/api/upload-poster', { method: 'POST', body: fd });
-  if (!r.ok) throw new Error('Upload fehlgeschlagen');
-  return (await r.json()).id;
+  return uploadImage('/api/upload-poster', 'poster', blob, 'poster');
 }
 
 // ── Concert blocks ───────────────────────────────────────────────────

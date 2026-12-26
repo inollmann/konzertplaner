@@ -83,4 +83,4 @@ Event- und Konzert-IDs `[A-Za-z0-9_-]{1,64}` (sonst neue ID), Konzert-IDs je Eve
 
 ## Browser
 
-`localStorage` gehört zum Gerät, nicht zum Konto. Die persönlichen Schlüssel (`kp-ratings`, `kp-notifs`, `kp-location`, `kp-venue-cache`) müssen bei Kontowechsel und beim Abmelden gelöscht und der State zurückgesetzt werden, **bevor** `syncKv` lokale Werte hochlädt. `kp-user` merkt sich die Konto-ID; fehlt der Eintrag, dürfen lokale Werte nur beim Admin übernommen werden.
+`localStorage` gehört zum Gerät, nicht zum Konto. Die persönlichen Schlüssel (`kp-ratings`, `kp-notifs`, `kp-location`) müssen bei Kontowechsel und beim Abmelden gelöscht und der State zurückgesetzt werden, **bevor** `syncKv` lokale Werte hochlädt. `kp-user` merkt sich die Konto-ID; fehlt der Eintrag, dürfen lokale Werte nur beim Admin übernommen werden.

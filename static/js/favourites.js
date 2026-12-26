@@ -14,7 +14,7 @@
 // (concerts within 75 km of the home city OR in a preferred city), then
 // "Alle Termine" (every concert chronologically). Distance is computed
 // city-centre → city-centre via `haversineKm`; city coordinates are
-// geocoded once and cached (`kp-city-cache`).
+// looked up and stored by the server (map.js: `knownCities`, `geocodeCity`).
 //
 // Inline onclick handlers (toggleFavCard, confirmEventimArtist,
 // openNotifEventModalEnc, addFavouriteArtist) are exposed on `window` by
@@ -27,7 +27,7 @@ import { esc, artistKey, parseDate, artistLogoSrc, artistLogoClass, haversineKm,
 import { openModal, closeModal, switchTab, showAlert } from './ui.js';
 import { reloadCatalogue, apiCall } from './api.js';
 import { openNotifEventModal } from './notifications.js';
-import { geocodeCity } from './map.js';
+import { geocodeCity, knownCities } from './map.js';
 import { icon } from './icons.js';
 import { expand, flip, resize } from './motion.js';
 
@@ -203,24 +203,41 @@ export function computeNearby(concerts, preferred, homeCoords, cityCoordsMap, ho
 }
 
 /**
- * Geocode the home city and every unique concert city, then compute the
- * nearby subset and store it on the card state. Runs serially to respect
- * Nominatim's rate limit; results are cached in `kp-city-cache` so repeat
- * selections are instant. Mutates `state.favCardState[artistId].nearby`.
+ * Termine in der Nähe ermitteln: zuerst mit den bekannten Positionen, danach
+ * mit jeder weiteren Stadt, die der Server findet. Er sucht nur etwa eine Stadt
+ * pro Sekunde. Ohne Position des eigenen Standorts bleibt es bei den Städten,
+ * deren Name passt.
  * @param {string} artistId
  */
 async function enrichNearby(artistId) {
-  const cs = state.favCardState[artistId];
-  if (!cs || !cs.concerts || !cs.concerts.length) return;
+  const { concerts, loadedAt } = state.favCardState[artistId] || {};
+  if (!concerts?.length) return;
   const preferred = (state.locationSettings.preferred || []).map(c => c.trim()).filter(Boolean);
   const homeCity = _homeCity();
-  const homeCoords = homeCity ? await geocodeCity(homeCity) : null;
-  const cities = [...new Set(cs.concerts.map(c => (c.city || '').trim()).filter(Boolean))];
-  const cityCoordsMap = {};
-  for (const city of cities) {
-    cityCoordsMap[city.toLowerCase()] = await geocodeCity(city);
-  }
-  cs.nearby = computeNearby(cs.concerts, preferred, homeCoords, cityCoordsMap, homeCity);
+  const cities = [...new Set(concerts.map(c => (c.city || '').trim().toLowerCase()).filter(Boolean))];
+  const known = homeCity ? await knownCities([homeCity, ...cities]) : {};
+
+  // Die Karte kann inzwischen zugeklappt (neues Objekt) oder neu geladen sein.
+  const show = home => {
+    const cs = state.favCardState[artistId];
+    if (cs?.loadedAt !== loadedAt) return false;
+    const before = cs.nearby?.length || 0;
+    cs.nearby = computeNearby(concerts, preferred, home, known, homeCity);
+    if (cs.nearby.length !== before) renderFavourites();
+    return true;
+  };
+  let home = known[homeCity.toLowerCase()] ?? null;
+  if (!show(home) || !homeCity) return;
+  try {
+    home ??= await geocodeCity(homeCity);
+    if (!home) return;
+    const wanted = preferred.map(p => p.toLowerCase()); // zählen auch ohne Position
+    for (const city of cities.filter(c => !(c in known) && !wanted.includes(c))) {
+      known[city] = await geocodeCity(city);
+      if (!show(home)) return;
+    }
+    show(home);
+  } catch (e) { console.error('Ortssuche:', e); }
 }
 
 /**
@@ -389,7 +406,7 @@ export async function selectFavCard(artistId, eventimName) {
  * `state.favCardState`. When no exact match exists, store up to 5
  * suggestions for the user to disambiguate. After concerts arrive, the
  * nearby subset is computed asynchronously (progressive: the "Alle
- * Termine" section renders first, nearby fills in once geocoded).
+ * Termine" section renders first, nearby fills in).
  * @param {string} artistId
  * @param {string} searchName
  */
@@ -410,7 +427,6 @@ export async function loadFavArtistEvents(artistId, searchName) {
     state.favCardState[artistId] = {open:true, loading:false, loadedAt:Date.now(), concerts:d2.concerts||[], confirmedName};
     renderFavourites();
     await enrichNearby(artistId);
-    renderFavourites();
   } catch(err) {
     state.favCardState[artistId] = {open:true, loading:false, error:err.message};
     renderFavourites();

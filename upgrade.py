@@ -16,6 +16,7 @@ from sqlmodel import Session, SQLModel, select
 
 import catalogue
 import db
+import geocoding
 from concert import Artist, Event, Festival, Tour, Venue
 from models import (
     ArtistFollow,
@@ -28,6 +29,7 @@ from models import (
     KvRow,
     User,
     UserKv,
+    VenueRow,
     add_missing_columns,
 )
 from validation import clean_tags
@@ -205,6 +207,7 @@ def _upgrade() -> None:
         s.execute(update(Image).where(Image.owner_id.is_(None)).values(owner_id=admin_id))
         _adopt_shared_state(s, admin_id)
         _adopt_events(s, admin_id)
+        _adopt_venue_cache(s)
 
 
 def _split_names(s: Session) -> None:
@@ -267,6 +270,43 @@ def _adopt_events(s: Session, admin_id: str) -> None:
         catalogue.map_event_names(db.row_to_event(row), names.artist, names.venue)
     catalogue.save_added(s, names)
     s.execute(delete(EventShare))
+
+
+def _adopt_venue_cache(s: Session) -> None:
+    """Coordinates used to be looked up by every browser and stored per account as
+    {"venue|city": {"lat", "lon"}}. Take them over for venues nobody has searched
+    or placed yet.
+
+    Nominatim answers with 7 decimals, a marker placed by hand has the full
+    precision of a float. That tells corrections from search results; they win
+    over all search results, and the newest one over older ones.
+    """
+    s.flush()
+    # Cities are simply searched again: a wrong one could not be corrected.
+    s.execute(delete(UserKv).where(UserKv.key == "cityCache"))
+    rows = s.exec(
+        select(UserKv).where(UserKv.key == "venueCache").order_by(UserKv.updated_at, UserKv.user_id)
+    ).all()
+    if not rows:
+        return
+    names = catalogue.load_names(s)
+    best: dict = {}  # venue id → (manual, coordinates)
+    for row in rows:
+        for key, value in (row.value if isinstance(row.value, dict) else {}).items():
+            name, _, city = key.rpartition("|")
+            entry = names.find_venue(name, city)
+            value = value if isinstance(value, dict) else {}
+            coords = geocoding.position(value.get("lat"), value.get("lon"))
+            if entry and coords:
+                manual = any(round(c, 7) != c for c in coords)
+                if manual or not best.get(entry.id, (False,))[0]:
+                    best[entry.id] = manual, coords
+        s.delete(row)
+    for venue_id, (manual, coords) in best.items():
+        venue = s.get_one(VenueRow, venue_id)
+        if not venue.geo_source and not venue.geo_searched_at:
+            venue.lat, venue.lon = coords
+            venue.geo_source = "manual" if manual else "search"
 
 
 def _move_tags(s: Session, row: EventRow, user_id: str) -> None:

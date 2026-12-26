@@ -159,6 +159,16 @@ def image_mime(data: bytes) -> str | None:
     return None
 
 
+def upload_mime(data: bytes) -> str | None:
+    """Like `image_mime()`, plus what only posters, logos and photos may be. AVIF
+    is accepted for backups: older versions stored some, declared as PNG."""
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    if data[4:12] in (b"ftypavif", b"ftypavis"):
+        return "image/avif"
+    return image_mime(data)
+
+
 # ── Accounts ──────────────────────────────────────────────────────────────────
 
 

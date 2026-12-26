@@ -288,9 +288,9 @@ export async function saveArtistDetail() {
   const ok = await (!isNew && name !== a.name ? renameCatalogue : changeCatalogue)(async () => {
     const payload = {
       name,
-      logo: _admPendingBlob.logo ? await uploadArtistImg(_admPendingBlob.logo, name, 'logo', 'logo.png') : (a.logo || null),
-      logo_mono: _admPendingLogoMono ? await uploadArtistImg(_admPendingLogoMono, name, 'logo-mono', 'logo-mono.png') : (a.logo_mono || null),
-      photo: _admPendingBlob.photo ? await uploadArtistImg(_admPendingBlob.photo, name, 'photo') : (a.photo || null),
+      logo: _admPendingBlob.logo ? await uploadArtistImg(_admPendingBlob.logo, 'logo') : (a.logo || null),
+      logo_mono: _admPendingLogoMono ? await uploadArtistImg(_admPendingLogoMono, 'logo-mono') : (a.logo_mono || null),
+      photo: _admPendingBlob.photo ? await uploadArtistImg(_admPendingBlob.photo, 'photo') : (a.photo || null),
     };
     if (isNew) await apiCall('/api/artists', 'POST', payload);
     else await apiCall('/api/artists/' + encodeURIComponent(a.id), 'PUT', payload);

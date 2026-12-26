@@ -263,8 +263,8 @@ Available glyphs include: `menu`, `x`, `pencil`, `trash-2`, `link`, `plus`,
   button and prev/next-event buttons.
 - **Map** — Leaflet + OpenStreetMap tiles. Markers grouped by geocoded
   venue, coloured tour/festival/mixed, with a count badge. Unrecognised
-  venues fall into a manual-placement list. Geocoding via Nominatim,
-  cached in `localStorage['kp-venue-cache']`. On mobile (≤640px) legend
+  venues fall into a manual-placement list. The server geocodes via
+  Nominatim and stores the coordinates for everybody. On mobile (≤640px) legend
   stacks vertically below the map.
 - **Histograms** — rating / year / city bars, two-coloured by tour vs
   festival. Clicking a bar lists its acts right at the bar. Side by side and

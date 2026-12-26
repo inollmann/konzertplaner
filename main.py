@@ -1,4 +1,3 @@
-import hashlib
 import json
 import os
 import re
@@ -8,6 +7,7 @@ from flask import Flask, Response, jsonify, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 
 import eventim
+import geocoding
 import tour_watch
 from accounts import account_bp, admin_bp, json_body
 from artist_images import fetch_image, suggest_images
@@ -29,11 +29,14 @@ from catalogue import (
 from db import (
     create_image,
     get_image,
+    get_image_info,
     get_user_kv,
     list_directory,
     set_user_kv,
     storage_info,
+    tidy_images,
 )
+from delivery import frontend_version, init_delivery
 from events import (
     accept_ticket_request,
     add_members,
@@ -73,11 +76,11 @@ from songs import (
     song_thumb,
 )
 from upgrade import init_db
-from validation import ApiError, clean_note, clean_tags
+from validation import ApiError, clean_note, clean_tags, upload_mime
 
 BASE_DIR = Path(__file__).parent
 
-ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "gif", "webp"}
+MAX_IMAGE = 20 * 1024 * 1024
 
 app = Flask(
     __name__,
@@ -88,13 +91,11 @@ app = Flask(
 app.config["MAX_CONTENT_LENGTH"] = 32 * 1024 * 1024
 
 init_db()
+tidy_images()  # only after the upgrade, which may still add references
 init_auth(app, os.environ.get("KP_PASSWORD"))
 app.register_blueprint(account_bp)
 app.register_blueprint(admin_bp)
-
-
-def allowed_file(fn: str) -> bool:
-    return "." in fn and fn.rsplit(".", 1)[1].lower() in ALLOWED_EXTENSIONS
+init_delivery(app)
 
 
 # ── Errors & headers ──────────────────────────────────────────────────────────
@@ -121,12 +122,6 @@ def handle_http_error(e: HTTPException):
     response = e.get_response()
     response.data = json.dumps({"error": _ERROR_TEXTS.get(e.code, "Serverfehler")})
     response.content_type = "application/json"
-    return response
-
-
-@app.after_request
-def set_security_headers(response: Response):
-    response.headers["X-Content-Type-Options"] = "nosniff"
     return response
 
 
@@ -183,12 +178,11 @@ def index():
 def service_worker():
     """Serve the service worker with a version that changes with any frontend file."""
     static = BASE_DIR / "static"
-    digest = hashlib.sha256()
-    for path in sorted([static / "index.html", *static.glob("*.css"), *static.glob("js/*.js")]):
-        digest.update(path.name.encode() + b"\0" + path.read_bytes())
     script = (static / "service-worker.js").read_text(encoding="utf-8")
-    script = script.replace("konzertplaner-dev", f"konzertplaner-{digest.hexdigest()[:16]}")
-    return Response(script, mimetype="text/javascript", headers={"Cache-Control": "no-cache"})
+    script = script.replace("konzertplaner-dev", f"konzertplaner-{frontend_version(static)}")
+    response = Response(script, mimetype="text/javascript", headers={"Cache-Control": "no-cache"})
+    response.add_etag()
+    return response.make_conditional(request)
 
 
 @app.route("/design-tool")
@@ -224,30 +218,39 @@ def export_css():
 
 @app.route("/api/img/<img_id>")
 def serve_image(img_id):
-    """Serve an image stored in the DB by UUID."""
-    img = get_image(img_id, current_user().id)
-    if not img:
+    """Serve an image stored in the DB by UUID.
+
+    The content behind an id never changes, but who may see it does. Browsers
+    therefore keep images, but ask every time (`no-cache`), so that neither the
+    next account on a shared browser nor a former member still sees them. The
+    answer to that is a 304, without reading the image from the database.
+    """
+    info = get_image_info(img_id, current_user().id)
+    if not info:
         raise ApiError(404, "Bild nicht gefunden")
-    return Response(img.data, mimetype=img.mime)
-
-
-_IMAGE_MIME = {
-    "png": "image/png",
-    "jpg": "image/jpeg",
-    "jpeg": "image/jpeg",
-    "gif": "image/gif",
-    "webp": "image/webp",
-}
+    response = Response(mimetype=info.mime, headers={"Cache-Control": "private, no-cache"})
+    response.set_etag(str(info.id))
+    if request.if_none_match.contains_weak(str(info.id)):
+        response.status_code = 304
+    elif request.method == "HEAD":
+        response.content_length = info.size
+    else:
+        response.set_data(get_image(img_id) or b"")
+    return response
 
 
 def _save_upload(field: str, kind: str):
     f = request.files.get(field)
-    if not f or not f.filename:
+    data = f.read(MAX_IMAGE + 1) if f else b""
+    if not data:
         raise ApiError(400, "Keine Datei")
-    if not allowed_file(f.filename):
-        raise ApiError(400, "Dateityp nicht erlaubt")
-    mime = _IMAGE_MIME[f.filename.rsplit(".", 1)[1].lower()]
-    img_id = create_image(f.read(), kind, mime, f.filename, owner_id=current_user().id)
+    if len(data) > MAX_IMAGE:
+        raise ApiError(413, "Das Bild ist zu groß (höchstens 20 MB).")
+    mime = upload_mime(data)
+    if not mime:
+        raise ApiError(400, "Bitte ein Bild im Format PNG, JPEG, WebP oder GIF wählen.")
+    img_id = create_image(data, kind, mime, f.filename, owner_id=current_user().id)
+    tidy_images()
     return jsonify({"id": img_id})
 
 
@@ -626,6 +629,43 @@ def delete_venue_route(vid):
     return jsonify({"ok": True})
 
 
+# ── Coordinates ───────────────────────────────────────────────────────────────
+# Shared like the rest of the catalogue, see `geocoding.py`.
+
+
+@app.route("/api/venue-locations", methods=["GET"])
+def get_venue_locations():
+    """Coordinates of all venues in the own events."""
+    venues = known_names(list_events(current_user().id))[1]
+    return jsonify(geocoding.venue_locations((name, city) for name, city in venues if city))
+
+
+@app.route("/api/venues-catalogue/<vid>/locate", methods=["POST"])
+def locate_venue_route(vid):
+    return jsonify(geocoding.locate_venue(vid))
+
+
+@app.route("/api/venues-catalogue/<vid>/location", methods=["PUT"])
+def place_venue_route(vid):
+    return jsonify(geocoding.place_venue(vid, json_body()))
+
+
+@app.route("/api/venues-catalogue/<vid>/location", methods=["DELETE"])
+def remove_location_route(vid):
+    return jsonify(geocoding.remove_location(vid))
+
+
+@app.route("/api/city-locations", methods=["POST"])
+def get_city_locations():
+    """Only what is known already; a POST because of the long list."""
+    return jsonify(geocoding.known_cities(json_body().get("cities")))
+
+
+@app.route("/api/city-locations/locate", methods=["POST"])
+def locate_city_route():
+    return jsonify(geocoding.locate_city(json_body().get("city")))
+
+
 # ── Database (admins) ─────────────────────────────────────────────────────────
 
 
@@ -655,8 +695,9 @@ def get_storage():
 # ── Key-Value sync store ──────────────────────────────────────────────────────
 # Per-account key-value store for client state that should sync across devices:
 # ratings, notifications, location settings. The frontend uses the keys
-# "ratings", "notifications", "location", "venueCache"; the server only
-# looks into "ratings", to keep up with renamed artists.
+# "ratings", "notifications" and "location"; the server only looks into
+# "ratings", to keep up with renamed artists. Older clients still write
+# "venueCache", which the next start moves to the venues.
 
 
 def _kv_key(key: str) -> str:

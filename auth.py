@@ -134,6 +134,13 @@ class _SessionInterface(SecureCookieSessionInterface):
     def get_cookie_secure(self, app: Flask) -> bool:
         return request.is_secure or request.headers.get("X-Forwarded-Proto") == "https"
 
+    def save_session(self, app: Flask, session, response) -> None:
+        """Files and images do not renew the cookie, all other answers do. They are
+        the same for everybody who may read them, and `Vary: Cookie` would keep
+        browsers from reusing them, as the cookie changes with every renewal."""
+        if session.modified or request.endpoint not in ("static", "serve_image"):
+            super().save_session(app, session, response)
+
 
 _FINGERPRINT = "kp_password_fingerprint"
 

@@ -402,8 +402,26 @@ def update_venue(vid: str, data: dict) -> Venue:
                 return (name, city) if entry and entry.id == uid else (old_name, old_city)
 
             _rewrite_events(s, _same_artist, rename)
+            same_city = name_key(city) == name_key(row.city)
+            if name_key(name) != name_key(row.name) or not same_city:
+                # What was found for the old name may be wrong now.
+                if row.geo_source != "manual" or not same_city:
+                    _copy_location(VenueRow(), row)
             row.name, row.city = name, city
         return db.row_to_venue(row)
+
+
+def _copy_location(source: VenueRow, target: VenueRow) -> None:
+    for col in ("lat", "lon", "geo_source", "geo_searched_at"):
+        setattr(target, col, getattr(source, col))
+
+
+def _merge_locations(kept: VenueRow, removed: list[VenueRow]) -> None:
+    """Coordinates set by hand win over searched ones, then those of `kept`."""
+    rows = [kept, *sorted(removed, key=lambda row: (row.created_at, row.id))]
+    best = max(rows, key=lambda row: {"manual": 2, "search": 1}.get(row.geo_source or "", 0))
+    if best is not kept:
+        _copy_location(best, kept)
 
 
 def delete_venue(vid: str) -> None:
@@ -506,6 +524,7 @@ def merge_entries(kind: str, keep: str, remove: list[str]) -> None:
                 return (kept.name, kept.city) if entry and entry.id in group else (name, city)
 
             _rewrite_events(s, _same_artist, venue)
+            _merge_locations(kept, removed)
 
         s.execute(
             update(CatalogueAlias)

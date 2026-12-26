@@ -14,7 +14,7 @@ export const EVENT_IMAGES = ['poster', 'logo'];
 export const ARTIST_IMAGES = ['logo', 'photo', 'logo_mono'];
 
 /** Bildtypen, die der Server annimmt, mit der dafür nötigen Dateiendung. */
-const IMAGE_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
+const IMAGE_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/avif': 'avif' };
 
 const isObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
 const list = v => Array.isArray(v) ? v : [];
