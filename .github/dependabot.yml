@@ -2,8 +2,8 @@ version: 2
 
 # One grouped PR per ecosystem and week; major versions come separately.
 updates:
-  # Changes uv.lock. If CI then reports an outdated requirements.txt, run the
-  # command in the header of that file on the PR branch.
+  # Only changes pyproject.toml and uv.lock. If CI then reports an outdated
+  # requirements.txt, run the command in the header of that file on the PR branch.
   - package-ecosystem: uv
     directory: /
     schedule:
@@ -12,6 +12,10 @@ updates:
     groups:
       python:
         update-types: [minor, patch]
+    # Generated from uv.lock. Dependabot would edit its versions by itself, and
+    # also those of indirect dependencies, which it leaves alone in uv.lock.
+    exclude-paths:
+      - requirements.txt
 
   - package-ecosystem: npm
     directory: /
@@ -21,6 +25,10 @@ updates:
     groups:
       npm:
         update-types: [minor, patch]
+    ignore:
+      # jsdom 30 and 31 break two focus tests in songs.test.js.
+      - dependency-name: jsdom
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /
