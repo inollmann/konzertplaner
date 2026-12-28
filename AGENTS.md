@@ -52,10 +52,11 @@ The available project skills are stored in `.agents/skills`.
 - `tour_watch.py` — daemon thread that looks for new Eventim dates of followed artists (about every 6 h per artist) and creates `new_dates` notifications. State and claims are in table `tour_watch`; the first successful check is only a baseline. `KP_TOUR_WATCH=0` turns it off; it never starts with `KP_TESTING=1` or in the reloader's parent process. Never hold a DB session during the request.
 - `push.py` — Web Push: encryption and VAPID (only `cryptography`), subscriptions, daemon thread that sends (see "Push" below). Same start rules as `tour_watch.py`.
 - `reminders.py` — reminders of own concerts the day before and after, created hourly by `push.py` (see "Push" below).
+- `calendar_feed.py` — calendar subscription: one secret link per account (`calendar_feeds`), public route `/calendar/<token>.ics`, iCalendar output. Read-only; times count as `Europe/Berlin`. Only what the account itself sees may go in, never notes or `comment`.
 - `catalogue.py` — artists and venues without duplicates. `Names` is the pure matching part; `canonicalise()` runs on every event write.
 - `geocoding.py` — coordinates of venues (`venues.lat/lon/geo_source`) and cities (`city_locations`), shared by all accounts. The only place that asks Nominatim, never the browser (1 request per 1.1 s, at most 2 waiting threads, otherwise 429). "Not found" is kept for 30 days, failures are not. `geo_source = 'removed'`: marker deleted by hand, never searched again. Merging prefers `manual`; a new name drops searched coordinates, a new city drops all.
 - `upgrade.py` — `init_db()`: backup, schema and data upgrade, import of legacy JSON.
-- `models.py` — SQLModel tables: `Image`, `EventRow` (polymorphic, JSONB `attrs`), `ArtistRow`, `VenueRow`, `CatalogueAlias`, `User`, `UserSession`, `PushSubscription`, `UserInvite`, `EventMember`, `EventTag`, `TicketRequest`, `Notification`, `ArtistFollow`, `TourWatch`, `UserKv`, `SongPick`, `SongHeard`, `SetlistCache`, `CityLocation`, `AppSecretRow`; legacy, read only by the upgrade: `KvRow`, `EventShare`. Plus `add_missing_columns()`.
+- `models.py` — SQLModel tables: `Image`, `EventRow` (polymorphic, JSONB `attrs`), `ArtistRow`, `VenueRow`, `CatalogueAlias`, `User`, `UserSession`, `PushSubscription`, `CalendarFeed`, `UserInvite`, `EventMember`, `EventTag`, `TicketRequest`, `Notification`, `ArtistFollow`, `TourWatch`, `UserKv`, `SongPick`, `SongHeard`, `SetlistCache`, `CityLocation`, `AppSecretRow`; legacy, read only by the upgrade: `KvRow`, `EventShare`. Plus `add_missing_columns()`.
 - `static/` — SPA, **no build step**: `index.html` + ES modules under `static/js/` + `style.css`. Served as-is by Flask. Leaflet and Three.js are in `static/vendor/<name>-<version>/` and are loaded on demand by `vendor.js`; the fonts are there too (see below). Entry point is `static/js/main.js` (`<script type="module">`); inline `onclick` handlers resolve via `globals.js` which assigns all module exports to `window`.
 
 ### Frontend module structure (`static/js/`)
@@ -86,6 +87,7 @@ The available project skills are stored in `.agents/skills`.
 | `filters.js` | Filter state + chip toggling, dispatches `filterchange`/`showsfilterchange` events |
 | `list.js` | Event list rendering, tour/festival cards, detail panel |
 | `ratings.js` | Rating storage, rating bars, artist rating summaries |
+| `calendar-feed.js` | "Kalender-Abo" in "Mein Konto": create, copy, renew and remove the link, choose the dates |
 | `calendar.js` | Month-grid calendar view |
 | `road.js` | Timeline as a 3D road (Three.js) in the calendar tab: depth is time, one scroll step is about one day |
 | `friends.js` | "Freunde" tab: people and requests, merged feed of the friends' events, read-only event view |

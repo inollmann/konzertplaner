@@ -54,6 +54,14 @@ export const NEWS = [
       + 'Das gilt für Termine, bei denen du „Tickets gekauft“ markiert hast, und nur mit eingeschaltetem Push. '
       + 'Unter „Mein Konto“ lässt sich beides abschalten.',
   },
+  {
+    id: 'calendar',
+    feature: 'calendar',
+    icon: 'calendar',
+    title: 'Kalender-Abo',
+    text: 'Deine Konzerte erscheinen jetzt auch im Kalender auf deinem Handy und bleiben dort von selbst aktuell.\n'
+      + 'Erstelle dafür unter „Mein Konto“ einen Abo-Link und füge ihn in deiner Kalender-App hinzu.',
+  },
 ];
 
 /** Stand vom Server und die gerade gezeigten Einträge. */

@@ -540,6 +540,7 @@ def test_access_and_missing_key(web, accounts, monkeypatch):
         "setlists": True,
         "songs": True,
         "push": True,
+        "calendar": True,
     }
     monkeypatch.setenv("SETLISTFM_API_KEY", " ")
     assert bob.get(concert).status_code == 404
@@ -547,6 +548,7 @@ def test_access_and_missing_key(web, accounts, monkeypatch):
         "setlists": False,
         "songs": True,
         "push": True,
+        "calendar": True,
     }
     bob.post("/api/auth/logout")
     assert bob.get(status).get_json()["features"] == {}

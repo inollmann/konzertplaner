@@ -40,6 +40,29 @@ describe('personal notes', () => {
   });
 });
 
+describe('exportICS', () => {
+  it('ends all-day entries on the day after the last one', async () => {
+    let file;
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    vi.stubGlobal('URL', { createObjectURL: b => { file = b; return 'blob:x'; }, revokeObjectURL: () => {} });
+    exportICS([
+      { id: 'f', event_type: 'festival', name: 'F', date: '2027-07-30', end_date: '2027-07-31' },
+      { id: 't', event_type: 'tour', artist: ['A'], concerts: [
+        { id: 'a', date: '2027-12-31' },
+        { id: 'b', date: '2027-08-06', end_date: '2027-08-07', time: '20:00' },
+        { id: 'c', date: '2027-09-01', time: '20:00' }] },
+    ], [], '2027-01-01');
+    vi.unstubAllGlobals(); click.mockRestore();
+    const text = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsText(file); });
+    expect(String(text).match(/^DT(START|END).*$/gm)?.map(l => l.trim())).toEqual([
+      'DTSTART;VALUE=DATE:20270730', 'DTEND;VALUE=DATE:20270801',
+      'DTSTART;VALUE=DATE:20271231', 'DTEND;VALUE=DATE:20280101',
+      'DTSTART;VALUE=DATE:20270806', 'DTEND;VALUE=DATE:20270808',
+      'DTSTART:20270901T200000', 'DTEND:20270901T200000',
+    ]);
+  });
+});
+
 describe('csvText', () => {
   it('defuses spreadsheet formulas only', () => {
     expect(csvText('=HYPERLINK(1)')).toBe("'=HYPERLINK(1)");

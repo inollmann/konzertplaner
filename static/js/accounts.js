@@ -14,6 +14,7 @@ import { fetchAuthStatus } from './auth.js';
 import { avatarHtml } from './avatar.js';
 import { forgetAccount } from './session.js';
 import { isAdmin, sharingEnabled } from './access.js';
+import { openCalendarFeed } from './calendar-feed.js';
 import { dropSubscription, openPushSettings } from './push.js';
 
 /** @type {any[]} */
@@ -109,6 +110,7 @@ export function openAccountModal() {
   $('acc-pw-form').reset();
   renderAccountAvatar();
   openModal('account-modal');
+  openCalendarFeed();
   openPushSettings();
   loadSessions();
 }

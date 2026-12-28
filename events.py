@@ -21,6 +21,7 @@ from catalogue import Names, name_key
 from concert import Concert, Event, Festival, Tour
 from models import (
     ArtistFollow,
+    CalendarFeed,
     EventMember,
     EventRow,
     EventTag,
@@ -395,6 +396,7 @@ def delete_user(user_id: str, acting_id: str) -> None:
             EventTag,
             Notification,
             ArtistFollow,
+            CalendarFeed,
             PushSubscription,
             SongHeard,
             SongPick,
