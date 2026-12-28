@@ -464,7 +464,10 @@ def seed(app, render, today: date) -> dict:
         lena.send("PUT", f"/api/artists/{entry['id']}", data)
 
     # Die Neuigkeiten sind schon gelesen.
-    news = ("setlists", "songs", "push", "calendar", "recap")
+    news = (
+        *("setlists", "songs", "push", "reminders", "calendar", "recap", "tickets"),
+        *("setlist-videos", "event-changes"),
+    )
     lena.send("PUT", "/api/kv/news", {"seen": dict.fromkeys(news, True)})
     _seed_services(cal, lena.id, ids, main_tour)
     return {"tour": main_tour["id"], "beach": beach["id"], "thumbs": thumbs, "calendar": cal}

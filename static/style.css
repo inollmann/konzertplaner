@@ -1380,8 +1380,8 @@ textarea { resize: vertical; min-height: 72px; }
 .detail-change-text { flex: 1 1 200px; min-width: 0; font-size: 14px; font-weight: 600; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
 .detail-change-actions { display: flex; flex-wrap: wrap; gap: var(--space-4); }
 .detail-change .btn-sm { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 32px; text-decoration: none; }
-.detail-ticket { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-4) var(--space-6); margin-top: var(--space-6); }
-.detail-ticket .btn-sm, .ticket-file .btn-sm, .ticket-add { min-height: 32px; }
+.detail-ticket, .detail-schedule { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-4) var(--space-6); margin-top: var(--space-6); }
+.detail-ticket .btn-sm, .detail-schedule .btn-sm, .ticket-file .btn-sm, .ticket-add { min-height: 32px; }
 .detail-ticket a.btn-sm, .acc-row a.btn-sm { display: inline-flex; align-items: center; gap: var(--space-2); text-decoration: none; }
 .ticket-photos { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: var(--space-4); }
 .ticket-photo { display: block; border-radius: var(--radius-md); overflow: hidden; cursor: zoom-in; }
@@ -2364,7 +2364,7 @@ input.search-input::placeholder { color: var(--muted); }
 /* ─── Setlists in der Detailansicht ────────────────────────────────── */
 .setlists { grid-column: 1 / -1; min-width: 0; margin-top: var(--space-6); }
 .setlists .btn-sm { min-height: 32px; font-family: inherit; }
-.setlists button:focus-visible, .setlists summary:focus-visible, .setlists a:focus-visible, #news-modal button:focus-visible {
+.setlists button:focus-visible, .setlists summary:focus-visible, .setlists a:focus-visible, #news-modal :is(button, summary):focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px;
 }
 .setlists-chevron { transition: transform var(--dur-fast); }
@@ -2490,11 +2490,15 @@ input.search-input::placeholder { color: var(--muted); }
 }
 
 /* ─── Popup „Neu im Konzertplaner“ ─────────────────────────────────── */
-.news-item { display: flex; gap: var(--space-6); }
-.news-item + .news-item { margin-top: var(--space-9); }
-.news-icon { font-size: 22px; line-height: 1; color: var(--accent); }
-.news-item h3 { font-size: var(--text-lg); margin-bottom: var(--space-2); }
-.news-item p { font-size: 14px; line-height: 1.6; white-space: pre-line; }
+.news-item + .news-item { border-top: 1px solid var(--border); }
+.news-item summary { display: flex; align-items: center; gap: var(--space-6); min-height: 48px; cursor: pointer; list-style: none; }
+.news-item summary::-webkit-details-marker { display: none; }
+.news-icon { flex: none; font-size: 22px; line-height: 1; color: var(--accent); }
+.news-item h3 { flex: 1; min-width: 0; font-size: var(--text-lg); }
+.news-chevron { flex: none; color: var(--muted); transition: transform var(--dur-fast); }
+.news-item[open] .news-chevron { transform: rotate(90deg); }
+/* Bündig mit dem Titel: Breite des Icons und Abstand */
+.news-item p { padding: 0 0 var(--space-8) calc(22px + var(--space-6)); font-size: 14px; line-height: 1.6; white-space: pre-line; }
 
 /* ─── Song des Monats ──────────────────────────────────────────────── */
 .friends-main { display: flex; flex-direction: column; gap: var(--space-10); min-width: 0; }

@@ -75,7 +75,7 @@ export function scheduleHtml(ev) {
   const past = !!ev.date && (ev.end_date || ev.date) < localIso(new Date());
   if (!acts.length && past) return '';
   if (!acts.length) {
-    return `<div class="detail-ticket"><span class="detail-people-text">${icon('list')} Spielplan</span>
+    return `<div class="detail-schedule"><span class="detail-people-text">${icon('list')} Spielplan</span>
       <button type="button" class="btn-sm" onclick="openScheduleEditor(${jsArg(ev.id)})">${icon('plus')} Spielplan anlegen</button></div>`;
   }
   const picks = picksOf(ev);
@@ -83,7 +83,7 @@ export function scheduleHtml(ev) {
   const days = daysOf(acts);
   const lists = daysOf(chosen).map(day => `${days.length > 1 ? `<div class="schedule-own-day">${esc(dayLabel(day))}</div>` : ''}
     <ul>${chosen.filter(a => a.day === day).map(a => `<li><span class="schedule-own-time">${esc(timeText(a))}</span> <b>${esc(a.band)}</b> <span class="schedule-own-stage">${esc(stageText(a))}</span></li>`).join('')}</ul>`).join('');
-  return `<div class="detail-ticket detail-schedule">
+  return `<div class="detail-schedule">
     <span class="detail-people-text">${icon('list')} Spielplan${chosen.length ? ' · deine Auswahl' : ''}</span>
     <button type="button" class="btn-sm" onclick="openSchedule(${jsArg(ev.id)})">Spielplan öffnen</button>
     ${chosen.length ? `<div class="schedule-own">${lists}${conflictsHtml(conflicts(acts, picks), days.length > 1)}</div>` : ''}
