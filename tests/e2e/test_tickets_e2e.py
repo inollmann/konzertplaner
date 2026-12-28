@@ -47,9 +47,10 @@ def test_paper_ticket_and_entry_without_server(page, live_server):
     page.locator('.ticket-crop:not(.is-busy) [data-tc="accept"]').click()
     expect(page.locator("#my-ticket-photos img")).to_have_count(1)
     # Only the ticket is left of the photo.
-    width, height = page.locator("#my-ticket-photos img").evaluate(
-        "async img => { await img.decode(); return [img.naturalWidth, img.naturalHeight]; }"
-    )
+    # Chrome 161 rejects img.decode() while a lazy image is still loading.
+    photo = page.locator("#my-ticket-photos img")
+    expect(photo).to_have_js_property("complete", True)
+    width, height = photo.evaluate("img => [img.naturalWidth, img.naturalHeight]")
     assert width == pytest.approx(240, abs=8)
     assert height == pytest.approx(100, abs=8)
 

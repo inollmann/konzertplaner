@@ -290,9 +290,9 @@ Proxies `https://public-api.eventim.com` to dodge browser CORS. `_eventim_get()`
 CI (`.github/workflows/ci.yml`) runs on every push to `main` and on PRs across seven jobs:
 - **Lockfile, requirements.txt, versions**: `scripts/check_versions.py`, `uv lock --check`, export up to date
 - **Lint (ruff)**: `uv run ruff check` + `uv run ruff format --check`
-- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 1164 tests; 15 e2e tests deselected by default via `-m "not e2e"`
+- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 1169 tests; 15 e2e tests deselected by default via `-m "not e2e"`
 - **Typecheck (tsc)**: `npx tsc --noEmit` (uses `tsconfig.json`, `checkJs: true`)
-- **Tests (vitest)**: `npm test` — 668 tests across `static/js/*.test.js`
+- **Tests (vitest)**: `npm test` — 674 tests across `static/js/*.test.js`
 - **E2E (Playwright)**: `uv run pytest -m e2e` (chromium)
 - **Docker build**: builds and starts the image, checks health, `/login`, `/api/auth/status` and a clean stop
 
