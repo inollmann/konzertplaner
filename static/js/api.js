@@ -331,7 +331,7 @@ export async function deleteEvent(id) {
  * @returns {any}
  */
 export function eventPayload(ev) {
-  const strip = ({ members, attendees, requests, ...rest }) => rest;
+  const strip = ({ members, attendees, requests, ticket, lost_tickets, ...rest }) => rest;
   const out = strip(ev);
   if (Array.isArray(out.concerts)) out.concerts = out.concerts.map(strip);
   return out;

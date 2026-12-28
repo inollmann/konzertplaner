@@ -241,7 +241,7 @@ export function mergeDuplicate(eventId, otherId) {
   const { target, source } = mergeDirection(ev, other, state.allEvents);
   const shared = (target.members || []).length > 1 ? ' geteilte' : '';
   showConfirm(`„${eventTitle(source)}“ in das${shared} Event „${eventTitle(target)}“ zusammenlegen? `
-    + 'Deine Tags, Bewertungen und persönlichen Notizen ziehen um, der andere Eintrag verschwindet aus deiner Liste.',
+    + 'Deine Tags, Bewertungen, Tickets und persönlichen Notizen ziehen um, der andere Eintrag verschwindet aus deiner Liste.',
   async () => {
     const ok = await run(() => withServerRatings(() => apiCall(`/api/events/${encodeURIComponent(target.id)}/merge`, 'POST', { from: source.id })));
     if (ok && state.openDetailId === source.id) window.openDetail?.(target.id);

@@ -11,6 +11,7 @@ import eventim
 import geocoding
 import ha_sensors
 import push
+import tickets
 import tour_watch
 from accounts import account_bp, admin_bp, json_body
 from artist_images import fetch_image, suggest_images
@@ -43,6 +44,7 @@ from delivery import frontend_version, init_delivery
 from events import (
     accept_ticket_request,
     add_members,
+    add_ticket_file,
     clean_message,
     create_event,
     create_ticket_request,
@@ -57,6 +59,7 @@ from events import (
     set_event_note,
     set_event_tags,
     set_ratings,
+    set_ticket,
     update_event,
     withdraw_ticket_request,
 )
@@ -374,6 +377,47 @@ def add_members_route(eid):
 def merge_event_route(eid):
     source = _text_field(json_body(), "from")
     return jsonify(event_json(merge_event(eid, source, current_user().id)))
+
+
+# ── Own ticket ────────────────────────────────────────────────────────────────
+
+
+@app.route("/api/events/<eid>/ticket", methods=["PUT"])
+def set_ticket_route(eid):
+    data = json_body()
+    status, place = tickets.clean_ticket(data)
+    ev = set_ticket(eid, current_user().id, _concert_id(data), status, place)
+    return jsonify(event_json(ev))
+
+
+@app.route("/api/events/<eid>/ticket-files", methods=["POST"])
+def add_ticket_file_route(eid):
+    f = request.files.get("file")
+    file = tickets.new_file(
+        f.read(tickets.MAX_BYTES + 1) if f else b"", request.form.get("kind"), f and f.filename
+    )
+    ev = add_ticket_file(eid, current_user().id, _concert_id(request.form), file)
+    return jsonify(event_json(ev)), 201
+
+
+@app.route("/api/ticket-files/<fid>", methods=["GET"])
+def get_ticket_file_route(fid):
+    """Only for the account that uploaded it, and never kept by the browser itself:
+    whoever has the code can use the ticket."""
+    data, mime = tickets.read_file(fid, current_user().id)
+    headers = {
+        "Cache-Control": "no-store",
+        "Content-Disposition": "inline",
+        # The general policy forbids plugins, which some browsers use to show a PDF.
+        "Content-Security-Policy": "frame-ancestors 'self'",
+    }
+    return Response(data, mimetype=mime, headers=headers)
+
+
+@app.route("/api/ticket-files/<fid>", methods=["DELETE"])
+def delete_ticket_file_route(fid):
+    tickets.delete_file(fid, current_user().id)
+    return jsonify({"ok": True})
 
 
 # ── Home Assistant ────────────────────────────────────────────────────────────

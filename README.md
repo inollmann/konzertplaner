@@ -11,6 +11,7 @@ konzertplaner/
 ├── main.py            Flask-Server & API (~30 Routes)
 ├── auth.py            Anmeldung, Sitzungen, Zugriffsprüfung (KP_PASSWORD)
 ├── accounts.py        API für Konten und Einladungen
+├── tickets.py         Eigenes Ticket: Papier, Fotos, PDF/QR-Code
 ├── events.py          Events, Beteiligte, Ticket-Anfragen, Benachrichtigungen
 ├── catalogue.py       Künstler- und Venue-Katalog ohne Duplikate
 ├── setlists.py        Setlists von setlist.fm (Regeln und Abruf)
@@ -191,6 +192,8 @@ So übernimmst du bestehende PostgreSQL-Daten:
 - **Teilen & Ticket-Anfragen** – Events mit anderen Konten teilen, Tickets für andere eintragen (mit Bestätigung), doppelte Events zusammenlegen
 - **Teilen** – Events in der App mit anderen Konten teilen, mit Benachrichtigung und Ticket-Anfragen
 
+- **Meine Tickets** – Je Termin festhalten, ob das Papierticket da ist und wo es liegt, dazu Fotos für die Sammlung und optional ein PDF oder QR-Code für den Einlass. Nur für das eigene Konto sichtbar, auch bei geteilten Events. PDFs und Codes anstehender Konzerte liegen zusätzlich auf dem Gerät und öffnen sich ohne Netz (nur über HTTPS; beim Abmelden werden sie gelöscht)
+
 ### Ansichten
 - **Konzertliste** – Alle Touren/Festivals als Cards, mit Unteransicht **Zeitstrahl** (virtuelle horizontale Timeline)
 - **Kalender** – Monatskalender mit Konzert-Events und Hover-Details
@@ -211,7 +214,7 @@ So übernimmst du bestehende PostgreSQL-Daten:
 ### Import/Export
 - Export als HTML, CSV oder iCal (.ics)
 - Kalender-Abo: ein geheimer, widerrufbarer Link je Konto hält den Kalender auf dem Handy aktuell („Mein Konto“, nur mit Anmeldung)
-- Backup / Restore als eine JSON-Datei: eigene Events samt Bildern, Künstler, Venues, Bewertungen und Einstellungen (ohne Profilbilder)
+- Backup / Restore als eine JSON-Datei: eigene Events samt Bildern und Tickets, Künstler, Venues, Bewertungen und Einstellungen (ohne Profilbilder)
   - Lässt sich auf einem frischen Server einlesen; mehrfaches Einlesen legt nichts doppelt an
   - Bei vorhandenen Events und Künstlern werden nur fehlende Bilder und Angaben ergänzt; Bewertungen aus dem Backup ersetzen abweichende
   - Ältere Backups (Version 1 bis 3) bleiben lesbar, enthalten aber keine Bilder

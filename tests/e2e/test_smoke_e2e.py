@@ -188,6 +188,8 @@ def test_libraries_load_with_their_tab(page, live_server):
 def page_without_sw(browser):
     """Requests made by a service worker would bypass `page.route()`."""
     context = browser.new_context(service_workers="block")
+    # As for `page`: the popup about new features would cover the page.
+    context.route("**/api/kv/news", lambda route: route.fulfill(status=503, json={}))
     yield context.new_page()
     context.close()
 
@@ -219,6 +221,7 @@ def test_year_in_review(page, live_server):
         f"{live_server}/api/events", data=tour | {"concerts": [concert | {"tags": ["tickets"]}]}
     )
     assert resp.ok
+    page.context.unroute("**/api/kv/news")  # this test is about the popup, too
     _goto(page, live_server)
     # Once per account, as soon as there is something to look back on.
     expect(page.locator("#news-modal")).to_contain_text("Jahresrückblick")

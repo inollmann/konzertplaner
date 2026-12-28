@@ -58,6 +58,9 @@
       <button class="drawer-item" onclick="openVenueCatalogue()">
         <span class="di-icon"><svg class="ic" aria-hidden="true"><use href="#i-building-2"/></svg></span> Venues
       </button>
+      <button class="drawer-item" onclick="openMyTickets()">
+        <span class="di-icon"><svg class="ic" aria-hidden="true"><use href="#i-ticket"/></svg></span> Meine Tickets
+      </button>
       <div class="drawer-sep"></div>
       <button class="drawer-item" onclick="openLocationSettings()">
         <span class="di-icon"><svg class="ic" aria-hidden="true"><use href="#i-map-pin"/></svg></span> Standort
@@ -722,7 +725,7 @@
      <button class="btn-close" onclick="closeModal('backup-modal')"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
    </div>
    <div style="padding:8px 0 16px">
-     <p style="font-size:13px;color:var(--muted);margin-bottom:16px">Exportiere deine eigenen Events, Künstler und Einstellungen als JSON-Datei oder stelle sie aus einem Backup wieder her.</p>
+     <p style="font-size:13px;color:var(--muted);margin-bottom:16px">Exportiere deine eigenen Events, Künstler und Einstellungen als JSON-Datei oder stelle sie aus einem Backup wieder her. Die Datei enthält auch deine Ticketfotos und Codes, gib sie also nicht weiter.</p>
      
      <div style="display:flex;flex-direction:column;gap:12px">
        <button class="btn-save" onclick="exportBackup()"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg> Backup exportieren</button>
@@ -876,7 +879,7 @@
     <span id="merge-modal-title">Event doppelt vorhanden</span>
     <button class="btn-close" onclick="closeModal('merge-modal')" aria-label="Schließen"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
   </div>
-  <p class="acc-hint">Du hast <strong id="merge-event"></strong> schon selbst eingetragen. Beim Zusammenlegen ziehen deine Tags, Bewertungen und persönlichen Notizen in das geteilte Event um, dein eigener Eintrag verschwindet aus deiner Liste.</p>
+  <p class="acc-hint">Du hast <strong id="merge-event"></strong> schon selbst eingetragen. Beim Zusammenlegen ziehen deine Tags, Bewertungen, Tickets und persönlichen Notizen in das geteilte Event um, dein eigener Eintrag verschwindet aus deiner Liste.</p>
   <div class="person-list" id="merge-list"></div>
   <div class="form-actions">
     <button class="btn-cancel" id="merge-no">Getrennt lassen</button>
@@ -896,6 +899,61 @@
   <div class="form-actions">
     <button class="btn-cancel" onclick="closeModal('note-modal')">Abbrechen</button>
     <button class="btn-save" onclick="saveNote()">Speichern</button>
+  </div>
+ </div>
+</div>
+
+<div class="modal-backdrop" id="my-tickets-modal" onclick="closeMbg('my-tickets-modal',event)">
+ <div class="modal" style="max-width:560px" role="dialog" aria-modal="true" aria-labelledby="my-tickets-modal-title">
+  <div class="modal-title">
+    <span id="my-tickets-modal-title">Meine Tickets</span>
+    <button class="btn-close" onclick="closeModal('my-tickets-modal')" aria-label="Schließen"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
+  </div>
+  <p class="acc-hint" id="my-tickets-hint"></p>
+  <div id="my-tickets-list"></div>
+  <div class="form-actions" id="my-tickets-reload" hidden>
+    <button class="btn-save" onclick="location.reload()">Erneut verbinden</button>
+  </div>
+ </div>
+</div>
+
+<!-- Nach der Übersicht: liegt beim Bearbeiten von dort aus darüber. -->
+<div class="modal-backdrop" id="my-ticket-modal" onclick="closeMbg('my-ticket-modal',event)">
+ <div class="modal" style="max-width:460px" role="dialog" aria-modal="true" aria-labelledby="my-ticket-modal-title">
+  <div class="modal-title">
+    <span id="my-ticket-modal-title">Mein Ticket</span>
+    <button class="btn-close" onclick="closeModal('my-ticket-modal')" aria-label="Schließen"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
+  </div>
+  <p class="acc-hint"><strong id="my-ticket-event"></strong><br>Nur für dich sichtbar, auch bei geteilten Events.</p>
+  <div class="acc-form">
+    <div class="ticket-choices" role="radiogroup" aria-label="Stand" onchange="updateTicketForm()">
+      <label><input type="radio" name="my-ticket-status" value="here"> Papierticket ist da</label>
+      <label><input type="radio" name="my-ticket-status" value="waiting"> Papierticket kommt noch</label>
+      <label><input type="radio" name="my-ticket-status" value="digital"> Nur digital</label>
+      <label><input type="radio" name="my-ticket-status" value=""> Keine Angabe</label>
+    </div>
+    <div class="form-group" id="my-ticket-place-group">
+      <label for="my-ticket-place">Wo liegt es?</label>
+      <input type="text" id="my-ticket-place" maxlength="200" list="my-ticket-places" placeholder="z. B. Schublade im Flur" autocomplete="off">
+      <datalist id="my-ticket-places"></datalist>
+    </div>
+    <div>
+      <div class="sec-label">Foto für die Sammlung</div>
+      <div id="my-ticket-photos"></div>
+      <button type="button" class="btn-sm ticket-add" onclick="document.getElementById('my-ticket-photo-file').click()"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg> Foto hinzufügen</button>
+      <input type="file" class="hidden" id="my-ticket-photo-file" accept="image/*" multiple aria-label="Ticketfoto auswählen" onchange="addTicketFiles(this,'photo')">
+    </div>
+    <div>
+      <div class="sec-label">PDF oder QR-Code für den Einlass (optional)</div>
+      <div id="my-ticket-entries"></div>
+      <button type="button" class="btn-sm ticket-add" onclick="document.getElementById('my-ticket-entry-file').click()"><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg> Datei hinzufügen</button>
+      <input type="file" class="hidden" id="my-ticket-entry-file" accept="application/pdf,image/*" multiple aria-label="PDF oder QR-Code auswählen" onchange="addTicketFiles(this,'entry')">
+      <p class="acc-hint ticket-offline-hint" id="my-ticket-offline"></p>
+    </div>
+    <div class="form-actions">
+      <button class="btn-cancel" onclick="closeModal('my-ticket-modal')">Schließen</button>
+      <button class="btn-save" onclick="saveMyTicket()">Speichern</button>
+    </div>
   </div>
  </div>
 </div>

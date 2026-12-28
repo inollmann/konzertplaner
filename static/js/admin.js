@@ -44,6 +44,7 @@ async function loadStorage() {
       sub ? `<div class="acc-row-sub">${sub}</div>` : ''}</div><div class="storage-value">${value}</div></div>`;
     el.innerHTML = row('Datenbank gesamt', esc(fmtBytes(s.total_bytes)), 'Events, Kataloge, Konten und Bilder')
       + row('davon Bilder', esc(fmtBytes(s.images?.bytes)), esc(count(s.images?.count, 'Bild', 'Bilder')))
+      + (s.ticket_files?.count ? row('davon Ticketdateien', esc(fmtBytes(s.ticket_files.bytes)), esc(count(s.ticket_files.count, 'Datei', 'Dateien'))) : '')
       + (s.unused_images?.count ? row('davon unbenutzt', esc(fmtBytes(s.unused_images.bytes)),
         `${esc(count(s.unused_images.count, 'Bild', 'Bilder'))}, nach einer Woche ohne Verwendung automatisch gelöscht`) : '')
       + (s.free_bytes === null || s.free_bytes === undefined ? '' : row('Freier Speicherplatz', esc(fmtBytes(s.free_bytes))))

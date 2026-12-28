@@ -23,6 +23,7 @@ import { venueMapHtml } from './venue-map.js';
 import { isMe, nameList, otherMembers, sharingEnabled } from './access.js';
 import { avatarStackHtml, concertPeople, eventPeople, peopleText, showsPeople } from './avatar.js';
 import { ownRequestsHtml, duplicateHintHtml } from './sharing.js';
+import { ticketHtml, lostTicketsHtml } from './tickets.js';
 import { icon } from './icons.js';
 import { getRating, ratingBarHtml, renderDetailRatings } from './ratings.js';
 import { eventVisible, getListSort } from './filters.js';
@@ -572,7 +573,7 @@ export function buildDetailHTML(ev) {
         style="cursor:zoom-in" title="Poster vergrößern">`
     : `<div class="detail-poster-ph">${ev.event_type==='festival'?icon('disc'):icon('music')}</div>`;
 
-  const commentBlock = detailNotesHtml(ev);
+  const commentBlock = lostTicketsHtml(ev) + detailNotesHtml(ev);
   const isFav = favouriteCheck(state.artists);
 
   if (ev.event_type === 'festival') {
@@ -627,6 +628,7 @@ export function buildDetailHTML(ev) {
             ${safeUrl(ev.ticket_link) ? `<a href="${esc(safeUrl(ev.ticket_link))}" target="_blank" rel="noopener" class="ticket-link-btn">Ticketlink</a>` : ''}
             <div class="tags">${tagHtml}</div>
           </div>
+          ${ticketHtml(ev)}
           ${detailPeopleHtml(ev)}
           ${allBandsF.length ? setlistsHtml() : ''}
         </div>
@@ -680,6 +682,7 @@ export function buildDetailHTML(ev) {
           </button>
         </div>
       </div>
+      ${ticketHtml(ev, c)}
       ${detailPeopleHtml(ev, c)}
       ${setlistsHtml(c.id)}
       ${detailRatingsHtml ? `<div class="detail-ratings-block">${detailRatingsHtml}</div>` : ''}

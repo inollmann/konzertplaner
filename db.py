@@ -32,6 +32,7 @@ from models import (
     EventRow,
     Friendship,
     Image,
+    TicketFile,
     User,
     UserInvite,
     UserKv,
@@ -943,6 +944,9 @@ def storage_info() -> dict:
                 select(Image.owner_id, func.count(), size).group_by(Image.owner_id)
             )
         }
+        ticket_files = s.exec(
+            select(func.count(), func.coalesce(func.sum(TicketFile.size), 0))
+        ).one()
         unused = s.exec(select(func.count(), size).where(_unused())).one()
         events = dict(
             s.exec(select(EventMember.user_id, func.count()).group_by(EventMember.user_id)).all()
@@ -953,6 +957,7 @@ def storage_info() -> dict:
                 "count": sum(c for c, _ in images.values()),
                 "bytes": sum(b for _, b in images.values()),
             },
+            "ticket_files": {"count": ticket_files[0], "bytes": int(ticket_files[1])},
             "unused_images": {"count": unused[0], "bytes": int(unused[1])},
             "free_bytes": free,
             "copies": copies,

@@ -71,7 +71,7 @@ describe('mergeDuplicate', () => {
     }));
     mergeDuplicate('own', 'shared');
     expect(document.getElementById('confirm-dialog-msg').textContent)
-      .toBe('„Vainstream Rockfest 2027“ in das geteilte Event „Vainstream 2027“ zusammenlegen? Deine Tags, Bewertungen und persönlichen Notizen ziehen um, der andere Eintrag verschwindet aus deiner Liste.');
+      .toBe('„Vainstream Rockfest 2027“ in das geteilte Event „Vainstream 2027“ zusammenlegen? Deine Tags, Bewertungen, Tickets und persönlichen Notizen ziehen um, der andere Eintrag verschwindet aus deiner Liste.');
     expect(calls).toEqual([]);
     document.getElementById('confirm-dialog-yes').click();
     await vi.waitFor(() => expect(calls.some(([u]) => u === '/api/events')).toBe(true));

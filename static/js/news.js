@@ -72,6 +72,13 @@ export const NEWS = [
     text: 'Dein Konzertjahr zum Durchwischen: Shows, bester Abend, Städte und Ausgaben, dazu ein Bild zum Teilen.\n'
       + 'Du findest ihn im Tab „Shows“ und im Menü.',
   },
+  {
+    id: 'tickets',
+    icon: 'ticket',
+    title: 'Meine Tickets',
+    text: 'Ist das Papierticket schon da, und wo liegt es? Halte es beim Termin fest und fotografiere es für deine Sammlung.\n'
+      + 'Gibt es ein PDF oder einen QR-Code, kannst du ihn für den Einlass dazulegen. Alles zusammen findest du im Menü unter „Meine Tickets“, und nur du siehst es.',
+  },
 ];
 
 /** Stand vom Server und die gerade gezeigten Einträge. */

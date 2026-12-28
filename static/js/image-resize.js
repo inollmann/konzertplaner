@@ -6,10 +6,10 @@
 // brauchbar ist, entscheidet der Server.
 // ══════════════════════════════════════════════════════════════════════
 
-/** @typedef {'poster'|'photo'|'logo'|'logo-mono'} ImageUse */
+/** @typedef {'poster'|'photo'|'logo'|'logo-mono'|'ticket'} ImageUse */
 
 /** Längste Seite in Pixeln. */
-const MAX_SIDE = { poster: 1600, photo: 1600, logo: 1200, 'logo-mono': 1200 };
+const MAX_SIDE = { poster: 1600, photo: 1600, logo: 1200, 'logo-mono': 1200, ticket: 2000 };
 /** Bis zu dieser Größe lohnt sich das Verkleinern nicht. */
 const SMALL = 300 * 1024;
 /** Typen, die der Server annimmt. Alles andere wird immer umgewandelt. */

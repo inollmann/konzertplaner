@@ -297,6 +297,36 @@ class EventTag(SQLModel, table=True):
     tags: list = Field(sa_column=Column(JSON().with_variant(JSONB, "postgresql")))
 
 
+class Ticket(SQLModel, table=True):
+    """What an account noted about its own ticket (`tickets.py`). Only for itself."""
+
+    __tablename__ = "tickets"
+
+    event_id: str = Field(primary_key=True)
+    user_id: str = Field(primary_key=True, index=True)
+    concert_id: str = Field(primary_key=True)  # "" = festival
+    status: str = ""  # 'waiting' | 'here' (on paper) | 'digital'
+    place: str = ""  # where the paper ticket is
+
+
+class TicketFile(SQLModel, table=True):
+    """Photo of a ticket, or a PDF or code for the entrance. Not in `images`, because
+    nobody but the account itself may ever read it."""
+
+    __tablename__ = "ticket_files"
+
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
+    event_id: str = Field(index=True)
+    user_id: str = Field(index=True)
+    concert_id: str = ""  # "" = festival
+    kind: str = ""  # 'photo' | 'entry'
+    mime: str = ""
+    name: str = ""
+    size: int = 0
+    data: bytes = Field(sa_column=Column(LargeBinary, nullable=False))
+    created_at: datetime = _tz_datetime(default_factory=_utcnow)
+
+
 class ArtistFollow(SQLModel, table=True):
     __tablename__ = "artist_follows"
 

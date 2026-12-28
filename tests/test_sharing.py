@@ -86,6 +86,7 @@ EVENT_ROUTES = {
     ("DELETE", ""): None,
     ("PUT", "/tags"): {"concert_id": "$concert", "tags": ["watchlist"]},
     ("PUT", "/note"): {"note": "x"},
+    ("PUT", "/ticket"): {"concert_id": "$concert", "status": "here", "place": "x"},
     ("POST", "/members"): {"user_ids": ["$stranger"]},
     ("POST", "/ticket-requests"): {"user_id": "$stranger", "concert_id": "$concert"},
     ("POST", "/merge"): {"from": "$event"},
@@ -118,13 +119,16 @@ def test_event_routes_are_all_covered():
         if rule.rule.startswith(prefix)
         for method in rule.methods - {"OPTIONS", "HEAD"}
     }
-    # Access to the setlists is covered in test_setlists.py.
-    assert routes == {*EVENT_ROUTES, ("GET", "/setlists")}
+    # Covered in test_setlists.py and (an upload) in test_tickets.py.
+    others = {("GET", "/setlists"), ("POST", "/ticket-files")}
+    assert routes == {*EVENT_ROUTES, *others}
 
 
 def test_nothing_leaks_through_any_readable_route(shared):
     """Search the answers of every GET route for content that is not theirs."""
     shared.owner.put(shared.url + "/note", json={"note": "GEHEIMNOTIZ"})
+    ticket = {"concert_id": shared.concert_id, "status": "here", "place": "TICKETORT"}
+    assert shared.owner.put(shared.url + "/ticket", json=ticket).status_code == 200
     shared.owner.put(shared.url, json={"comment": "GEMEINSAM", "tour_name": "TOURNAME"})
     shared.owner.delete(f"/api/ticket-requests/{shared.event['requests'][0]['id']}")
     assert shared.ask("asked", message="NACHRICHT").status_code == 201
@@ -132,6 +136,7 @@ def test_nothing_leaks_through_any_readable_route(shared):
     shared["asked"].put("/api/account", json={"username": "loginname"})
     secrets = {
         "GEHEIMNOTIZ": {"owner"},
+        "TICKETORT": {"owner"},
         "PRIVATFEST": {"owner"},
         "GEMEINSAM": set(MEMBERS),
         "TOURNAME": set(MEMBERS),

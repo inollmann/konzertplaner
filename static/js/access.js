@@ -42,7 +42,7 @@ export function nameList(people) {
  */
 export function leaveConsequence(ev) {
   const others = otherMembers(ev);
-  if (!others.length) return 'Niemand sonst hat dieses Event. Es wird mit deinen Notizen und Bewertungen endgültig gelöscht.';
-  return `Das Event bleibt bei ${nameList(others)}. Deine Tags, Bewertungen und persönlichen Notizen dazu werden gelöscht. ` +
+  if (!others.length) return 'Niemand sonst hat dieses Event. Es wird mit deinen Notizen, Bewertungen und Ticketfotos endgültig gelöscht.';
+  return `Das Event bleibt bei ${nameList(others)}. Deine Tags, Bewertungen, Ticketfotos und persönlichen Notizen dazu werden gelöscht. ` +
     'Zurückholen kannst du es nur, wenn es jemand erneut mit dir teilt.';
 }
