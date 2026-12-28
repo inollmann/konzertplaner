@@ -302,6 +302,56 @@ def rank_videos(song: Song, videos: list[dict], recordings: Iterable[dict] = ())
     return sorted(result, key=lambda c: (-c.score, -c.views))
 
 
+def spoken(value: str) -> str:
+    """The words of a title, to look for `spoken(title)` in many of them quickly."""
+    return f" {' '.join(_words(value))} "
+
+
+def spoken_title(title: str) -> str:
+    """Like `spoken()`, without additions such as "(live)"."""
+    return f" {' '.join(parse_song('', title).title)} "
+
+
+def pick_video(artist: str, title: str, videos: Iterable[dict], cover: bool = False) -> str | None:
+    """The id of the video to play without asking anybody, None if none is safe
+    enough. A `cover` by the artist may also be called one."""
+    song = parse_song(artist, title)
+    if not song.title:
+        return None
+    for variant in [song, song._replace(wanted=frozenset({"cover"}))][: 1 + cover]:
+        exact = [
+            video
+            for video in videos
+            if _match(
+                variant,
+                text(video, "snippet", "title"),
+                artist_expected=not _is_topic(variant, video),
+            ).exact
+        ]
+        ranking = rank_videos(variant, exact)
+        if ranking and ranking[0].score >= 0:  # less: the length does not fit
+            return ranking[0].video_id
+    return None
+
+
+def artist_channels(artist: str, videos: Iterable[dict]) -> list[str]:
+    """The ids of the artist's own channels among those of the videos."""
+    song = parse_song(artist, "")
+    if not any(song.names):  # a name like "!!!" fits every channel
+        return []
+    return list(
+        dict.fromkeys(
+            channel
+            for video in videos
+            if (channel := text(video, "snippet", "channelId"))
+            and (
+                _is_topic(song, video)
+                or _is_own_channel(song, text(video, "snippet", "channelTitle"))
+            )
+        )
+    )
+
+
 def has_topic(song: Song, videos: Iterable[dict]) -> bool:
     return _topic_length(song, videos) is not None
 
@@ -362,12 +412,16 @@ _searches: Counter = Counter()  # (day, account) → searches; a single process 
 _searches_lock = threading.Lock()
 
 
-class _YouTubeError(Exception):
+class YouTubeError(Exception):
     """No answer. `status` is "quota" or "error"."""
 
     def __init__(self, status: str) -> None:
         super().__init__(status)
         self.status = status
+
+
+def search_enabled() -> bool:
+    return bool(_api_key())
 
 
 def _api_key() -> str:
@@ -382,7 +436,8 @@ def _error_reason(e: Exception) -> str:
         return ""
 
 
-def _ask_youtube(path: str, **params) -> list[dict]:
+def ask_youtube_page(path: str, **params) -> tuple[list[dict], str]:
+    """The items of one page and the token of the next one, "" at the end."""
     url = f"{_YOUTUBE}{path}?{urllib.parse.urlencode(params)}"
     try:
         data = json.loads(services.fetch(url, {"X-goog-api-key": _api_key()}))
@@ -392,13 +447,19 @@ def _ask_youtube(path: str, **params) -> list[dict]:
         code, reason = getattr(e, "code", None), _error_reason(e)
         _log.warning("YouTube %s failed: HTTP %s %s", path, code, reason)
         quota = code == 429 or (code == 403 and reason in ("quotaExceeded", "dailyLimitExceeded"))
-        raise _YouTubeError("quota" if quota else "error") from None
+        raise YouTubeError("quota" if quota else "error") from None
     if not isinstance(data, dict) or not isinstance(data.get("items"), list):
-        raise _YouTubeError("error")
-    return dicts(data["items"])
+        raise YouTubeError("error")
+    return dicts(data["items"]), text(data, "nextPageToken")
 
 
-def _find_videos(artist: str, title: str) -> list[dict]:
+def _ask_youtube(path: str, **params) -> list[dict]:
+    return ask_youtube_page(path, **params)[0]
+
+
+def find_videos(artist: str, title: str, limit: int = 15) -> list[dict]:
+    """Costs one of the 100 searches per day, however many videos (up to 50) are
+    asked for."""
     found = _ask_youtube(
         "search",
         part="id",
@@ -406,9 +467,14 @@ def _find_videos(artist: str, title: str) -> list[dict]:
         type="video",
         videoEmbeddable="true",
         regionCode="DE",
-        maxResults=15,
+        maxResults=limit,
     )
     ids = [video_id for item in found if (video_id := text(item, "id", "videoId"))]
+    return video_details(ids)
+
+
+def video_details(ids: list[str]) -> list[dict]:
+    """At most 50 at a time, as YouTube allows."""
     if not ids:
         return []
     return _ask_youtube("videos", part="snippet,contentDetails,status,statistics", id=",".join(ids))
@@ -427,7 +493,7 @@ def _reserve_search(user_id: str) -> bool:
 
 def _best_videos(artist: str, title: str) -> dict:
     song = parse_song(artist, title)
-    videos = _find_videos(artist, title)
+    videos = find_videos(artist, title)
     recordings = None
     if videos and song.title and not has_topic(song, videos):
         name = _FEATURING.sub("", artist)
@@ -462,7 +528,7 @@ def search_song(user_id: str, data: dict) -> dict:
             return result | {"status": "quota"}
         try:
             found = _best_videos(artist, title)
-        except _YouTubeError as e:
+        except YouTubeError as e:
             return result | {"status": e.status}
         services.write_cache(cache_key, found)
     return result | found | {"status": "ok" if found["candidates"] else "none"}
@@ -501,7 +567,7 @@ def _require_playable(video_id: str) -> None:
         return
     try:
         videos = _ask_youtube("videos", part="contentDetails,status", id=video_id)
-    except _YouTubeError:
+    except YouTubeError:
         return
     if not any(map(playable, videos)):
         raise ApiError(400, "Dieses Video gibt es nicht oder es lässt sich hier nicht abspielen.")

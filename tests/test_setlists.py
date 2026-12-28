@@ -538,6 +538,7 @@ def test_access_and_missing_key(web, accounts, monkeypatch):
     status = "/api/auth/status"
     assert bob.get(status).get_json()["features"] == {
         "setlists": True,
+        "setlist_videos": False,
         "songs": True,
         "push": True,
         "calendar": True,
@@ -546,6 +547,7 @@ def test_access_and_missing_key(web, accounts, monkeypatch):
     assert bob.get(concert).status_code == 404
     assert bob.get(status).get_json()["features"] == {
         "setlists": False,
+        "setlist_videos": False,
         "songs": True,
         "push": True,
         "calendar": True,

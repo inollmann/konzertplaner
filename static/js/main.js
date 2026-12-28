@@ -199,6 +199,7 @@ document.addEventListener('keydown', e => {
   if (np) np.classList.remove('open');
   window.closeAvatarModal?.();
   window.closeSongModal?.();
+  window.closeSetlistPlayer?.();
   window.closeNews?.();
   window.closeDrawer?.();
 });

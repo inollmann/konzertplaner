@@ -162,3 +162,21 @@ Einträge stehen in einem Popup. Gesehenes liegt im Konto (`/api/kv/news`, `{"se
 nicht im `localStorage`. Erst zeigen, wenn die App geladen ist und kein anderes Fenster (z. B. die
 Profil-Abfrage) offen ist. Einträge, deren `feature` nicht verfügbar ist, warten, bis es das ist.
 Kann der Stand nicht geladen werden, erscheint nichts.
+
+## 8. Setlist anhören
+
+Knopf „Anhören“ je Band mit Songs, erwartet oder gespielt. Er braucht zusätzlich `YOUTUBE_API_KEY`
+(`features.setlist_videos`) und öffnet ein eigenes Fenster (`static/js/setlist-player.js`).
+
+- `POST /api/setlist-videos` `{"artist": …, "songs": [{"name": …, "cover": bool}]}` →
+  `{"status": "ok" | "quota" | "error", "videos": ["<id>" | null, …]}` in der Reihenfolge der Songs.
+- YouTube erlaubt 100 Suchen am Tag, aber 10.000 Einheiten für alles andere (Stand 12/2026).
+  Darum zuerst die Uploads der Kanäle der Band (`playlistItems.list`, 1 Einheit je 50 Videos).
+  Die Kanäle verrät die erste Suche. Einzeln gesucht wird nur, was dann noch fehlt, und jeder
+  Treffer wird mit allen fehlenden Songs verglichen. Nach 5 erfolglosen Suchen in Folge ist Schluss.
+- Höchstens 60 Suchen am Tag für alle und 30 je Konto; der Rest bleibt dem Song des Monats.
+- Gemerkt wird je Band nur die Video-ID, 30 Tage lang; „nicht gefunden“ 7 Tage.
+- Es wählt niemand nach: Nur Videos mit genau diesem Titel und ohne falsche Länge zählen
+  (`songs.pick_video()`), sonst steht beim Song ein Link zur YouTube-Suche.
+- Der Player ist ein iframe mit `playlist=<id>,<id>…`. Ein Klick auf einen Song lädt ihn ab dort
+  neu. Vor dem Abspielen geht vom Browser nichts an YouTube.
