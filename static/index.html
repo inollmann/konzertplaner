@@ -1133,6 +1133,73 @@
  </div>
 </div>
 
+<div class="modal-backdrop" id="schedule-modal" onclick="if(event.target===this)closeSchedule()">
+ <div class="modal schedule-window" role="dialog" aria-modal="true" aria-labelledby="schedule-modal-title">
+  <div class="modal-title">
+    <span id="schedule-modal-title"><span class="sr-only">Spielplan: </span><span id="schedule-title">Spielplan</span></span>
+    <button class="btn-close" id="schedule-close" onclick="closeSchedule()" aria-label="Schließen"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
+  </div>
+  <div class="schedule-bar" onclick="scheduleClick(event)">
+    <div class="list-when" id="schedule-days" role="group" aria-label="Tag" hidden></div>
+    <button type="button" class="btn-sm" onclick="editSchedule()"><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg> Bearbeiten</button>
+  </div>
+  <p class="acc-hint">Tippe an, was du sehen willst. Deine Auswahl siehst nur du.</p>
+  <div id="schedule-conflicts" role="status"></div>
+  <div class="schedule-body" id="schedule-body" onclick="scheduleClick(event)"></div>
+ </div>
+</div>
+
+<div class="modal-backdrop" id="schedule-editor-modal" onclick="if(event.target===this)closeScheduleEditor()">
+ <div class="modal schedule-window" role="dialog" aria-modal="true" aria-labelledby="schedule-editor-title" onclick="scheduleEditorClick(event)">
+  <div class="modal-title">
+    <span id="schedule-editor-title">Spielplan bearbeiten</span>
+    <button class="btn-close" id="schedule-editor-close" onclick="closeScheduleEditor()" aria-label="Schließen"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
+  </div>
+  <p class="acc-hint"><strong id="schedule-editor-event"></strong><br>Auftritte nach Mitternacht gehören zum Tag, an dem der Abend begonnen hat.</p>
+  <div class="schedule-import">
+    <div class="sec-label">Aus einem Bild einlesen</div>
+    <div class="schedule-pick-image">
+      <button type="button" class="btn-sm" id="schedule-pick" onclick="document.getElementById('schedule-file').click()"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg> Bild auswählen</button>
+      <button type="button" class="btn-sm" id="schedule-paste" onclick="pasteScheduleImage()"><svg class="ic" aria-hidden="true"><use href="#i-clipboard"/></svg> Aus Zwischenablage</button>
+      <input type="file" class="hidden" id="schedule-file" accept="image/*" aria-label="Bild des Zeitplans auswählen" onchange="pickScheduleImage(this)">
+    </div>
+    <p class="acc-hint">Nimm das Originalbild in voller Größe, keinen Screenshot. Es wird auf deinem Gerät gelesen und nirgendwohin hochgeladen.<span id="schedule-first"> Beim ersten Mal lädt die App dafür einmalig etwa 17 MB.</span></p>
+    <div class="schedule-progress">
+      <span id="schedule-status" role="status"></span>
+      <progress id="schedule-progress" max="1" aria-label="Fortschritt" hidden></progress>
+      <button type="button" class="btn-sm" id="schedule-cancel" onclick="cancelScheduleImage()" hidden>Abbrechen</button>
+    </div>
+    <div class="schedule-choice" id="schedule-choice" hidden>
+      <button type="button" class="btn-sm primary" data-do="replace">Diese Tage ersetzen</button>
+      <button type="button" class="btn-sm" data-do="add-missing">Nur Fehlendes ergänzen</button>
+      <button type="button" class="btn-sm" data-do="dismiss">Verwerfen</button>
+    </div>
+  </div>
+  <div class="schedule-review" id="schedule-review" hidden>
+    <span id="schedule-review-text"></span>
+    <button type="button" class="btn-sm" id="schedule-next" data-do="next">Nächste unsichere Stelle</button>
+  </div>
+  <p class="schedule-review" id="schedule-small" hidden>Das Bild ist klein. Dabei werden Uhrzeiten oft falsch gelesen. Such am besten nach einer größeren Fassung.</p>
+  <div class="schedule-edit">
+    <div class="schedule-image-box" id="schedule-image-box" hidden>
+      <div class="schedule-image-frame" id="schedule-image-frame" tabindex="0" role="group" aria-label="Bild des Zeitplans"><img id="schedule-image" alt="Gewähltes Bild des Zeitplans"></div>
+      <button type="button" class="btn-sm" id="schedule-zoom" onclick="zoomScheduleImage()" aria-pressed="false">Vergrößern</button>
+    </div>
+    <div class="schedule-groups-box">
+      <div id="schedule-groups" onchange="scheduleEdited(event)"></div>
+      <div class="schedule-tools">
+        <button type="button" class="btn-sm" id="schedule-new" data-do="new"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg> Bühne hinzufügen</button>
+        <button type="button" class="btn-sm danger" id="schedule-clear" data-do="clear">Liste leeren</button>
+      </div>
+    </div>
+  </div>
+  <div class="form-actions">
+    <button type="button" class="btn-cancel" onclick="closeScheduleEditor()">Abbrechen</button>
+    <button type="button" class="btn-save" id="schedule-save" onclick="saveSchedule()">Speichern</button>
+  </div>
+ </div>
+</div>
+
 <div class="modal-backdrop" id="friend-event-modal" onclick="closeMbg('friend-event-modal',event)">
  <div class="modal" style="max-width:560px" role="dialog" aria-modal="true" aria-labelledby="friend-event-title">
   <div class="modal-title">

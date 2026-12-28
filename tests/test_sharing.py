@@ -86,6 +86,7 @@ EVENT_ROUTES = {
     ("DELETE", ""): None,
     ("PUT", "/tags"): {"concert_id": "$concert", "tags": ["watchlist"]},
     ("PUT", "/note"): {"note": "x"},
+    ("PUT", "/schedule-picks"): {"picks": ["x"]},
     ("POST", "/change"): {"concert_id": "$concert"},
     ("PUT", "/ticket"): {"concert_id": "$concert", "status": "here", "place": "x"},
     ("POST", "/members"): {"user_ids": ["$stranger"]},

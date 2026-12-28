@@ -14,10 +14,11 @@ from urllib.parse import urlsplit
 from concert import Event, Festival, Tour
 
 ALLOWED_TAGS = ("tickets", "watchlist")
-MAX_ITEMS = 500  # concerts per tour, names per list
+MAX_ITEMS = 500  # concerts per tour, names per list, acts per schedule
 
 _ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_TIME_RE = re.compile(r"([01]?[0-9]|2[0-3]):[0-5][0-9]")
 _PRICE_RE = re.compile(r"[0-9]{1,9}([.,][0-9]{1,2})?")
 _USERNAME_RE = re.compile(r"[a-z0-9._-]{2,32}")
 _EVENTIM_ID_RE = re.compile(r"[0-9]{1,20}")
@@ -169,6 +170,67 @@ def upload_mime(data: bytes) -> str | None:
     return image_mime(data)
 
 
+# ── Festival schedule ─────────────────────────────────────────────────────────
+
+
+def _clean_clock(value, band: str) -> str:
+    """A time as HH:MM, "" when empty; anything else is rejected."""
+    if value is None or value == "":
+        return ""
+    if isinstance(value, str) and _TIME_RE.fullmatch(value.strip()):
+        return value.strip().zfill(5)
+    raise ApiError(400, f"Spielplan: Ungültige Uhrzeit bei „{band}“")
+
+
+def clean_schedule(value) -> list[dict]:
+    """The acts of a festival, sorted by day. Within a day the client's order stays:
+    it decides the order of the stages."""
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(isinstance(act, dict) for act in value):
+        raise ApiError(400, "Ungültiger Spielplan")
+    if len(value) > MAX_ITEMS:
+        raise ApiError(400, f"Der Spielplan darf höchstens {MAX_ITEMS} Auftritte haben.")
+    acts, seen = [], set()
+    for act in value:
+        band = clean_text(act.get("band"))
+        if not band:
+            raise ApiError(400, "Spielplan: Bei einem Auftritt fehlt die Band")
+        try:
+            day = clean_date(act.get("day"))
+        except ApiError:
+            raise ApiError(400, f"Spielplan: Ungültiger Tag bei „{band}“") from None
+        if not day:
+            raise ApiError(400, f"Spielplan: Bei „{band}“ fehlt der Tag")
+        start = _clean_clock(act.get("start"), band)
+        if not start:
+            raise ApiError(400, f"Spielplan: Bei „{band}“ fehlt der Beginn")
+        act_id = act.get("id")
+        if not isinstance(act_id, str) or not _ID_RE.fullmatch(act_id) or act_id in seen:
+            act_id = str(uuid.uuid4())
+        seen.add(act_id)
+        acts.append(
+            {
+                "id": act_id,
+                "day": day,
+                "stage": clean_text(act.get("stage")),
+                "band": band,
+                "start": start,
+                "end": _clean_clock(act.get("end"), band),
+            }
+        )
+    return sorted(acts, key=lambda act: act["day"])
+
+
+def clean_picks(value) -> list[str]:
+    """Ids of acts in a schedule. Unknown ones are ignored when reading."""
+    if not isinstance(value, list) or len(value) > MAX_ITEMS:
+        raise ApiError(400, "Ungültige Anfrage")
+    if not all(isinstance(i, str) and _ID_RE.fullmatch(i) for i in value):
+        raise ApiError(400, "Ungültige Anfrage")
+    return list(dict.fromkeys(value))
+
+
 # ── Accounts ──────────────────────────────────────────────────────────────────
 
 
@@ -255,6 +317,7 @@ def _apply_festival(ev: Festival, data: dict) -> None:
         ("tags", clean_tags),
         ("logo", clean_image_id),
         ("eventim_ids", clean_eventim_ids),
+        ("schedule", clean_schedule),
     ):
         if key in data:
             setattr(ev, key, clean(data[key]))

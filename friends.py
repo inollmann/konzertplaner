@@ -109,6 +109,7 @@ def friend_feed(user_id: str) -> list[dict]:
                         attendees[concert_id].append({**people[uid], "status": status})
             item = ev.to_dict()
             del item["comment"]
+            item.pop("schedule", None)  # up to 500 acts that the feed does not show
             if isinstance(ev, Festival):
                 item["attendees"] = attendees.get("", [])
             for concert in item.get("concerts", []):

@@ -232,11 +232,15 @@ class Festival(Event):
         logo: str | None = None,
         comment: str = "",
         eventim_ids: list | None = None,
+        schedule: list | None = None,
     ):
         super().__init__(name=name, poster=poster, comment=comment)
         self.logo: str | None = logo
         # Eventim-productIds; ein Festival kann aus mehreren Produkten importiert sein.
         self.eventim_ids: list = eventim_ids or []
+        # Spielplan: {id, day, stage, band, start, end}. `day` ist der Festivaltag,
+        # Auftritte nach Mitternacht stehen beim Tag davor.
+        self.schedule: list[dict] = schedule or []
         self.city: str = city
         self.venue: str = venue
         self.date: str = date
@@ -262,6 +266,7 @@ class Festival(Event):
                 "tags": self.tags,
                 "logo": self.logo,
                 "eventim_ids": self.eventim_ids,
+                "schedule": self.schedule,
             }
         )
         return d
@@ -283,6 +288,7 @@ class Festival(Event):
             logo=data.get("logo"),
             comment=data.get("comment", ""),
             eventim_ids=data.get("eventim_ids") or [],
+            schedule=data.get("schedule") or [],
         )
         fest.id = data["id"]
         return fest

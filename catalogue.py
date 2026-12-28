@@ -147,9 +147,12 @@ ArtistFn = Callable[[str], str]
 VenueFn = Callable[[str, str], tuple[str, str]]
 
 
-def map_event_names(ev: Event, artist: ArtistFn, venue: VenueFn) -> None:
+def map_event_names(
+    ev: Event, artist: ArtistFn, venue: VenueFn, scheduled: ArtistFn | None = None
+) -> None:
     """Replace all artist and venue names of an event, dropping duplicates that
-    this creates within a list."""
+    this creates within a list. `scheduled` is for the bands in a festival's
+    schedule, `artist` by default."""
 
     def names(old: list[str]) -> list[str]:
         unique = {name_key(new): new for new in reversed([artist(n) for n in old]) if new}
@@ -164,6 +167,8 @@ def map_event_names(ev: Event, artist: ArtistFn, venue: VenueFn) -> None:
             c.venue, c.city = venue(c.venue, c.city)
     elif isinstance(ev, Festival):
         ev.bands_to_watch = names(ev.bands_to_watch)
+        spelling = scheduled or artist
+        ev.schedule = [{**act, "band": spelling(act["band"])} for act in ev.schedule]
         ev.venue, ev.city = venue(ev.venue, ev.city)
 
 
@@ -209,9 +214,15 @@ def save_added(s: Session, names: Names) -> None:
 
 
 def canonicalise(s: Session, ev: Event) -> Names:
-    """Use the catalogue's spelling in an event and add its new names."""
+    """Use the catalogue's spelling in an event and add its new names. The bands of
+    a schedule are not added: a festival has dozens nobody here cares about."""
     names = load_names(s)
-    map_event_names(ev, names.artist, names.venue)
+
+    def scheduled(band: str) -> str:
+        entry = names.find_artist(band)
+        return entry.name if entry else band
+
+    map_event_names(ev, names.artist, names.venue, scheduled)
     save_added(s, names)
     return names
 

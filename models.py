@@ -197,6 +197,10 @@ class EventMember(SQLModel, table=True):
     created_at: datetime = _tz_datetime(default_factory=_utcnow)
     note: str = ""  # personal, never shown to anybody else
     friends_hidden: bool = False  # personal: not shown to the own friends
+    # personal: ids of the acts in the festival's schedule that the account wants to see
+    schedule_picks: list = Field(
+        default_factory=list, sa_column=Column(JSON().with_variant(JSONB, "postgresql"))
+    )
 
 
 class TicketRequest(SQLModel, table=True):
@@ -441,6 +445,7 @@ def add_missing_columns(connection) -> None:
     inspector = inspect(connection)
     postgresql = connection.dialect.name == "postgresql"
     uuid_type = "UUID" if postgresql else "CHAR(32)"
+    json_type = "JSONB" if postgresql else "JSON"
     for table, column, sql_type in (
         ("artists", "logo_mono_id", uuid_type),
         ("artists", "setlistfm_mbid", "VARCHAR"),
@@ -451,13 +456,14 @@ def add_missing_columns(connection) -> None:
         ("events", "owner_id", "VARCHAR"),
         ("images", "owner_id", "VARCHAR"),
         ("notifications", "month", "VARCHAR"),
-        ("notifications", "payload", "JSONB" if postgresql else "JSON"),
+        ("notifications", "payload", json_type),
         ("notifications", "push_pending", "BOOLEAN DEFAULT FALSE NOT NULL"),
         ("users", "first_name", "VARCHAR DEFAULT '' NOT NULL"),
         ("users", "last_name", "VARCHAR DEFAULT '' NOT NULL"),
         ("users", "avatar_id", uuid_type),
         ("user_invites", "created_by", "VARCHAR"),
         ("event_members", "friends_hidden", "BOOLEAN DEFAULT FALSE NOT NULL"),
+        ("event_members", "schedule_picks", f"{json_type} DEFAULT '[]' NOT NULL"),
     ):
         if column not in {c["name"] for c in inspector.get_columns(table)}:
             connection.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}")
