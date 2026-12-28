@@ -3,8 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Konzertplaner</title>
-<meta name="description" content="Touren, Festivals und Bewertungen an einem Ort, auf deinem eigenen Server. Läuft als Home-Assistant-Add-on oder mit Docker.">
+<title>Konzertplaner: Touren und Festivals auf deinem eigenen Server</title>
+<meta name="description" content="Der Konzertplaner sammelt deine Konzerte, Touren, Festivals und Bewertungen an einem Ort, auf deinem eigenen Server. Als Home-Assistant-App (Add-on) oder mit Docker.">
+<!-- Google Search Console: muss bleiben, sonst erlischt die Bestätigung. -->
+<meta name="google-site-verification" content="IumWmmEJScLWLbd45NDEX9GLHvNEHOrjlJm25jw-WFc">
 <link rel="canonical" href="https://inollmann.github.io/konzertplaner/">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="de_DE">
@@ -239,17 +241,18 @@
     </div>
     <div class="install">
       <div id="home-assistant">
-        <h3>Home-Assistant-Add-on</h3>
+        <h3>Home-Assistant-App</h3>
+        <p>Apps hießen in Home Assistant früher Add-ons. In älteren Versionen findest du sie unter diesem Namen.</p>
         <ol>
-          <li>Öffne <strong>Einstellungen → Add-ons → Add-on-Store</strong> und dort über das Drei-Punkte-Menü <strong>Repositories</strong>.</li>
+          <li>Öffne <strong>Einstellungen → Apps → App installieren</strong> und dort über das Drei-Punkte-Menü <strong>Repositories</strong>.</li>
           <li>Füge diese Adresse hinzu:
             <div class="code"><pre tabindex="0"><code>https://github.com/inollmann/konzertplaner</code></pre></div>
           </li>
-          <li>Installiere das Add-on <strong>Konzertplaner</strong>.</li>
-          <li>Setze unter <strong>Konfiguration</strong> ein Passwort mit mindestens 10 Zeichen und starte das Add-on.</li>
+          <li>Installiere die App <strong>Konzertplaner</strong>.</li>
+          <li>Setze unter <strong>Konfiguration</strong> ein Passwort mit mindestens 10 Zeichen und starte die App.</li>
           <li>Öffne <code>http://&lt;HA-HOST&gt;:8069</code> und melde dich als <code>admin</code> an.</li>
         </ol>
-        <p>Für 64-Bit-Systeme mit ARM oder x86. Deine Daten sind in den Backups von Home Assistant enthalten. Mehr dazu in der <a href="https://github.com/inollmann/konzertplaner/blob/main/homeassistant/DOCS.md">Dokumentation des Add-ons</a>.</p>
+        <p>Für 64-Bit-Systeme mit ARM oder x86. Deine Daten sind in den Backups von Home Assistant enthalten. Mehr dazu in der <a href="https://github.com/inollmann/konzertplaner/blob/main/homeassistant/DOCS.md">Dokumentation der Home-Assistant-App</a>.</p>
       </div>
       <div id="docker">
         <h3>Docker</h3>
@@ -306,7 +309,7 @@ KP_PASSWORD='ein-langes-passwort' \
   <nav aria-label="Links zum Projekt">
     <a href="https://github.com/inollmann/konzertplaner">Repository</a>
     <a href="https://github.com/inollmann/konzertplaner/blob/main/homeassistant/CHANGELOG.md">Changelog</a>
-    <a href="https://github.com/inollmann/konzertplaner/blob/main/homeassistant/DOCS.md">Add-on-Dokumentation</a>
+    <a href="https://github.com/inollmann/konzertplaner/blob/main/homeassistant/DOCS.md">Dokumentation für Home Assistant</a>
     <a href="https://github.com/inollmann/konzertplaner/issues">Fehler melden</a>
   </nav>
   <p>Diese Seite lädt nichts von anderen Servern und setzt keine Cookies.</p>

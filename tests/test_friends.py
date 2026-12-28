@@ -6,6 +6,7 @@ import pytest
 from sqlmodel import Session, SQLModel, create_engine, select
 
 import main
+import songs
 from models import Friendship, Notification, add_missing_columns
 
 TOUR = {
@@ -47,7 +48,9 @@ class People:
 
 
 @pytest.fixture
-def people(accounts):
+def people(accounts, monkeypatch):
+    # In the last days of a month friends are also reminded to choose a song.
+    monkeypatch.setattr(songs, "month_ends_soon", lambda _: False)
     return People(accounts)
 
 

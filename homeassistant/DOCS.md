@@ -1,6 +1,6 @@
 # Konzertplaner
 
-Lokaler Konzert- und Tourplaner als Home Assistant Add-on.
+Lokaler Konzert- und Tourplaner als Home-Assistant-App (früher Add-on).
 
 Die App ist eine Flask-Anwendung mit einer reinen JavaScript-Oberfläche. Alle
 Daten (Events, Künstler, Venues und Bilder) liegen in einer SQLite-Datenbank im
@@ -9,11 +9,11 @@ Home-Assistant-Backups mitgesichert.
 
 ## Installation
 
-1. In Home Assistant zu **Einstellungen → Add-ons → Add-on-Store** wechseln.
+1. In Home Assistant zu **Einstellungen → Apps → App installieren** wechseln.
 2. Oben rechts auf das Drei-Punkte-Menü → **Repositories** klicken.
 3. `https://github.com/inollmann/konzertplaner` hinzufügen.
-4. Das Add-on **Konzertplaner** installieren.
-5. Unter **Konfiguration** ein Passwort setzen und das Add-on starten.
+4. Die App **Konzertplaner** installieren.
+5. Unter **Konfiguration** ein Passwort setzen und die App starten.
 
 ## Zugriff
 

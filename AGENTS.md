@@ -177,6 +177,7 @@ Packages the app as a HAOS add-on while keeping standalone hosting intact. Acces
 Static page at https://inollmann.github.io/konzertplaner/, deployed by `pages.yml` without `site/tools`. No build step, no external requests, relative URLs, no part of the app or its Docker image.
 - Pictures: `uv run python site/tools/screenshots.py [--only NAME]` starts the app with invented data in a throwaway DB. Never use real artists or people.
 - When features, installation steps or contacted services change, update `site/index.html` too, especially the tables under "Deine Daten".
+- `site/sitemap.xml` lists the pages for search engines; add every new page. A `robots.txt` in `site/` would do nothing: crawlers only read it at the root of the host, which belongs to a repository `inollmann.github.io`.
 
 ## Dependencies
 

@@ -81,12 +81,12 @@ Docker Compose nutzt SQLite; die Datenbank liegt im gemounteten Ordner `./data` 
 
 ---
 
-## Option 3: Home Assistant Add-on
+## Option 3: Home-Assistant-App (früher Add-on)
 
-Das Projekt kann als Home-Assistant-Add-on (HAOS) installiert werden. Siehe [`homeassistant/DOCS.md`](homeassistant/DOCS.md). Kurzfassung:
+Das Projekt kann als Home-Assistant-App (HAOS) installiert werden. Apps hießen dort früher Add-ons. Siehe [`homeassistant/DOCS.md`](homeassistant/DOCS.md). Kurzfassung:
 
-1. In HA unter **Einstellungen → Add-ons → Add-on-Store → Repositories** die URL `https://github.com/inollmann/konzertplaner` hinzufügen.
-2. Add-on **Konzertplaner** installieren, in der Konfiguration ein Passwort setzen und starten.
+1. In HA unter **Einstellungen → Apps → App installieren → Drei-Punkte-Menü → Repositories** die URL `https://github.com/inollmann/konzertplaner` hinzufügen.
+2. App **Konzertplaner** installieren, in der Konfiguration ein Passwort setzen und starten.
 3. Oberfläche über `http://<HA-HOST>:8069` öffnen (fester Port aus `config.yaml`).
 
 Die Daten liegen unter `/data/konzertplaner.db` und sind damit in HA-Backups enthalten.
