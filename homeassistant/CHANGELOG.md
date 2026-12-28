@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.11.0
+
+- Verlegt oder abgesagt: Der Server vergleicht deine Konzerte regelmäßig mit Eventim und meldet
+  Absagen, neue Termine und neue Orte, auf Wunsch auch als Push. Neue Angaben übernimmst du beim Termin
+  mit einem Klick. Das klappt bei allen Terminen, die von Eventim stammen oder einen
+  Eventim-Ticketlink haben.
+- Meine Tickets: Halte beim Termin fest, ob das Papierticket schon da ist und wo es liegt, und lege
+  Fotos für deine Sammlung ab. Ein PDF oder QR-Code für den Einlass ist möglich und öffnet sich über
+  HTTPS auch ohne Netz. Alles findest du im Menü unter „Meine Tickets“, und nur du siehst es.
+- Wichtig zum Backup: Die Datei enthält jetzt auch deine Ticketfotos und Codes. Gib sie nicht weiter.
+- Festival-Spielplan: Lege beim Festival den Spielplan an, wähle aus, wen du sehen willst, und sieh
+  Überschneidungen auf einen Blick. Jede Bühne hat ihre eigene Farbe. Aus dem Bild des Veranstalters
+  liest die App Bands, Bühnen und Zeiten selbst aus, direkt auf deinem Gerät. Prüfe das Ergebnis vor
+  dem Speichern.
+- Jahresrückblick: Dein Konzertjahr zum Durchwischen, mit Zahl der Shows, bestem Abend, Städten und
+  Ausgaben. Dazu gibt es ein Bild zum Teilen; Ausgaben stehen nur darauf, wenn du sie einschaltest. Du
+  findest ihn im Tab „Shows“ und im Menü.
+- Kalender-Abo: Unter „Mein Konto“ kannst du einen Abo-Link erstellen. Deine Kalender-App zeigt damit
+  deine Konzerte und hält sie von selbst aktuell. Du wählst, welche Termine erscheinen, und kannst den
+  Link jederzeit ungültig machen. Für Google Kalender muss die App aus dem Internet erreichbar sein.
+- Sensoren für Home Assistant: „Nächstes Konzert“ und „Tage bis zum Konzert“ für Dashboards und
+  Automationen. Einrichten unter „Mein Konto → Home Assistant“, Anleitung in der Dokumentation.
+- Erinnerung per Push am Tag vor dem Konzert, mit Ort, Uhrzeit und erwarteter Setlist. Am Tag danach
+  fragt die App, wie es war. Für Termine mit „Tickets gekauft“, abschaltbar unter „Mein Konto“.
+- Setlist anhören: Unter „Setlists“ spielt „Anhören“ die Songs einer Band der Reihe nach als
+  YouTube-Liste ab, zum Einhören vor dem Konzert oder zum Erinnern danach. Dafür müssen die Keys für
+  setlist.fm und YouTube eingetragen sein.
+- Termine mit eigenem Ticket lassen sich gleich nach dem Konzert bewerten, auch wenn die Tour noch
+  läuft.
+- Neuigkeiten: Das Popup zeigt jedes neue Feature in einer Zeile, das Wichtigste zuerst. Tippe darauf,
+  um mehr zu lesen.
+- 3D-Straße: Ein anderes Farbschema oder eigene Farben gelten sofort für die ganze Straße, ohne die
+  App neu zu laden.
+- iCal-Export: Mehrtägige Festivals enden nicht mehr einen Tag zu früh.
+
 ## 0.10.0
 
 - Die Schriften kommen jetzt von deinem eigenen Server. Beim Öffnen der App erfährt Google nichts mehr.
