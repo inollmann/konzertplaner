@@ -7,6 +7,8 @@ the claim still holds. No DB session is open during a request.
 
 The first successful check of an artist is the baseline and tells nobody. Known
 dates are kept when they disappear, so an empty answer does no harm.
+
+The same thread lets `concert_watch.py` check the concerts in the lists.
 """
 
 import logging
@@ -20,6 +22,7 @@ from sqlalchemy import delete
 from sqlmodel import Session, select
 
 import catalogue
+import concert_watch
 import db
 import events
 from catalogue import eventim_search_name, name_key
@@ -254,7 +257,8 @@ def _run() -> None:
     delay, aborted = _START_DELAY, 0
     while not _stop.wait(delay):
         try:
-            aborted = 0 if run_round() else aborted + 1
+            answered = run_round() and concert_watch.run_round(_pace.wait)
+            aborted = 0 if answered else aborted + 1
         except Exception as e:
             aborted += 1
             _log.error("Looking for new dates failed: %s", _describe(e))

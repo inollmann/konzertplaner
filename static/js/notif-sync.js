@@ -4,8 +4,8 @@
 // Fragt alle 60 s bei sichtbarem Tab und beim Zurückkehren ab, nie parallel.
 // Kommt Neues, werden auch die Events geladen. Offene Formulare bleiben
 // unberührt: neu gezeichnet werden nur Listen und die Detailansicht, und nur
-// wenn sich etwas geändert hat. Im Lokalmodus gibt es nur Hinweise auf neue
-// Termine; Events und Bewertungen ändert dort niemand sonst.
+// wenn sich etwas geändert hat. Im Lokalmodus gibt es nur Hinweise auf neue,
+// verlegte und abgesagte Termine; nur die letzten beiden ändern dort Events.
 // ══════════════════════════════════════════════════════════════════════
 
 import { state } from './state.js';
@@ -21,6 +21,8 @@ let _again = false;
 let _timer = null;
 let _lastPoll = 0;
 let _hiddenSince = 0;
+/** Verlegt oder abgesagt: Der Hinweis steht erst nach neuem Laden am Event. */
+let _eventChange = false;
 
 /** Woran eine Neuigkeit zu erkennen ist: neue Einträge und entschiedene Anfragen. */
 const signature = n => `${n.id}|${n.request?.status || ''}|${n.friend_status || ''}`;
@@ -30,12 +32,13 @@ async function fetchNotifications() {
   const list = await apiCall('/api/notifications');
   if (!Array.isArray(list) || !uid || state.user?.id !== uid) return false;
   const known = new Set(state.serverNotifs.map(signature));
-  const news = list.some(n => !known.has(signature(n)));
+  const fresh = list.filter(n => !known.has(signature(n)));
+  if (fresh.some(n => n.type === 'event_change')) _eventChange = true;
   if (JSON.stringify(list) !== JSON.stringify(state.serverNotifs)) {
     state.serverNotifs = list;
     window.dispatchEvent(new CustomEvent('notifchange'));
   }
-  return news;
+  return fresh.length > 0;
 }
 
 /**
@@ -66,7 +69,10 @@ async function refreshEvents() {
 /** Regelmäßige Abfrage; bei verstecktem Tab passiert nichts. */
 export async function pollNotifications() {
   if (document.hidden || _running) return;
-  if (await loadNotifications() && sharingEnabled()) await refreshEvents();
+  const news = await loadNotifications();
+  if (!(news && sharingEnabled()) && !_eventChange) return;
+  _eventChange = false;
+  await refreshEvents();
 }
 
 async function onReturn() {

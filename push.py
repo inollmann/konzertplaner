@@ -55,6 +55,7 @@ _log = logging.getLogger(__name__)
 # What an account can switch off, with the types of notifications behind it.
 KINDS = {
     "dates": ("new_dates",),
+    "changes": (events.EVENT_CHANGE,),
     "tickets": ("ticket_request", "ticket_accepted", "ticket_declined"),
     "shares": ("share",),
     "friends": ("friend_request", "friend_accepted"),
@@ -64,7 +65,7 @@ KINDS = {
 }
 _KIND_OF = {type_: kind for kind, types in KINDS.items() for type_ in types}
 # News of the app wait for the day; news from people are sent at once.
-_DAYTIME_KINDS = ("dates", "songs", "reminders", "ratings")
+_DAYTIME_KINDS = ("dates", "changes", "songs", "reminders", "ratings")
 _ZONE = ZoneInfo("Europe/Berlin")
 _DAY = range(9, 21)  # hours
 
@@ -167,6 +168,25 @@ def _reminder_body(n: dict) -> str:
     return "\n".join(filter(None, (head, *lines)))
 
 
+def _change_title(change: dict) -> str:
+    if change["cancelled"]:
+        return "Laut Eventim abgesagt"
+    return "Laut Eventim verlegt" if change["date"] else "Neuer Ort laut Eventim"
+
+
+def _change_body(ev: dict, change: dict) -> str:
+    if change["cancelled"]:
+        return _event_line(ev)
+    lines = [ev["title"]]
+    if change["date"]:
+        time_ = f"{change['time']} Uhr" if change["time"] else ""
+        new = " · ".join(filter(None, (_day(change["date"]), time_)))
+        lines.append(f"Neuer Termin: {new} (bisher {_day(change['old_date'])})")
+    if change["venue"]:
+        lines.append(f"Neuer Ort: {_place(change)}")
+    return "\n".join(lines)
+
+
 def describe(n: dict) -> tuple[str, str] | None:
     """Title and text for an entry of `events.list_notifications()`, worded like in
     the app (`notifications.js`). None if there is nothing left to tell. Messages of
@@ -199,6 +219,8 @@ def describe(n: dict) -> tuple[str, str] | None:
                 f"Wähle deinen Song für {_month(n['month'])}",
                 f"Noch bis {_deadline(n['month'])}",
             )
+        case events.EVENT_CHANGE if ev:
+            return f"{_change_title(n['change'])}: {ev['title']}", _change_body(ev, n["change"])
         case reminders.TOMORROW if ev:
             return f"Morgen: {ev['title']}", _reminder_body(n)
         case reminders.RATE if ev:

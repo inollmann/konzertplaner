@@ -16,10 +16,12 @@ from sqlalchemy import delete, or_, update
 from sqlmodel import Session, select
 
 import catalogue
+import concert_changes
 import db
 import tickets
 from catalogue import Names, name_key
 from concert import Concert, Event, Festival, Tour
+from concert_changes import eventim_ids
 from models import (
     ArtistFollow,
     CalendarFeed,
@@ -47,7 +49,6 @@ from validation import (
     clean_note,
     clean_text,
     event_from_payload,
-    eventim_id_from_link,
 )
 
 NOT_FOUND = "Event nicht gefunden"
@@ -55,6 +56,7 @@ MAX_NOTIFICATIONS = 100
 MAX_MESSAGE = 300
 # Types of the reminders of own concerts, see `reminders.py`.
 REMINDERS = ("concert_tomorrow", "rate_concert")
+EVENT_CHANGE = "event_change"  # from `concert_watch.py`
 NOTIFIED = "notified"  # key in `Session.info`, for `push.py`
 
 
@@ -135,7 +137,9 @@ def _load_events(s: Session, user_id: str, eid: str | None = None) -> list[Event
         ]
     names = catalogue.load_names(s)
     index = _signature_index(pool, names)
+    watched = concert_changes.load_watched(s, events)
     for ev in events:
+        ev.meta["changes"] = concert_changes.changes(ev, watched, names)
         ev.meta["duplicates"] = _duplicates(ev, index, names)
     return events
 
@@ -155,13 +159,16 @@ def _request_json(req: TicketRequest, people: dict[str, dict], user_id: str) -> 
 def event_json(ev: Event) -> dict:
     meta = dict(ev.meta)
     attendees, own_tickets = meta.pop("attendees"), dict(meta.pop("tickets"))
+    changes = meta.pop("changes")
     result = {**ev.to_dict(), **meta}
     if isinstance(ev, Festival):
         result["attendees"] = attendees.get("", [])
         result["ticket"] = own_tickets.pop("", None)
+        result["change"] = changes.get("")
     for concert in result.get("concerts", []):
         concert["attendees"] = attendees.get(concert["id"], [])
         concert["ticket"] = own_tickets.pop(concert["id"], None)
+        concert["change"] = changes.get(concert["id"])
     # Files of concerts that somebody removed: only their owner deletes them.
     result["lost_tickets"] = [t for t in own_tickets.values() if t["files"]]
     return result
@@ -325,6 +332,24 @@ def _find_target(ev: Event, concert_id: str | None) -> Festival | Concert:
         if concert.id == concert_id:
             return concert
     raise ApiError(400, "Konzert nicht gefunden")
+
+
+def apply_change(eid: str, user_id: str, concert_id: str | None) -> Event:
+    """Take over the new date or place that Eventim names, for all members."""
+    with db.write_session() as s:
+        ev = _require_event(s, eid, user_id)
+        target = _find_target(ev, concert_id)
+        change = ev.meta["changes"].get(concert_id or "")
+        if not change or change["cancelled"]:
+            raise ApiError(409, "Es gibt keine Änderung zum Übernehmen.")
+        for field in ("date", "end_date", "time"):
+            if change[field]:
+                setattr(target, field, change[field])
+        if change["venue"]:
+            target.venue, target.city = change["venue"], change["city"] or target.city
+        catalogue.canonicalise(s, ev)
+        db.store_event(s.get_one(EventRow, eid), ev)
+        return _reload_event(s, eid, user_id)
 
 
 def set_event_note(eid: str, user_id: str, note: str) -> Event:
@@ -556,20 +581,11 @@ def _concert_key(names: Names, c: Concert) -> tuple:
     return (c.date, *_venue_key(names, c.venue, c.city))
 
 
-def _link_ids(stored: Iterable[str | None], ticket_link: str | None) -> set[str]:
-    """Gespeicherte Eventim-IDs plus die aus dem Ticketlink (für ältere Events)."""
-    return {i for i in (*stored, eventim_id_from_link(ticket_link)) if i}
-
-
-def _concert_eventim_ids(c: Concert) -> set[str]:
-    return _link_ids([c.eventim_id], c.ticket_link)
-
-
 def _signatures(ev: Event, names: Names) -> set[tuple]:
     """Two events are duplicates if they have a signature in common. Eventim
     imports also match by their Eventim id, whatever was renamed since."""
     if isinstance(ev, Festival):
-        result = {("eventim", i) for i in _link_ids(ev.eventim_ids, ev.ticket_link)}
+        result = {("eventim", i) for i in eventim_ids(ev)}
         if ev.date:
             result.add(("festival", name_key(ev.name), ev.date))
         return result
@@ -582,7 +598,7 @@ def _signatures(ev: Event, names: Names) -> set[tuple]:
         for c in ev.concerts
         if c.date and c.venue
     }
-    result.update(("eventim", i) for c in ev.concerts for i in _concert_eventim_ids(c))
+    result.update(("eventim", i) for c in ev.concerts for i in eventim_ids(c))
     return result
 
 
@@ -686,14 +702,14 @@ def _merge_concerts(target: Tour, source: Tour, names: Names) -> dict[str, str]:
     adding missing ones."""
     existing: dict[tuple, Concert] = {}
     for c in target.concerts:
-        for i in _concert_eventim_ids(c):
+        for i in eventim_ids(c):
             existing.setdefault(("eventim", i), c)
     for c in target.concerts:
         existing.setdefault(_concert_key(names, c), c)
     used_ids = {c.id for c in target.concerts}
     moved = {}
     for c in source.concerts:
-        keys = [("eventim", i) for i in sorted(_concert_eventim_ids(c))]
+        keys = [("eventim", i) for i in sorted(eventim_ids(c))]
         keys.append(_concert_key(names, c))
         match = next((existing[k] for k in keys if k in existing), None)
         if match:
@@ -874,7 +890,7 @@ def list_notifications(user_id: str) -> list[dict]:
             req = requests.get(n.request_id)
             ev = events.get(n.event_id)
             concert_id = req.concert_id if req else ""
-            if n.type in REMINDERS:
+            if n.type in (*REMINDERS, EVENT_CHANGE):
                 concert_id = n.payload["concert_id"]
             duplicates: list[dict] = []
             # Only worth suggesting where the account has, or is offered, the event.
@@ -907,6 +923,8 @@ def list_notifications(user_id: str) -> list[dict]:
                 item["month"] = n.month
             if n.type == "new_dates":
                 item |= _new_dates_json(n.payload, names)
+            if n.type == EVENT_CHANGE:
+                item["change"] = n.payload["change"]
             if n.type in REMINDERS:
                 item |= {"concert_id": concert_id, "reminder_date": n.payload["date"]}
             result.append(item)

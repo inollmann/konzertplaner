@@ -11,7 +11,7 @@
 // Many buttons emit inline `onclick` handlers that call functions exposed
 // on `window` by globals.js — openDetail, openLightbox,
 // openEventModal, getEvent, confirmLeaveEvent, setConcertTag,
-// setFestivalTag, closeDetail. Keep those names stable or update globals.
+// setFestivalTag, applyEventChange, closeDetail. Keep those names stable or update globals.
 //
 // Tag-filter reads go through `state.activeFilters` (was the module-level
 // `activeFilters` in the original single-file app.js).
@@ -24,6 +24,7 @@ import { isMe, nameList, otherMembers, sharingEnabled } from './access.js';
 import { avatarStackHtml, concertPeople, eventPeople, peopleText, showsPeople } from './avatar.js';
 import { ownRequestsHtml, duplicateHintHtml } from './sharing.js';
 import { ticketHtml, lostTicketsHtml } from './tickets.js';
+import { changeMarkerHtml, changeNoticeHtml, changeTitle } from './event-change.js';
 import { icon } from './icons.js';
 import { getRating, ratingBarHtml, renderDetailRatings } from './ratings.js';
 import { eventVisible, getListSort } from './filters.js';
@@ -353,6 +354,7 @@ function concertRowHtml(c, { people, isPast, headerYear, isFav, diff = null }) {
     <div class="cr-main">
       <div class="cr-place">${place}</div>
       ${facts ? `<div class="cr-facts">${facts}</div>` : ''}
+      ${changeMarkerHtml(c.change)}
       ${diff ? `<div class="cr-diff">${[diff.word, names].filter(Boolean).join(' ')}</div>` : ''}
     </div>
     ${others.length || status ? `<div class="cr-side"><div class="cr-people">${avatarStackHtml(others, { size: 22 })}</div><div class="cr-status">${status}</div></div>` : ''}
@@ -364,7 +366,7 @@ function concertRowText(c, diff = null) {
   const day = iso => `${parseDate(iso).weekday}, ${fmtDateLong(iso)}`;
   const date = !c.date ? 'Datum offen' : isRange(c) ? `${day(c.date)} bis ${day(c.end_date)}` : day(c.date);
   const tags = c.tags || [];
-  return [date, c.city, c.venue, c.time ? `${c.time} Uhr` : '',
+  return [date, changeTitle(c.change), c.city, c.venue, c.time ? `${c.time} Uhr` : '',
     diff ? [diff.word, diff.names.join(' und ')].filter(Boolean).join(' ') : '',
     tags.includes('tickets') ? 'Tickets gekauft' : tags.includes('watchlist') ? 'Merkliste' : ''].filter(Boolean).join(', ');
 }
@@ -628,6 +630,7 @@ export function buildDetailHTML(ev) {
             ${safeUrl(ev.ticket_link) ? `<a href="${esc(safeUrl(ev.ticket_link))}" target="_blank" rel="noopener" class="ticket-link-btn">Ticketlink</a>` : ''}
             <div class="tags">${tagHtml}</div>
           </div>
+          ${changeNoticeHtml(ev)}
           ${ticketHtml(ev)}
           ${detailPeopleHtml(ev)}
           ${allBandsF.length ? setlistsHtml() : ''}
@@ -682,6 +685,7 @@ export function buildDetailHTML(ev) {
           </button>
         </div>
       </div>
+      ${changeNoticeHtml(ev, c)}
       ${ticketHtml(ev, c)}
       ${detailPeopleHtml(ev, c)}
       ${setlistsHtml(c.id)}

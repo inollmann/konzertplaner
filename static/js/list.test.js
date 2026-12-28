@@ -59,6 +59,29 @@ describe('Terminzeile', () => {
   });
 });
 
+describe('Änderungen laut Eventim', () => {
+  const none = { cancelled: false, date: null, end_date: null, time: null, venue: null, city: null, link: null };
+  const fest = change => ({ id: 'f', event_type: 'festival', name: 'Fest', date: '2099-06-01', venue: 'Feld', city: 'Köln', bands_to_watch: [], tags: [], change });
+
+  it('marks the concert in the row and in the label', () => {
+    const el = card(tour([C('2099-01-01', { change: { ...none, cancelled: true } }), C('2099-01-02', { change: { ...none, date: '2099-02-02' } }), C('2099-01-03', { change: null })]));
+    expect([...el.querySelectorAll('.crow')].map(r => text(r.querySelector('.cr-change')))).toEqual(['Abgesagt', 'Verlegt', undefined]);
+    expect(el.getAttribute('aria-label')).toContain('Laut Eventim abgesagt');
+    const f = dom(renderFestCard(fest({ ...none, venue: 'Wiese' }), false)).firstElementChild;
+    expect(text(f.querySelector('.cr-change'))).toBe('Neuer Ort');
+    expect(f.getAttribute('aria-label')).toContain('Neuer Ort laut Eventim');
+  });
+
+  it('shows the notice at the affected concert, also at past ones, and keeps the tags', () => {
+    const el = dom(buildDetailHTML(tour([C('2020-01-01', { tags: ['tickets'], change: { ...none, date: '2099-02-02' } }), C('2099-01-03', { change: null })])));
+    expect([...el.querySelectorAll('.detail-concert-item')].map(i => i.querySelectorAll('.detail-change').length)).toEqual([1, 0]);
+    expect(text(el.querySelector('.detail-change-text'))).toBe('Laut Eventim verlegt: 2. Februar 2099');
+    expect(el.querySelectorAll('.active-tickets')).toHaveLength(1);
+    expect(dom(buildDetailHTML(fest({ ...none, cancelled: true }))).querySelectorAll('.detail-change.is-cancelled')).toHaveLength(1);
+    expect(dom(buildDetailHTML(fest(null))).querySelector('.detail-change')).toBeNull();
+  });
+});
+
 describe('Auswahl der Termine', () => {
   it('shows at most 4: own status first, then the next ones, sorted by date', () => {
     const cs = Array.from({ length: 30 }, (_, i) => C(day(i - 2), { city: `S${i}`, tags: i === 20 ? ['watchlist'] : [] }));

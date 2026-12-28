@@ -233,13 +233,14 @@ class Notification(SQLModel, table=True):
     user_id: str = Field(index=True)
     # 'share' | 'ticket_request' | 'ticket_accepted' | 'ticket_declined'
     # | 'friend_request' | 'friend_accepted' | 'songs_ready' | 'song_reminder'
-    # | 'new_dates' | 'concert_tomorrow' | 'rate_concert'
+    # | 'new_dates' | 'event_change' | 'concert_tomorrow' | 'rate_concert'
     type: str = ""
     actor_id: str | None = None  # None for news that come from the app itself
     event_id: str | None = None
     request_id: str | None = None
     month: str | None = None  # 'YYYY-MM', only for the news about songs
-    payload: Any = Field(  # 'new_dates': `tour_watch.py`, own concerts: `reminders.py`
+    # 'new_dates': `tour_watch.py`, 'event_change': `concert_watch.py`, else `reminders.py`
+    payload: Any = Field(
         default=None,
         sa_column=Column(
             JSON(none_as_null=True).with_variant(JSONB(none_as_null=True), "postgresql"),
@@ -345,6 +346,28 @@ class TourWatch(SQLModel, table=True):
     known: dict = Field(sa_column=Column(JSON().with_variant(JSONB, "postgresql")))
     exact: bool = False  # Eventim knows an artist of exactly this name
     checked_at: datetime | None = _tz_datetime(default=None, nullable=True)  # None: no baseline
+    next_check_at: datetime = _tz_datetime(default_factory=_utcnow)
+    failures: int = 0  # in a row
+    claim: str | None = None  # the check that is running
+
+
+class EventimWatch(SQLModel, table=True):
+    """What `concert_watch.py` last saw on Eventim of a date in somebody's list."""
+
+    __tablename__ = "eventim_watch"
+
+    product_id: str = Field(primary_key=True)
+    seen_at: datetime | None = _tz_datetime(default=None, nullable=True)  # None: never found
+    date: str = ""
+    time: str = ""
+    venue: str = ""
+    city: str = ""
+    link: str | None = None
+    cancelled: bool = False
+    # Earlier {"date", "venue", "city"}, the latest one last.
+    former: list = Field(
+        default_factory=list, sa_column=Column(JSON().with_variant(JSONB, "postgresql"))
+    )
     next_check_at: datetime = _tz_datetime(default_factory=_utcnow)
     failures: int = 0  # in a row
     claim: str | None = None  # the check that is running

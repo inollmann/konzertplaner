@@ -18,6 +18,8 @@ konzertplaner/
 ├── setlist_videos.py  YouTube-Videos zu den Songs einer Setlist
 ├── songs.py           Song des Monats und Suche nach dem YouTube-Video
 ├── push.py            Push-Benachrichtigungen (Web Push): Verschlüsselung, Abos, Versand
+├── concert_watch.py   Abgleich der eigenen Konzerte mit Eventim (abgesagt, verlegt)
+├── concert_changes.py Regeln dafür
 ├── reminders.py       Erinnerung am Tag vor und nach einem Konzert
 ├── ha_sensors.py      Nächstes Konzert als Sensoren für Home Assistant
 ├── services.py        Abrufe und Zwischenspeicher für externe Dienste
@@ -202,6 +204,7 @@ So übernimmst du bestehende PostgreSQL-Daten:
 - **Kalender** – Monatskalender mit Konzert-Events und Hover-Details
 - **Karte** – Interaktive Leaflet-Karte mit allen Venue-Standorten, gruppierten Markern, Farbcodierung (Tour/Festival/Gemischt), Drag & Drop, gecachte Koordinaten
 - **Shows** – Bewertete Events gruppiert/sortiert, Histogramme
+- **Verlegt oder abgesagt** – der Server vergleicht eingetragene Konzerte mit Eventim und meldet Absagen, neue Termine und neue Orte
 - **Favoriten** – Artists verfolgen, Eventim-Lookup
 
 ### Bewertungen & Kataloge

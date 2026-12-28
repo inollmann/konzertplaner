@@ -5,7 +5,7 @@ import { adoptAccount, forgetAccount } from './session.js';
 
 const KEY = 'AQID'; // base64url von 1, 2, 3
 const bytes = (...b) => new Uint8Array(b).buffer;
-const KINDS = { dates: true, tickets: true, shares: false, friends: true, songs: true, reminders: true, ratings: true };
+const KINDS = { dates: true, changes: true, tickets: true, shares: false, friends: true, songs: true, reminders: true, ratings: true };
 
 let browser, server, calls, permission, asked;
 
@@ -104,6 +104,9 @@ describe('settings', () => {
     expect(box('device').checked).toBe(true);
     expect(box('shares').checked).toBe(false);
     expect(box('dates').checked).toBe(true);
+    expect([...el().querySelectorAll('.push-kinds input')].map(i => i.dataset.push))
+      .toEqual(['dates', 'changes', 'tickets', 'shares', 'friends', 'songs', 'reminders', 'ratings']);
+    expect(box('changes').closest('label').textContent).toContain('Verlegte und abgesagte Konzerte');
   });
 
   it.each([['denied', 'blockiert'], ['default', 'Ohne deine Erlaubnis']])('stays off when the answer is %s', async (answer, text) => {

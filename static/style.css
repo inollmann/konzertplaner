@@ -776,6 +776,9 @@ main { padding: var(--space-8) var(--page-r) calc(var(--nav-end) + var(--space-1
 .cr-facts a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .cr-facts a::after { content: ""; position: absolute; inset: calc(-1 * var(--space-4)); } /* größere Tippfläche */
 .cr-facts .ic { width: 11px; height: 11px; vertical-align: -1px; }
+.cr-change { font-size: 12px; font-weight: 600; color: var(--watch-color); }
+.cr-change.is-cancelled { color: var(--danger); }
+.cr-change .ic { width: 12px; height: 12px; vertical-align: -1px; }
 .cr-side { display: flex; }
 .cr-tag { display: inline-flex; align-items: center; gap: var(--space-2); height: 24px; padding: 0 9px; border-radius: var(--radius-pill); font-size: 12px; font-weight: 500; white-space: nowrap; }
 .cr-tag.is-tickets { color: var(--tickets-color); background: color-mix(in srgb, var(--tickets-color) 13%, transparent); }
@@ -1365,6 +1368,18 @@ textarea { resize: vertical; min-height: 72px; }
 .detail-people .btn-sm, .detail-comment .btn-sm, .notif-actions .btn-sm { min-height: 32px; }
 .detail-people-row > .btn-sm { margin-left: auto; }
 /* Eigenes Ticket */
+/* Absage oder Verlegung laut Eventim */
+.detail-change {
+  --change: var(--watch-color);
+  grid-column: 1 / -1; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-4) var(--space-6);
+  margin-top: var(--space-6); padding: var(--space-5) var(--space-6);
+  border: 1px solid color-mix(in srgb, var(--change) 40%, transparent); border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--change) 10%, transparent);
+}
+.detail-change.is-cancelled { --change: var(--danger); }
+.detail-change-text { flex: 1 1 200px; min-width: 0; font-size: 14px; font-weight: 600; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
+.detail-change-actions { display: flex; flex-wrap: wrap; gap: var(--space-4); }
+.detail-change .btn-sm { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 32px; text-decoration: none; }
 .detail-ticket { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-4) var(--space-6); margin-top: var(--space-6); }
 .detail-ticket .btn-sm, .ticket-file .btn-sm, .ticket-add { min-height: 32px; }
 .detail-ticket a.btn-sm, .acc-row a.btn-sm { display: inline-flex; align-items: center; gap: var(--space-2); text-decoration: none; }

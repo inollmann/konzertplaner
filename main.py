@@ -45,6 +45,7 @@ from events import (
     accept_ticket_request,
     add_members,
     add_ticket_file,
+    apply_change,
     clean_message,
     create_event,
     create_ticket_request,
@@ -346,6 +347,12 @@ def set_tags_route(eid):
     if not isinstance(tags, list):
         raise ApiError(400, "Ungültige Tags")
     return jsonify(event_json(set_event_tags(eid, current_user().id, concert_id, clean_tags(tags))))
+
+
+@app.route("/api/events/<eid>/change", methods=["POST"])
+def apply_change_route(eid):
+    """Take over the date or place that Eventim names now."""
+    return jsonify(event_json(apply_change(eid, current_user().id, _concert_id(json_body()))))
 
 
 @app.route("/api/events/<eid>/note", methods=["PUT"])
