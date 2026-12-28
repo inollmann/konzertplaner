@@ -15,6 +15,7 @@ konzertplaner/
 ├── events.py          Events, Beteiligte, Ticket-Anfragen, Benachrichtigungen
 ├── catalogue.py       Künstler- und Venue-Katalog ohne Duplikate
 ├── setlists.py        Setlists von setlist.fm (Regeln und Abruf)
+├── setlist_videos.py  YouTube-Videos zu den Songs einer Setlist
 ├── songs.py           Song des Monats und Suche nach dem YouTube-Video
 ├── push.py            Push-Benachrichtigungen (Web Push): Verschlüsselung, Abos, Versand
 ├── reminders.py       Erinnerung am Tag vor und nach einem Konzert
@@ -121,6 +122,8 @@ SETLISTFM_API_KEY='…' python main.py
 ```
 
 Docker Compose übernimmt die Variable aus der Shell oder einer `.env`-Datei, das Home-Assistant-Add-on hat dafür die Option `setlistfm_api_key`. An setlist.fm und MusicBrainz (Songlängen) gehen nur Bandnamen, Songtitel und Datum.
+
+Ist auch ein YouTube-Key eingerichtet (siehe nächster Abschnitt), lässt sich jede Setlist mit „Anhören“ als YouTube-Liste abspielen. Die Suche teilt sich das Tageskontingent mit dem Song des Monats und nutzt höchstens 60 der 100 Suchen. Gefundene Videos merkt sich die App 30 Tage.
 
 ---
 

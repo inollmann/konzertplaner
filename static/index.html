@@ -1118,6 +1118,21 @@
  </div>
 </div>
 
+<div class="modal-backdrop" id="setlist-player-modal" onclick="if(event.target===this)closeSetlistPlayer()">
+ <div class="modal" style="max-width:560px" role="dialog" aria-modal="true" aria-labelledby="setlist-player-title">
+  <div class="modal-title">
+    <span id="setlist-player-title">Setlist anhören</span>
+    <button class="btn-close" id="setlist-player-close" onclick="closeSetlistPlayer()" aria-label="Schließen"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
+  </div>
+  <div class="acc-form" onclick="setlistPlayerClick(event)">
+    <div class="song-player" id="setlist-player-video" hidden></div>
+    <p class="song-status" id="setlist-player-status" role="status"></p>
+    <ol class="setlist-player-songs" id="setlist-player-songs"></ol>
+    <p class="song-legal">Erst beim Abspielen verbindet sich dein Browser mit YouTube: <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener">Nutzungsbedingungen</a> · <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Datenschutzerklärung von Google</a></p>
+  </div>
+ </div>
+</div>
+
 <div class="modal-backdrop" id="friend-event-modal" onclick="closeMbg('friend-event-modal',event)">
  <div class="modal" style="max-width:560px" role="dialog" aria-modal="true" aria-labelledby="friend-event-title">
   <div class="modal-title">

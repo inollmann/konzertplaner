@@ -45,6 +45,7 @@ The available project skills are stored in `.agents/skills`.
 - `tickets.py` — the own ticket of a concert: status and place of the paper ticket, photos, PDF/QR code (see "Own tickets" below).
 - `friends.py` — mutual friendships (request/accept/decline/remove) and the friends' feed `GET /api/friends/feed`.
 - `setlists.py` — played and expected setlists from setlist.fm, song lengths from MusicBrainz (see "Setlists" below).
+- `setlist_videos.py` — the YouTube videos to listen to a setlist (see "Setlists" below).
 - `songs.py` — song of the month: matching the YouTube video, picks, visibility for friends (see "Song of the month" below).
 - `services.py` — shared by `setlists.py` and `songs.py`: requests without redirects, pacing, short-lived cache, MusicBrainz.
 - `artist_images.py` — logo/photo suggestions from TheAudioDB and Deezer; also proxies the images (allowlisted addresses only, no redirects).
@@ -97,6 +98,7 @@ The available project skills are stored in `.agents/skills`.
 | `road.js` | Timeline as a 3D road (Three.js) in the calendar tab: depth is time, one scroll step is about one day |
 | `friends.js` | "Freunde" tab: people and requests, merged feed of the friends' events, read-only event view |
 | `setlists.js` | Setlists per concert in the detail panel; keeps its state across re-renders |
+| `setlist-player.js` | Window to listen to a setlist as a YouTube playlist; separate from the detail panel, whose redrawing would reload the video |
 | `songs.js` | Song of the month in the "Freunde" tab: cards, click-to-load player (redrawing never touches a playing video), picker |
 | `news.js` | One-time popup per account for new core features: append an entry to `NEWS`, never change an `id` |
 | `year-strip.js` | Year timeline below calendar and road, drawn by `renderCalendar()` |
@@ -205,6 +207,7 @@ Spec: `plans/setlists.md`. Needs `SETLISTFM_API_KEY`; without it the feature is 
 - setlist.fm has no playing times or slots, and support acts rarely have a tour name there: their tour is found through the headliner's date + venue.
 - Terms of setlist.fm: only short-term caching (`setlist_cache`), a visible link to the source. Limits: 2 requests/s, 1,440/day per key.
 - Never hold a DB session during the requests. Never log the key.
+- Listening (`setlist_videos.py`, needs `YOUTUBE_API_KEY` too, `features.setlist_videos`): a search is the last resort, first come the uploads of the band's channels (1 of 10,000 units per 50). At most 60 searches per day in total and 30 per account, the rest of the 100 is for the song of the month. Ids are cached for 30 days (keys `videos/…` in `setlist_cache`), songs without a video for 7. `songs.pick_video()` decides without asking anybody, so it only takes exact titles.
 
 ## Song of the month (`songs.py`)
 

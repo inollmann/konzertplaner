@@ -14,6 +14,7 @@ import { icon } from './icons.js';
 import { apiCall } from './api.js';
 import { showAlert } from './ui.js';
 import { expand, resize } from './motion.js';
+import { openSetlistPlayer } from './setlist-player.js';
 
 const FESTIVAL_MINUTES = [30, 45, 60, 90];
 const SLOTS = { headliner: 'Headliner', main_support: 'Haupt-Support', opener: 'Opener', festival: 'Festival' };
@@ -104,6 +105,11 @@ export function setlistClick(e) {
     case 'choose':
       chooseBand(btn);
       break;
+    case 'listen': {
+      const act = entry.acts?.[Number(btn.dataset.act)];
+      if (act) openSetlistPlayer(act);
+      break;
+    }
   }
 }
 
@@ -167,8 +173,8 @@ function resultHtml({ acts, error }) {
 
 const RETRY = '<button type="button" class="btn-sm" data-setlist-action="retry">Erneut versuchen</button>';
 
-/** Abschnitt einer Band. @param {any} act */
-function actHtml(act) {
+/** Abschnitt einer Band. @param {any} act @param {number} index */
+function actHtml(act, index) {
   const slot = [SLOTS[act.slot], act.target_minutes && `ca. ${Number(act.target_minutes)} min`].filter(Boolean).join(' · ');
   const songs = act.songs || [];
   const main = songs.filter(s => !s.encore);
@@ -182,6 +188,7 @@ function actHtml(act) {
     <div class="setlist-slot">${slot}</div>
     <div class="setlist-info">${sourceHtml(act)}</div>
     ${ambiguous ? choicesHtml(act) : ''}
+    ${songs.length && state.features.setlist_videos ? `<button type="button" class="btn-sm setlist-listen" data-setlist-action="listen" data-act="${index}" aria-label="${esc(`Setlist von ${act.name} anhören`)}">${icon('play')} Anhören</button>` : ''}
     ${list(main, 1)}
     ${encore.length ? `<div class="setlist-encore">Zugabe</div>${list(encore, main.length + 1)}` : ''}
     <div class="setlist-foot">
