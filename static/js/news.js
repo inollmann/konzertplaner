@@ -9,7 +9,7 @@
 // ══════════════════════════════════════════════════════════════════════
 
 import { state } from './state.js';
-import { esc } from './utils.js';
+import { esc, isEventPast, localIso } from './utils.js';
 import { icon } from './icons.js';
 import { apiCall } from './api.js';
 import { openModal, closeModal } from './ui.js';
@@ -118,6 +118,15 @@ export const NEWS = [
     text: 'Lege beim Festival den Spielplan an und tippe an, wen du sehen willst. Überschneidet sich etwas, siehst du es sofort.\n'
       + 'Abtippen musst du ihn nicht: Wähle das Bild mit dem Zeitplan, und die App liest Bands, Bühnen und Zeiten aus. '
       + 'Prüfe das Ergebnis vor dem Speichern, denn einzelne Zeiten können falsch gelesen sein.',
+  },
+  {
+    id: 'band-card',
+    impact: 2,
+    when: () => state.allEvents.some(ev => isEventPast(ev, localIso(new Date()))),
+    icon: 'mic',
+    title: 'Deine Zeit mit einer Band',
+    text: 'Tippe in einem Event auf einen Bandnamen: Die Bandkarte zeigt alle deine Abende mit ihr und deine Bewertungen.\n'
+      + 'Mit eingerichteten Setlists steht dort auch, welche Songs du schon live gehört hast und wie oft.',
   },
 ];
 
