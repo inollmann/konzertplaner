@@ -233,13 +233,13 @@ class Notification(SQLModel, table=True):
     user_id: str = Field(index=True)
     # 'share' | 'ticket_request' | 'ticket_accepted' | 'ticket_declined'
     # | 'friend_request' | 'friend_accepted' | 'songs_ready' | 'song_reminder'
-    # | 'new_dates'
+    # | 'new_dates' | 'concert_tomorrow' | 'rate_concert'
     type: str = ""
-    actor_id: str | None = None  # None for the news about songs and dates
+    actor_id: str | None = None  # None for news that come from the app itself
     event_id: str | None = None
     request_id: str | None = None
     month: str | None = None  # 'YYYY-MM', only for the news about songs
-    payload: Any = Field(  # only for 'new_dates', see `tour_watch.py`
+    payload: Any = Field(  # 'new_dates': `tour_watch.py`, own concerts: `reminders.py`
         default=None,
         sa_column=Column(
             JSON(none_as_null=True).with_variant(JSONB(none_as_null=True), "postgresql"),

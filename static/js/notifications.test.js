@@ -41,6 +41,26 @@ describe('merged list', () => {
   });
 });
 
+describe('reminders of own concerts', () => {
+  const n = { id: 'n', type: 'concert_tomorrow', read: false, actor: null, request: null, duplicates: [], created_at: '2026-12-31T10:00:00Z',
+    event: { id: 'e', title: 'Tool', date: '2027-01-01', venue: 'Arena', city: 'Köln', visible: true } };
+
+  it('names the day relative to today', () => {
+    expect(['2026-12-31', '2027-01-01', '2027-01-02'].map(day => notifTitle(n, day)))
+      .toEqual(['Morgen geht’s los', 'Heute geht’s los', 'Erinnerung an dein Konzert']);
+    expect(notifTitle({ ...n, event: null })).toBe('Erinnerung an dein Konzert');
+  });
+
+  it('shows an icon instead of a person', () => {
+    state.serverNotifs = [n, { ...n, id: 'r', type: 'rate_concert' }];
+    renderNotifPanel();
+    const el = document.getElementById('notif-list');
+    expect(el.querySelectorAll('.notif-icon')).toHaveLength(2);
+    expect(el.textContent).toContain('Arena, Köln');
+    expect(el.textContent).toContain('Jetzt bewerten');
+  });
+});
+
 describe('new dates of followed artists', () => {
   const date = i => ({ productId: String(i), name: 'Tour', date: `2027-01-${String(i).padStart(2, '0')}`, time: '20:00', venue: `Halle ${i}`, city: 'Köln', link: null });
   const notif = (count, extra = {}) => ({ id: 'n', type: 'new_dates', read: false, actor: null, event: null, request: null, duplicates: [],
@@ -297,6 +317,12 @@ describe('opening the target of a push message', () => {
     ['several dates', { ...base, type: 'new_dates', artist: { name: 'Tool' }, dates: [date, date], total: 2 }],
     ['an unknown one', null],
   ])('shows the list for %s', async (_, n) => { expect(await open(n)).toBe(true); });
+
+  it('opens the event of a reminder', async () => {
+    const event = { id: 'e', title: 'Tool', date: '2027-01-01', venue: 'Arena', city: 'Köln', visible: true };
+    expect(await open({ ...base, actor: null, type: 'rate_concert', event })).toBe(false);
+    expect(state.serverNotifs[0].read).toBe(true);
+  });
 
   it('opens a single date directly', async () => {
     document.body.insertAdjacentHTML('beforeend', '<div id="notif-event-modal"><div id="notif-event-title"></div><div id="notif-event-body"></div></div>');

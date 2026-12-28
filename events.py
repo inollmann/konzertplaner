@@ -51,6 +51,8 @@ from validation import (
 NOT_FOUND = "Event nicht gefunden"
 MAX_NOTIFICATIONS = 100
 MAX_MESSAGE = 300
+# Types of the reminders of own concerts, see `reminders.py`.
+REMINDERS = ("concert_tomorrow", "rate_concert")
 NOTIFIED = "notified"  # key in `Session.info`, for `push.py`
 
 
@@ -744,11 +746,16 @@ def create_notification(s: Session, user_id: str, kind: str, **fields) -> Notifi
     s.flush()
     s.info[NOTIFIED] = True
     # Keep the list short: oldest read ones go first, open requests never. Those
-    # about songs do not count: `songs.py` would create them again.
+    # about songs and own concerts do not count: `songs.py` and `reminders.py` would
+    # create them again.
     rows = s.exec(
         select(Notification.id, Notification.read, TicketRequest.status, Notification.type)
         .outerjoin(TicketRequest, TicketRequest.id == Notification.request_id)
-        .where(Notification.user_id == user_id, Notification.month.is_(None))
+        .where(
+            Notification.user_id == user_id,
+            Notification.month.is_(None),
+            Notification.type.not_in(REMINDERS),
+        )
         .order_by(Notification.created_at, Notification.id)
     ).all()
     excess = len(rows) - MAX_NOTIFICATIONS
@@ -836,6 +843,9 @@ def list_notifications(user_id: str) -> list[dict]:
         for n in rows:
             req = requests.get(n.request_id)
             ev = events.get(n.event_id)
+            concert_id = req.concert_id if req else ""
+            if n.type in REMINDERS:
+                concert_id = n.payload["concert_id"]
             duplicates: list[dict] = []
             # Only worth suggesting where the account has, or is offered, the event.
             if (
@@ -850,9 +860,7 @@ def list_notifications(user_id: str) -> list[dict]:
                 "read": n.read,
                 "created_at": db.as_utc(n.created_at).isoformat(timespec="seconds"),
                 "actor": people.get(n.actor_id),
-                "event": _event_summary(ev, req.concert_id if req else "", ev.id in own)
-                if ev
-                else None,
+                "event": _event_summary(ev, concert_id, ev.id in own) if ev else None,
                 "request": {
                     "id": req.id,
                     "status": req.status,
@@ -869,6 +877,8 @@ def list_notifications(user_id: str) -> list[dict]:
                 item["month"] = n.month
             if n.type == "new_dates":
                 item |= _new_dates_json(n.payload, names)
+            if n.type in REMINDERS:
+                item |= {"concert_id": concert_id, "reminder_date": n.payload["date"]}
             result.append(item)
         return result
 

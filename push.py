@@ -42,6 +42,7 @@ from sqlmodel import Session, select
 
 import db
 import events
+import reminders
 import songs
 import tour_watch
 from models import Notification, PushSubscription, User, UserSession
@@ -58,10 +59,12 @@ KINDS = {
     "shares": ("share",),
     "friends": ("friend_request", "friend_accepted"),
     "songs": ("songs_ready", "song_reminder"),
+    "reminders": (reminders.TOMORROW,),
+    "ratings": (reminders.RATE,),
 }
 _KIND_OF = {type_: kind for kind, types in KINDS.items() for type_ in types}
 # News of the app wait for the day; news from people are sent at once.
-_DAYTIME_KINDS = ("dates", "songs")
+_DAYTIME_KINDS = ("dates", "songs", "reminders", "ratings")
 _ZONE = ZoneInfo("Europe/Berlin")
 _DAY = range(9, 21)  # hours
 
@@ -70,6 +73,10 @@ _KV_KEY = "push:kinds"  # the colon keeps it out of reach of `/api/kv/<key>`
 
 def is_daytime(now: datetime) -> bool:
     return now.astimezone(_ZONE).hour in _DAY
+
+
+def _today(now: datetime) -> date:
+    return now.astimezone(_ZONE).date()
 
 
 def _may_send(type_: str, now: datetime) -> bool:
@@ -130,6 +137,36 @@ def _deadline(month: str) -> str:
     return f"{last.day}. {_MONTHS[last.month - 1]}"
 
 
+def _listed(label: str, names: list[str], limit: int) -> str:
+    """As many names as fit into `limit` characters, "" if there is not even one."""
+    for shown in range(len(names), 0, -1):
+        rest = len(names) - shown
+        text = f"{label}: {', '.join(names[:shown])}" + (f" und {rest} weitere" if rest else "")
+        if len(text) <= limit:
+            return text
+    return ""
+
+
+def _reminder_body(n: dict) -> str:
+    """When and where, then what will be played, as far as it fits."""
+    ev, details = n["event"], n.get("details") or {}
+    days = " – ".join(filter(None, (_day(ev["date"]), _day(ev["end_date"]))))
+    time_ = f"{details['time']} Uhr" if details.get("time") else ""
+    head = _short(" · ".join(filter(None, (days, time_, _place(ev)))), 120)
+    acts = details.get("setlists") or []
+    left = MAX_BODY - len(head) - 1
+    if len(acts) == 1:
+        lines = [_listed("Erwartete Setlist (setlist.fm)", acts[0][1], left)]
+    elif acts:
+        title = "Erwartete Setlists (setlist.fm)"
+        share = (left - len(title) - 1) // len(acts) - 1
+        lines = [_listed(_short(name, 40), songs, share) for name, songs in acts]
+        lines = [title, *lines] if any(lines) else []
+    else:
+        lines = [_listed("Mit", details.get("bands") or [], left)]
+    return "\n".join(filter(None, (head, *lines)))
+
+
 def describe(n: dict) -> tuple[str, str] | None:
     """Title and text for an entry of `events.list_notifications()`, worded like in
     the app (`notifications.js`). None if there is nothing left to tell. Messages of
@@ -162,6 +199,11 @@ def describe(n: dict) -> tuple[str, str] | None:
                 f"Wähle deinen Song für {_month(n['month'])}",
                 f"Noch bis {_deadline(n['month'])}",
             )
+        case reminders.TOMORROW if ev:
+            return f"Morgen: {ev['title']}", _reminder_body(n)
+        case reminders.RATE if ev:
+            place = " · ".join(filter(None, (_day(n["reminder_date"]), _place(ev))))
+            return f"Wie war {ev['title']}?", f"{place}\nTippe, um zu bewerten."
         case "new_dates" if n["dates"]:
             shown = n["dates"][:_SHOWN_DATES]
             lines = [
@@ -403,8 +445,15 @@ def device_state(user_id: str, session_id: str) -> dict:
 _TIMEOUT = (5, 10)  # seconds: connect, read
 _DAYS = 24 * 60 * 60
 # How long the push service keeps a message for a device that is offline.
-_TTL = {"dates": 3 * _DAYS, "songs": _DAYS, "test": 300}
+_TTL = {"dates": 3 * _DAYS, "songs": _DAYS, "ratings": 3 * _DAYS, "test": 300}
 _DEFAULT_TTL = 7 * _DAYS
+
+
+def _ttl(kind: str, now: datetime) -> int:
+    if kind == "reminders":  # "tomorrow" is wrong after midnight
+        midnight = datetime.combine(_today(now) + timedelta(days=1), datetime.min.time(), _ZONE)
+        return int((midnight.astimezone(UTC) - now).total_seconds())
+    return _TTL.get(kind, _DEFAULT_TTL)
 
 
 class Answer(NamedTuple):
@@ -446,7 +495,7 @@ def _send(device: PushSubscription, msg: dict) -> Answer:
         "Authorization": authorization(device.endpoint),
         "Content-Encoding": "aes128gcm",
         "Content-Type": "application/octet-stream",
-        "TTL": str(_TTL.get(kind, _DEFAULT_TTL)),
+        "TTL": str(_ttl(kind, datetime.now(UTC))),
         "Urgency": "normal" if kind in _DAYTIME_KINDS else "high",
         # A repeated message replaces the first one if that did arrive after all.
         "Topic": hashlib.sha256(msg["id"].encode()).hexdigest()[:32],
@@ -557,7 +606,7 @@ def claim_pending(now: datetime) -> list[Job]:
     return jobs
 
 
-def _current_message(user_id: str, notification_id: str) -> dict | None:
+def _current_message(user_id: str, notification_id: str, now: datetime) -> dict | None:
     """Built from what the account sees in the app right now: nothing if it was read,
     withdrawn or switched off meanwhile."""
     n = next((n for n in events.list_notifications(user_id) if n["id"] == notification_id), None)
@@ -565,6 +614,11 @@ def _current_message(user_id: str, notification_id: str) -> dict | None:
         return None
     if "month" in n and (n["type"], n["month"]) not in songs.song_news(user_id):
         return None
+    if n["type"] in events.REMINDERS:
+        details = reminders.details(user_id, n, _today(now))
+        if details is None:
+            return None
+        n["details"] = details
     return message(n)
 
 
@@ -583,7 +637,7 @@ def _retry_delay(answer: Answer, tries: int, now: datetime) -> timedelta:
 
 def _deliver(job: Job, now: datetime) -> None:
     devices = _devices(job.user_id, job.session_id)
-    msg = _current_message(job.user_id, job.notification_id) if devices else None
+    msg = _current_message(job.user_id, job.notification_id, now) if devices else None
     if not msg or not _may_send(msg["type"], now):
         return
     for device in devices:
@@ -605,7 +659,8 @@ def run_round(now: datetime) -> None:
 
 
 def run_hourly(now: datetime) -> None:
-    """News about songs otherwise only come up when somebody opens the app."""
+    """Reminders of concerts are only created here. News about songs otherwise only
+    come up when somebody opens the app."""
     with db.write_session() as s:
         _delete_orphans(s)
     if not is_daytime(now):
@@ -618,6 +673,12 @@ def run_hourly(now: datetime) -> None:
                 songs.song_news(user_id)
         except Exception as e:
             _log.error("Looking for news about songs failed: %s", tour_watch._describe(e))
+        try:
+            kinds = get_kinds(user_id)
+            types = [type_ for type_ in events.REMINDERS if kinds[_KIND_OF[type_]]]
+            reminders.create_due(user_id, types, _today(now))
+        except Exception as e:
+            _log.error("Looking for reminders failed: %s", tour_watch._describe(e))
 
 
 # ── Thread ────────────────────────────────────────────────────────────────────

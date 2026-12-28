@@ -46,6 +46,15 @@ export const NEWS = [
       + 'Auf iPhone und iPad geht das nur, wenn die App auf dem Home-Bildschirm liegt.',
   },
   {
+    id: 'reminders',
+    feature: 'push',
+    icon: 'calendar',
+    title: 'Erinnerung ans Konzert',
+    text: 'Am Tag vorher meldet sich dein Gerät mit Ort und erwarteter Setlist, am Tag danach fragt es, wie es war.\n'
+      + 'Das gilt für Termine, bei denen du „Tickets gekauft“ markiert hast, und nur mit eingeschaltetem Push. '
+      + 'Unter „Mein Konto“ lässt sich beides abschalten.',
+  },
+  {
     id: 'calendar',
     feature: 'calendar',
     icon: 'calendar',
