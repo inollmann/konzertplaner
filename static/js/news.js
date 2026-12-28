@@ -14,6 +14,7 @@ import { icon } from './icons.js';
 import { apiCall } from './api.js';
 import { openModal, closeModal } from './ui.js';
 import { recapYears } from './recap-data.js';
+import { sharingEnabled } from './access.js';
 
 /**
  * `impact`: entscheidet über die Reihenfolge im Popup, bei Gleichstand steht Neueres oben.
@@ -118,6 +119,15 @@ export const NEWS = [
     text: 'Lege beim Festival den Spielplan an und tippe an, wen du sehen willst. Überschneidet sich etwas, siehst du es sofort.\n'
       + 'Abtippen musst du ihn nicht: Wähle das Bild mit dem Zeitplan, und die App liest Bands, Bühnen und Zeiten aus. '
       + 'Prüfe das Ergebnis vor dem Speichern, denn einzelne Zeiten können falsch gelesen sein.',
+  },
+  {
+    id: 'shared-shows',
+    impact: 1,
+    when: sharingEnabled,
+    icon: 'users',
+    title: 'Gemeinsame Konzerte',
+    text: 'Wo wart ihr zusammen, und was steht als Nächstes an? Im Tab „Freunde“ zeigt „Gemeinsam“ es für jeden Freund.\n'
+      + 'Es zählen Konzerte, für die ihr beide „Tickets gekauft“ markiert habt. Vorgemerkte stehen unter „Vielleicht zusammen“.',
   },
 ];
 

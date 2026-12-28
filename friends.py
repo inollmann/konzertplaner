@@ -10,9 +10,10 @@ ticket requests or tags of anybody else.
 from collections import defaultdict
 from datetime import UTC, datetime
 
-from sqlalchemy import delete, or_, update
+from sqlalchemy import and_, delete, or_, update
 from sqlmodel import Session, select
 
+import catalogue
 import db
 import events
 from concert import Festival, Tour
@@ -119,6 +120,74 @@ def friend_feed(user_id: str) -> list[dict]:
             feed.append((_earliest_date(ev), events.event_title(ev).casefold(), row.id, item))
         feed.sort(key=lambda entry: entry[:3])
         return [entry[3] for entry in feed]
+
+
+def shared_shows(user_id: str) -> list[dict]:
+    """The shows of the own list that friends marked too, whether in the same event
+    or in one of their own: `{event_id, concert_id, friends: [{id, status}]}`.
+
+    `concert_id` is "" for a festival. Only ids of the account's own events are
+    returned, and only friends who show their event (`friends_hidden`), even if
+    both are members of the same one. If the own list contains a show twice, it
+    counts once, preferably where the account has a ticket.
+    """
+    with db.session() as s:
+        shown_by_friend = and_(
+            EventMember.user_id.in_(db.friends_of(user_id)), EventMember.friends_hidden.is_(False)
+        )
+        members = s.exec(
+            select(EventMember.event_id, EventMember.user_id).where(
+                or_(EventMember.user_id == user_id, shown_by_friend)
+            )
+        ).all()
+        if all(uid == user_id for _, uid in members):
+            return []
+        tags = {
+            (tag.event_id, tag.user_id, tag.concert_id): tag.tags
+            for tag in s.exec(
+                select(EventTag).where(EventTag.event_id.in_({eid for eid, _ in members}))
+            )
+        }
+        names = catalogue.load_names(s)
+        signatures = {}  # event → concert id → signatures
+        for row in s.exec(
+            select(EventRow)
+            .where(EventRow.id.in_({eid for eid, _ in members}))
+            .order_by(EventRow.created_at, EventRow.id)
+        ):
+            shows = events.show_signatures(db.row_to_event(row), names)
+            signatures[row.id] = {cid: sig | {(row.id, cid)} for cid, sig in shows.items()}
+
+    marked: dict[tuple, dict[str, str]] = defaultdict(dict)  # signature → friend → status
+    for eid, uid in members:
+        if uid == user_id:
+            continue
+        for cid, sigs in signatures[eid].items():
+            if not (values := tags.get((eid, uid, cid))):
+                continue
+            for sig in sigs:
+                if "tickets" in values or uid not in marked[sig]:
+                    marked[sig][uid] = "tickets" if "tickets" in values else "watchlist"
+
+    mine = {eid for eid, uid in members if uid == user_id}
+    own = [(eid, cid) for eid in signatures if eid in mine for cid in signatures[eid]]
+    own.sort(key=lambda show: "tickets" not in tags.get((show[0], user_id, show[1]), []))
+    seen: set[tuple] = set()
+    result = []
+    for eid, cid in own:
+        sigs = signatures[eid][cid]
+        if sigs & seen:
+            continue
+        found: dict[str, str] = {}
+        for sig in sigs:
+            for uid, status in marked.get(sig, {}).items():
+                if status == "tickets" or uid not in found:
+                    found[uid] = status
+        if found:
+            seen |= sigs
+            friends = [{"id": uid, "status": found[uid]} for uid in sorted(found)]
+            result.append({"event_id": eid, "concert_id": cid, "friends": friends})
+    return result
 
 
 # ── Requests ──────────────────────────────────────────────────────────────────

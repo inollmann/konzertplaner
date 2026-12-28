@@ -44,7 +44,7 @@ The available project skills are stored in `.agents/skills`.
 - `events.py` — everything that depends on being a member of an event: CRUD, tags, notes, members, picks in a festival's schedule, ticket requests, notifications, merging duplicate events, deleting accounts.
 - Festival schedule: `Festival.schedule` in `concert.py`, cleaned by `clean_schedule()` in `validation.py` (see "Festival schedule" below).
 - `tickets.py` — the own ticket of a concert: status and place of the paper ticket, photos, PDF/QR code (see "Own tickets" below).
-- `friends.py` — mutual friendships (request/accept/decline/remove) and the friends' feed `GET /api/friends/feed`.
+- `friends.py` — mutual friendships (request/accept/decline/remove) the friends' feed `GET /api/friends/feed` and the shows in common `GET /api/friends/shared`.
 - `setlists.py` — played and expected setlists from setlist.fm, song lengths from MusicBrainz (see "Setlists" below).
 - `setlist_videos.py` — the YouTube videos to listen to a setlist (see "Setlists" below).
 - `songs.py` — song of the month: matching the YouTube video, picks, visibility for friends (see "Song of the month" below).
@@ -102,7 +102,8 @@ The available project skills are stored in `.agents/skills`.
 | `calendar-feed.js` | "Kalender-Abo" in "Mein Konto": create, copy, renew and remove the link, choose the dates |
 | `calendar.js` | Month-grid calendar view |
 | `road.js` | Timeline as a 3D road (Three.js) in the calendar tab: depth is time, one scroll step is about one day |
-| `friends.js` | "Freunde" tab: people and requests, merged feed of the friends' events, read-only event view |
+| `friends.js` | "Freunde" tab: people and requests, merged feed of the friends' events, shows in common per friend, read-only event view |
+| `shared-shows.js` | Pure rules for the shows in common: been there together (friend had a ticket, own ticket or rating), both have tickets, maybe |
 | `setlists.js` | Setlists per concert in the detail panel; keeps its state across re-renders |
 | `setlist-player.js` | Window to listen to a setlist as a YouTube playlist; separate from the detail panel, whose redrawing would reload the video |
 | `songs.js` | Song of the month in the "Freunde" tab: cards, click-to-load player (redrawing never touches a playing video), picker |
@@ -161,7 +162,7 @@ Specs: `plans/benutzerkonten.md`, overridden in part by `plans/multi-user-0.5.md
 - Duplicates: `_signatures()` in `events.py` (tour artist + date + venue, festival name + start date, and the Eventim productId: `Concert.eventim_id` / `Festival.eventim_ids`, for older events derived from the Eventim ticket link). Own event JSON carries `duplicates: [{id, title}]`; merging is always explicit (`POST /api/events/<target>/merge`). Edits without the id fields keep the stored ids.
 - Personal: tags (`event_tags`), `note` and `schedule_picks` (`event_members`), ratings and other kv values, `followed`. `comment` is shared.
 - Others see a person only as `{id, name, avatar}`. `name` is computed by `db.display_names()`; usernames are for admins only. Messages of ticket requests go only to sender and recipient.
-- **Friends** (`plans/freunde.md`): friends see each other's events in the feed, except those a member hid with the personal `event_members.friends_hidden`. Of a shared event a friend only sees the friends among its members, never notes, `comment`, other members, requests or tags of non-friends. `_readable_image` also allows posters/logos of such visible events.
+- **Friends** (`plans/freunde.md`): friends see each other's events in the feed, except those a member hid with the personal `event_members.friends_hidden`. Of a shared event a friend only sees the friends among its members, never notes, `comment`, other members, requests or tags of non-friends. `shared_shows()` follows the same rule, even where both are members of the hidden event. `_readable_image` also allows posters/logos of such visible events.
 - Notifications are created only through `events.create_notification()`. The column `payload` holds the cleaned data of `new_dates`.
 - Single ratings are saved with `PATCH /api/kv/ratings` (changes only); a `PUT` replaces everything (backup restore).
 - Ratings are keyed by act name, so renames and merges must go through `db.edit_ratings()`.

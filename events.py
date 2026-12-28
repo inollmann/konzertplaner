@@ -595,25 +595,28 @@ def _concert_key(names: Names, c: Concert) -> tuple:
     return (c.date, *_venue_key(names, c.venue, c.city))
 
 
-def _signatures(ev: Event, names: Names) -> set[tuple]:
-    """Two events are duplicates if they have a signature in common. Eventim
+def show_signatures(ev: Event, names: Names) -> dict[str, set[tuple]]:
+    """What identifies each show of an event, by concert id ("" = festival). Eventim
     imports also match by their Eventim id, whatever was renamed since."""
     if isinstance(ev, Festival):
         result = {("eventim", i) for i in eventim_ids(ev)}
         if ev.date:
             result.add(("festival", name_key(ev.name), ev.date))
-        return result
+        return {"": result}
     if not isinstance(ev, Tour):
-        return set()
+        return {}
     artists = {name_key(a) for a in ev.artist}
-    result = {
-        ("tour", artist, *_concert_key(names, c))
-        for artist in artists
-        for c in ev.concerts
-        if c.date and c.venue
-    }
-    result.update(("eventim", i) for c in ev.concerts for i in eventim_ids(c))
-    return result
+    shows = {}
+    for c in ev.concerts:
+        shows[c.id] = {("eventim", i) for i in eventim_ids(c)}
+        if c.date and c.venue:
+            shows[c.id] |= {("tour", artist, *_concert_key(names, c)) for artist in artists}
+    return shows
+
+
+def _signatures(ev: Event, names: Names) -> set[tuple]:
+    """Two events are duplicates if they have a signature in common."""
+    return set().union(*show_signatures(ev, names).values())
 
 
 def _signature_index(events: Iterable[Event], names: Names) -> dict[tuple, list[Event]]:
