@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.11.1
+
+- Bandkarte: Tippe auf einen Bandnamen und sieh alle deine Abende mit der Band samt Bewertungen. Mit
+  Key für setlist.fm steht dort auch, welche Songs du schon live gehört hast und wie oft. In der
+  Artist-Liste öffnet ein Klick jetzt ebenfalls die Bandkarte; Name und Bilder bearbeitest du dort über
+  den Stift.
+- Ticketfotos: Die App schneidet das Ticket aus dem Foto aus und zieht es gerade, auch mit Knick oder
+  Biegung. Die Ecken lassen sich von Hand korrigieren, und auch schon gespeicherte Fotos kannst du
+  zuschneiden. Unter „Meine Tickets“ blätterst du deine Sammlung jetzt als Stapel durch.
+- Gemeinsame Konzerte: Im Tab „Freunde“ zeigt „Gemeinsam“ für jeden Freund, wo ihr schon zusammen wart
+  und was als Nächstes ansteht. Events, die jemand vor Freunden verbirgt, bleiben verborgen.
+- Festival-Spielplan mit Freunden: Gib deine Auswahl für deine Freunde frei, wenn du möchtest, und
+  seht, welche Acts ihr zusammen schaut und wo ihr euch trennt. Das klappt auch, wenn jeder das
+  Festival selbst angelegt hat.
+
 ## 0.11.0
 
 - Verlegt oder abgesagt: Der Server vergleicht deine Konzerte regelmäßig mit Eventim und meldet
