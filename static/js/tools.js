@@ -22,6 +22,7 @@
 import { state } from './state.js';
 import { esc, localIso, parseDate, fmtDateShort, fmtPrice, dlBlob, eventLatestDate, eventEarliestDate, safeUrl } from './utils.js';
 import { openModal, closeModal, closeDrawer } from './ui.js';
+import { sharingEnabled } from './access.js';
 import { fetchAll, saveKv, apiCall, ApiError, withServerRatings } from './api.js';
 import {
   artistGaps, BACKUP_VERSION, CatalogueNames, eachLimited, embeddedImage, EVENT_IMAGES,
@@ -591,6 +592,7 @@ export function showStatDetail(type) {
 /** Open the export modal, syncing the format-radio label borders. */
 export function openExportModal() {
   updateFmtLabels();
+  document.getElementById('exp-feed-hint').hidden = !sharingEnabled();
   openModal('export-modal');
 }
 

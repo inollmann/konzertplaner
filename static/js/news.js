@@ -45,6 +45,14 @@ export const NEWS = [
       + 'Schalte es unter „Mein Konto“ auf jedem Gerät ein, auf dem du es möchtest, und wähle aus, was dich interessiert.\n'
       + 'Auf iPhone und iPad geht das nur, wenn die App auf dem Home-Bildschirm liegt.',
   },
+  {
+    id: 'calendar',
+    feature: 'calendar',
+    icon: 'calendar',
+    title: 'Kalender-Abo',
+    text: 'Deine Konzerte erscheinen jetzt auch im Kalender auf deinem Handy und bleiben dort von selbst aktuell.\n'
+      + 'Erstelle dafür unter „Mein Konto“ einen Abo-Link und füge ihn in deiner Kalender-App hinzu.',
+  },
 ];
 
 /** Stand vom Server und die gerade gezeigten Einträge. */
