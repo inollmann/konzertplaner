@@ -80,7 +80,7 @@ describe('schedule window', () => {
     answer = async (...args) => { if (puts().length === 1) await new Promise(r => { release = r; }); return real(...args); };
     schedule.openSchedule('f');
     actBtn('a').focus();
-    actBtn('a').click(); actBtn('b').click();
+    actBtn('a').click(); await flush(); actBtn('b').click();
     expect([pressed('a'), pressed('b')]).toEqual([true, true]);
     expect(document.activeElement).toBe(actBtn('a'));
     expect(actBtn('a').getAttribute('aria-label')).toContain('Überschneidung mit');
@@ -98,6 +98,64 @@ describe('schedule window', () => {
     await flush(); await flush();
     expect(pressed('a')).toBe(false);
     expect($('alert-dialog-msg').textContent).toBe('Nein');
+  });
+});
+
+describe('friends', () => {
+  const bo = { id: 'u2', name: `Bo${evil}`, avatar: null, picks: ['b', 'c'], missing: [act(undefined, D1, 'X', evil, '21:00', '')] };
+  let friends;
+  beforeEach(() => {
+    friends = () => json([bo]);
+    const real = answer;
+    answer = (method, url, body) => {
+      if (url.endsWith('/schedule-friends')) return friends();
+      if (url.endsWith('/schedule-shared')) return json({ ...getEvent('f'), schedule_shared: body.shared });
+      return real(method, url, body);
+    };
+    state.authEnabled = true;
+    state.user = /** @type {any} */ ({ id: 'u1', name: 'Ich' });
+    state.allEvents = [fest({ schedule_picks: ['a'], schedule_shared: false })];
+  });
+  afterEach(() => { state.authEnabled = false; state.user = null; });
+
+  it('shows what friends chose, per day and escaped', async () => {
+    schedule.openSchedule('f'); await flush();
+    const box = $('schedule-friends');
+    expect(document.querySelector('#schedule-modal img')).toBe(null);
+    expect(box.querySelector('summary').textContent).toContain('nichts zusammen · 1× getrennt');
+    expect(box.textContent).toContain('Getrennt 17:30–18:00: du bei Finch');
+    expect(box.textContent).toContain('Fehlt in deinem Plan');
+    expect(actBtn('b').getAttribute('aria-label')).toContain('auch gewählt von Bo');
+    expect(actBtn('a').querySelector('.avatar')).toBe(null);
+    box.querySelector('details').open = false;
+    actBtn('b').click();
+    expect(box.querySelector('summary').textContent).toContain('1 zusammen');
+    expect(box.querySelector('details').open).toBe(false);
+    document.querySelector(`[data-day="${D2}"]`).click();
+    expect(box.textContent).not.toContain('Fehlt');
+  });
+
+  it('shares the own picks only after switching it on, and takes a failure back', async () => {
+    schedule.openSchedule('f'); await flush();
+    const input = $('schedule-share');
+    expect([$('schedule-share-row').hidden, input.checked]).toEqual([false, false]);
+    expect($('schedule-hint').textContent).toContain('siehst nur du');
+    input.click(); await flush();
+    expect(puts()).toEqual([['PUT', '/api/events/f/schedule-shared', { shared: true }]]);
+    expect($('schedule-hint').textContent).toContain('sehen alle deine Freunde');
+    answer = method => (method === 'GET' ? json(state.allEvents) : json({ error: 'Nein' }, 500));
+    input.click(); await flush(); await flush();
+    expect([input.checked, input.disabled]).toEqual([true, false]);
+  });
+
+  it('says when the friends cannot be loaded, and is absent without a login', async () => {
+    friends = () => json({ error: 'x' }, 500);
+    schedule.openSchedule('f'); await flush();
+    expect($('schedule-friends').textContent).toContain('nicht laden');
+    schedule.closeSchedule();
+    state.authEnabled = false; calls = [];
+    schedule.openSchedule('f'); await flush();
+    expect([$('schedule-share-row').hidden, calls]).toEqual([true, []]);
   });
 });
 

@@ -10,6 +10,7 @@
 
 import { state } from './state.js';
 import { esc } from './utils.js';
+import { sharingEnabled } from './access.js';
 import { icon } from './icons.js';
 import { apiCall } from './api.js';
 import { openModal, closeModal } from './ui.js';
@@ -118,6 +119,16 @@ export const NEWS = [
     text: 'Lege beim Festival den Spielplan an und tippe an, wen du sehen willst. Überschneidet sich etwas, siehst du es sofort.\n'
       + 'Abtippen musst du ihn nicht: Wähle das Bild mit dem Zeitplan, und die App liest Bands, Bühnen und Zeiten aus. '
       + 'Prüfe das Ergebnis vor dem Speichern, denn einzelne Zeiten können falsch gelesen sein.',
+  },
+  {
+    id: 'schedule-friends',
+    impact: 1,
+    when: sharingEnabled,
+    icon: 'users',
+    title: 'Festival mit Freunden',
+    text: 'Seht im Spielplan, welche Acts ihr zusammen schaut und wo ihr euch trennt.\n'
+      + 'Dafür gibst du dort deine Auswahl für deine Freunde frei. Von allein sieht sie niemand, und du kannst es jederzeit wieder ausschalten.\n'
+      + 'Es klappt auch, wenn jeder das Festival selbst angelegt hat.',
   },
 ];
 

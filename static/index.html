@@ -1143,8 +1143,11 @@
     <div class="list-when" id="schedule-days" role="group" aria-label="Tag" hidden></div>
     <button type="button" class="btn-sm" onclick="editSchedule()"><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg> Bearbeiten</button>
   </div>
-  <p class="acc-hint">Tippe an, was du sehen willst. Deine Auswahl siehst nur du.</p>
+  <p class="acc-hint" id="schedule-hint">Tippe an, was du sehen willst. Deine Auswahl siehst nur du.</p>
+  <label class="toggle-row push-row" id="schedule-share-row" hidden>Auswahl für Freunde freigeben
+    <input type="checkbox" role="switch" id="schedule-share" aria-describedby="schedule-hint" onchange="shareSchedule(this)"><span class="toggle-track"></span></label>
   <div id="schedule-conflicts" role="status"></div>
+  <div id="schedule-friends" aria-label="Auswahl deiner Freunde" role="group"></div>
   <div class="schedule-body" id="schedule-body" onclick="scheduleClick(event)"></div>
  </div>
 </div>

@@ -61,6 +61,7 @@ from events import (
     set_event_tags,
     set_ratings,
     set_schedule_picks,
+    set_schedule_shared,
     set_ticket,
     update_event,
     withdraw_ticket_request,
@@ -72,6 +73,7 @@ from friends import (
     list_friends,
     remove_friend,
     request_friend,
+    schedule_friends,
 )
 from setlist_videos import find_setlist_videos
 from setlists import FESTIVAL_MINUTES, choose_band, event_setlists
@@ -369,6 +371,21 @@ def set_schedule_picks_route(eid):
     """The acts of a festival's schedule that the account wants to see."""
     picks = clean_picks(json_body().get("picks"))
     return jsonify(event_json(set_schedule_picks(eid, current_user().id, picks)))
+
+
+@app.route("/api/events/<eid>/schedule-shared", methods=["PUT"])
+def set_schedule_shared_route(eid):
+    """Whether the own friends may see these picks."""
+    shared = json_body().get("shared")
+    if not isinstance(shared, bool):
+        raise ApiError(400, "Ungültige Anfrage")
+    return jsonify(event_json(set_schedule_shared(eid, current_user().id, shared)))
+
+
+@app.route("/api/events/<eid>/schedule-friends", methods=["GET"])
+def get_schedule_friends_route(eid):
+    """What the friends who allow it want to see at this festival."""
+    return jsonify(schedule_friends(eid, current_user().id))
 
 
 @app.route("/api/events/<eid>/setlists", methods=["GET"])

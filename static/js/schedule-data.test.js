@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { applyImport, byTime, conflicts, currentDay, keepIds, minutes, missing, spans, stageColors, stagesOf, toClock } from './schedule-data.js';
+import { applyImport, byTime, comparePicks, conflicts, currentDay, keepIds, minutes, missing, spans, stageColors, stagesOf, toClock } from './schedule-data.js';
 
 const act = (id, start, end, extra = {}) => ({ id, day: '2026-06-05', stage: 'A', band: id, start, end, ...extra });
 
@@ -27,6 +27,24 @@ describe('times', () => {
     expect(currentDay(days, new Date(2026, 5, 7, 1, 30))).toBe('2026-06-06');
     expect(currentDay(days, new Date(2026, 5, 6, 12, 0))).toBe('2026-06-06');
     expect(currentDay(days, new Date(2026, 0, 1))).toBe('2026-06-05');
+  });
+});
+
+describe('comparePicks', () => {
+  const act = (id, start, end) => ({ id, day: '2026-06-05', stage: id, band: id, start, end });
+  const acts = [act('a', '17:00', '18:00'), act('b', '17:30', '18:30'), act('c', '17:45', '19:00'), act('d', '20:00', '21:00')];
+  const ids = (mine, theirs) => {
+    const { together, splits } = comparePicks(acts, mine, theirs);
+    return [together.map(a => a.id), splits.map(s => [s.mine.id, s.theirs.id, s.from, s.to])];
+  };
+  it('finds shared acts and where the ways part', () => {
+    expect(ids(['d', 'b'], ['d', 'a'])).toEqual([['d'], [['b', 'a', 1050, 1080]]]);
+    expect(ids(['a'], ['d'])).toEqual([[], []]);
+  });
+  it('is no split if both have the same overlap or only one of them has it', () => {
+    expect(ids(['a', 'b'], ['a', 'b'])).toEqual([['a', 'b'], []]);
+    expect(ids(['a'], ['a', 'b'])).toEqual([['a'], []]);
+    expect(ids([], ['a', 'b'])).toEqual([[], []]);
   });
 });
 
