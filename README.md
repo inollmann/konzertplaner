@@ -17,6 +17,7 @@ konzertplaner/
 ├── songs.py           Song des Monats und Suche nach dem YouTube-Video
 ├── push.py            Push-Benachrichtigungen (Web Push): Verschlüsselung, Abos, Versand
 ├── reminders.py       Erinnerung am Tag vor und nach einem Konzert
+├── ha_sensors.py      Nächstes Konzert als Sensoren für Home Assistant
 ├── services.py        Abrufe und Zwischenspeicher für externe Dienste
 ├── validation.py      Prüfung aller Eingaben
 ├── concert.py         Datenmodelle (Tour/Festival/Concert/Artist/Venue)
@@ -148,6 +149,14 @@ Die Erinnerung am Vortag nennt Ort, Uhrzeit und die erwartete Setlist des Headli
 - Zu konfigurieren ist nichts, das Schlüsselpaar des Servers entsteht von selbst und liegt in der Datenbank.
 - Der Server braucht ausgehenden Zugriff auf die Push-Dienste der Browser (Google, Mozilla, Apple, Microsoft). Die Nachrichten sind Ende-zu-Ende verschlüsselt, die Dienste sehen nur, dass und wann eine kommt.
 - Abmelden, Entfernen des Geräts und Passwortwechsel beenden Push auf den betroffenen Geräten.
+
+---
+
+## Sensoren für Home Assistant
+
+Unter **Mein Konto → Home Assistant** erstellt die App eine fertige Konfiguration für zwei Sensoren: das nächste Konzert (mit Datum, Ort und Beginn als Attributen) und die Tage bis dahin. Das geht mit jeder Installation, die Home Assistant im Netz erreicht, auch mit Docker. Einrichtung und eine Beispiel-Automation stehen in [`homeassistant/DOCS.md`](homeassistant/DOCS.md#sensoren-für-dashboards-und-automationen).
+
+Ohne aktive Anmeldung gibt es „Mein Konto“ nicht. Die Abfrage `GET /api/homeassistant` ist dann ohne Schlüssel offen, der Block `headers` entfällt.
 
 ---
 
