@@ -20,6 +20,8 @@ import db
 from models import SetlistCache
 
 KEEP = timedelta(days=7)  # cached answers are deleted after this time
+KEEP_VIDEOS = timedelta(days=30)  # the same for keys starting with VIDEOS
+VIDEOS = "videos/"
 
 _MUSICBRAINZ = "https://musicbrainz.org/ws/2/recording?fmt=json&limit=100&query="
 _MUSICBRAINZ_TRIES = 5
@@ -92,7 +94,9 @@ def read_cache(key: str) -> tuple[Any, timedelta]:
 def write_cache(key: str, value: Any) -> None:
     now = db.utcnow()
     with db.write_session() as s:
-        s.execute(delete(SetlistCache).where(SetlistCache.fetched_at < now - KEEP))
+        is_video = SetlistCache.key.startswith(VIDEOS)
+        s.execute(delete(SetlistCache).where(~is_video, SetlistCache.fetched_at < now - KEEP))
+        s.execute(delete(SetlistCache).where(SetlistCache.fetched_at < now - KEEP_VIDEOS))
         s.merge(SetlistCache(key=key, value=value, fetched_at=now))
 
 

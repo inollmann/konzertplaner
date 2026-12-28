@@ -79,6 +79,14 @@ export const NEWS = [
     text: 'Ist das Papierticket schon da, und wo liegt es? Halte es beim Termin fest und fotografiere es für deine Sammlung.\n'
       + 'Gibt es ein PDF oder einen QR-Code, kannst du ihn für den Einlass dazulegen. Alles zusammen findest du im Menü unter „Meine Tickets“, und nur du siehst es.',
   },
+  {
+    id: 'setlist-videos',
+    feature: 'setlist_videos',
+    icon: 'play',
+    title: 'Setlist anhören',
+    text: 'Hör dich vor dem Konzert ein: Tippe unter „Setlists“ bei einer Band auf „Anhören“, dann laufen die Songs der Reihe nach als YouTube-Liste.\n'
+      + 'Tippst du auf einen Song, geht es ab dort weiter.',
+  },
 ];
 
 /** Stand vom Server und die gerade gezeigten Einträge. */

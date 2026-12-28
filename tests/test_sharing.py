@@ -86,6 +86,7 @@ EVENT_ROUTES = {
     ("DELETE", ""): None,
     ("PUT", "/tags"): {"concert_id": "$concert", "tags": ["watchlist"]},
     ("PUT", "/note"): {"note": "x"},
+    ("POST", "/change"): {"concert_id": "$concert"},
     ("PUT", "/ticket"): {"concert_id": "$concert", "status": "here", "place": "x"},
     ("POST", "/members"): {"user_ids": ["$stranger"]},
     ("POST", "/ticket-requests"): {"user_id": "$stranger", "concert_id": "$concert"},
@@ -107,6 +108,8 @@ def test_event_routes(shared, method, suffix, role):
         assert events(shared.owner) == before
     elif suffix == "/merge":
         assert resp.status_code == 400  # an event is no duplicate of itself
+    elif suffix == "/change":
+        assert resp.status_code == 409  # Eventim has nothing new
     else:
         assert resp.status_code in (200, 201)
 

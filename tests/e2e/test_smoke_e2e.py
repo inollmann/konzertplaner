@@ -240,3 +240,44 @@ def test_year_in_review(page, live_server):
     ]
     page.keyboard.press("Escape")
     expect(review).to_be_hidden()
+
+
+def test_road_takes_new_colours_without_reload(page, live_server):
+    """After a colour change the road looks exactly as after a reload."""
+    page.request.post(
+        f"{live_server}/api/events",
+        data={"event_type": "festival", "name": "Farbfest", "date": FUTURE_DATE},
+    )
+    picture = "() => document.querySelector('#road-canvas canvas').toDataURL()"
+
+    def open_road():
+        page.goto(live_server)
+        page.get_by_role("button", name="Kalender", exact=True).click()
+        expect(page.locator("#road-canvas canvas")).to_have_count(1)
+        page.evaluate("document.fonts.ready")
+        page.wait_for_timeout(500)
+
+    open_road()
+    changes = [
+        "applyTheme('light')",
+        "applyTheme('midnight')",
+        *(
+            f"saveColors('{key}', '{value}')"
+            for key, value in {
+                "--surface2": "#204060",
+                "--surface3": "#603020",
+                "--accent": "#ff0000",
+                "--text": "#00ff00",
+                "--festival": "#8080ff",
+            }.items()
+        ),
+        "resetPresetColors()",
+    ]
+    for change in changes:
+        before = page.evaluate(picture)
+        page.evaluate(f"() => {{ {change}; }}")
+        page.wait_for_function(f"old => ({picture})() !== old", arg=before)
+        page.wait_for_timeout(200)
+        switched = page.evaluate(picture)
+        open_road()
+        assert page.evaluate(picture) == switched, change

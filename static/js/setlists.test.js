@@ -72,6 +72,15 @@ describe('rendering', () => {
     expect(toggle().getAttribute('aria-expanded')).toBe('true');
   });
 
+  it('offers to listen only with a video search and songs', async () => {
+    const listen = el => el.querySelectorAll('[data-setlist-action="listen"]').length;
+    expect(listen(await show(act()))).toBe(0);
+    closeDetail();
+    state.features = { setlists: true, setlist_videos: true };
+    expect(listen(await show(act({ name: evil }), act({ source: 'none', songs: [] })))).toBe(1);
+    expect(body().querySelector('img')).toBeNull();
+  });
+
   it('labels every source and keeps the link', async () => {
     const plain = { shortened: false, songs: [] };
     const el = await show(act({ ...plain, source: 'played', slot: 'headliner', target_minutes: null }), act({ ...plain, source: 'tour', based_on: 1 }),

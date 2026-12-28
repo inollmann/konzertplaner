@@ -20,5 +20,5 @@ configuration:
   youtube_api_key:
     name: YouTube API key
     description: >-
-      Optional. Finds the matching YouTube video for the song of the month. The key
-      is free, see the documentation for the steps.
+      Optional. Finds the matching YouTube video for the song of the month
+      and plays setlists as a YouTube playlist. The key is free, see the documentation for the steps.

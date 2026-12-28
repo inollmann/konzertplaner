@@ -45,11 +45,12 @@ The available project skills are stored in `.agents/skills`.
 - `tickets.py` — the own ticket of a concert: status and place of the paper ticket, photos, PDF/QR code (see "Own tickets" below).
 - `friends.py` — mutual friendships (request/accept/decline/remove) and the friends' feed `GET /api/friends/feed`.
 - `setlists.py` — played and expected setlists from setlist.fm, song lengths from MusicBrainz (see "Setlists" below).
+- `setlist_videos.py` — the YouTube videos to listen to a setlist (see "Setlists" below).
 - `songs.py` — song of the month: matching the YouTube video, picks, visibility for friends (see "Song of the month" below).
 - `services.py` — shared by `setlists.py` and `songs.py`: requests without redirects, pacing, short-lived cache, MusicBrainz.
 - `artist_images.py` — logo/photo suggestions from TheAudioDB and Deezer; also proxies the images (allowlisted addresses only, no redirects).
 - `delivery.py` — security headers (CSP), gzip and cache headers for all answers, `frontend_version()`. A new external host must be added to `CONTENT_SECURITY_POLICY`. Answers containing secrets must be `no-store` or on `account_bp`/`admin_bp`, which keeps them uncompressed (BREACH). Embedding in other pages (Home Assistant dashboards) is allowed only with an active login, never for `/join`; it relies on the `SameSite=Lax` session cookie.
-- `eventim.py` — Eventim API: headers, primed shared session, parsing. Used by the `/api/eventim/*` routes and `tour_watch.py`.
+- `eventim.py` — Eventim API: headers, primed shared session, parsing. Used by the `/api/eventim/*` routes, `tour_watch.py` and `concert_watch.py`.
 - `tour_watch.py` — daemon thread that looks for new Eventim dates of followed artists (about every 6 h per artist) and creates `new_dates` notifications. State and claims are in table `tour_watch`; the first successful check is only a baseline. `KP_TOUR_WATCH=0` turns it off; it never starts with `KP_TESTING=1` or in the reloader's parent process. Never hold a DB session during the request.
 - `concert_watch.py` — runs in the same thread and asks Eventim about all concerts in the lists that have an Eventim id (6 h, state in `eventim_watch`), creates `event_change` notifications. `concert_changes.py` compares that state with an event and holds the rules (see "Cancelled and moved concerts" below).
 - `push.py` — Web Push: encryption and VAPID (only `cryptography`), subscriptions, daemon thread that sends (see "Push" below). Same start rules as `tour_watch.py`.
@@ -99,6 +100,7 @@ The available project skills are stored in `.agents/skills`.
 | `road.js` | Timeline as a 3D road (Three.js) in the calendar tab: depth is time, one scroll step is about one day |
 | `friends.js` | "Freunde" tab: people and requests, merged feed of the friends' events, read-only event view |
 | `setlists.js` | Setlists per concert in the detail panel; keeps its state across re-renders |
+| `setlist-player.js` | Window to listen to a setlist as a YouTube playlist; separate from the detail panel, whose redrawing would reload the video |
 | `songs.js` | Song of the month in the "Freunde" tab: cards, click-to-load player (redrawing never touches a playing video), picker |
 | `news.js` | One-time popup per account for new core features: append an entry to `NEWS`, never change an `id` |
 | `year-strip.js` | Year timeline below calendar and road, drawn by `renderCalendar()` |
@@ -207,6 +209,7 @@ Spec: `plans/setlists.md`. Needs `SETLISTFM_API_KEY`; without it the feature is 
 - setlist.fm has no playing times or slots, and support acts rarely have a tour name there: their tour is found through the headliner's date + venue.
 - Terms of setlist.fm: only short-term caching (`setlist_cache`), a visible link to the source. Limits: 2 requests/s, 1,440/day per key.
 - Never hold a DB session during the requests. Never log the key.
+- Listening (`setlist_videos.py`, needs `YOUTUBE_API_KEY` too, `features.setlist_videos`): a search is the last resort, first come the uploads of the band's channels (1 of 10,000 units per 50). At most 60 searches per day in total and 30 per account, the rest of the 100 is for the song of the month. Ids are cached for 30 days (keys `videos/…` in `setlist_cache`), songs without a video for 7. `songs.pick_video()` decides without asking anybody, so it only takes exact titles.
 
 ## Song of the month (`songs.py`)
 
@@ -228,7 +231,7 @@ Spec: `plans/song-des-monats.md`. Only with an active login (`features.songs`, e
 ## Push (`push.py`)
 
 - Only with an active login. A subscription belongs to a row in `user_sessions`; `_active()` is the only query for devices to send to.
-- `notifications.push_pending` is the queue: set in the caller's transaction, the commit only wakes the thread. Dates, songs and reminders are sent 9–21 h (`Europe/Berlin`), news from people at once.
+- `notifications.push_pending` is the queue: set in the caller's transaction, the commit only wakes the thread. Dates, changes by Eventim, songs and reminders are sent 9–21 h (`Europe/Berlin`), news from people at once.
 - A new notification type needs an entry in `push.KINDS` and `push.describe()` (worded like `notifTitle()` in `notifications.js`).
 - Reminders (`reminders.py`): only concerts tagged `tickets`, only for accounts with a device. `due()` holds the rules and is checked again right before sending. Their notifications do not count for the limit in `create_notification()`. The songs are looked up while sending and never stored (terms of setlist.fm).
 - Endpoints come from clients: only hosts allowed by `is_push_service()`, no redirects. Never hold a DB session during a request, never log endpoints or keys.
@@ -258,9 +261,9 @@ Proxies `https://public-api.eventim.com` to dodge browser CORS. `_eventim_get()`
 CI (`.github/workflows/ci.yml`) runs on every push to `main` and on PRs across seven jobs:
 - **Lockfile, requirements.txt, versions**: `scripts/check_versions.py`, `uv lock --check`, export up to date
 - **Lint (ruff)**: `uv run ruff check` + `uv run ruff format --check`
-- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 1034 tests; 12 e2e tests deselected by default via `-m "not e2e"`
+- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 1119 tests; 14 e2e tests deselected by default via `-m "not e2e"`
 - **Typecheck (tsc)**: `npx tsc --noEmit` (uses `tsconfig.json`, `checkJs: true`)
-- **Tests (vitest)**: `npm test` — 569 tests across `static/js/*.test.js`
+- **Tests (vitest)**: `npm test` — 575 tests across `static/js/*.test.js`
 - **E2E (Playwright)**: `uv run pytest -m e2e` (chromium)
 - **Docker build**: builds and starts the image, checks health, `/login`, `/api/auth/status` and a clean stop
 

@@ -49,7 +49,7 @@ der App. Du meldest dich darin einmal an. Das klappt unter zwei Bedingungen:
 | `log_level` | Ausführlichkeit der Logs (`trace` … `fatal`). |
 | `database_url` | Optional. Leer lassen für die eingebaute SQLite-Datenbank. |
 | `setlistfm_api_key` | Optional. Kostenloser Key von [setlist.fm](https://www.setlist.fm/settings/api), zeigt Setlists zu den Konzerten. Ohne Key ist die Funktion ausgeblendet. |
-| `youtube_api_key` | Optional. Kostenloser Key für YouTube, sucht zum Song des Monats das passende Video. Ohne Key lässt sich ein Link einfügen. |
+| `youtube_api_key` | Optional. Kostenloser Key für YouTube, sucht zum Song des Monats das passende Video (ohne Key lässt sich ein Link einfügen) und spielt zusammen mit `setlistfm_api_key` Setlists als YouTube-Liste ab. |
 
 ### YouTube-Key anlegen
 
