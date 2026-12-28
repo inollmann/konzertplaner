@@ -51,11 +51,12 @@ The available project skills are stored in `.agents/skills`.
 - `eventim.py` — Eventim API: headers, primed shared session, parsing. Used by the `/api/eventim/*` routes and `tour_watch.py`.
 - `tour_watch.py` — daemon thread that looks for new Eventim dates of followed artists (about every 6 h per artist) and creates `new_dates` notifications. State and claims are in table `tour_watch`; the first successful check is only a baseline. `KP_TOUR_WATCH=0` turns it off; it never starts with `KP_TESTING=1` or in the reloader's parent process. Never hold a DB session during the request.
 - `push.py` — Web Push: encryption and VAPID (only `cryptography`), subscriptions, daemon thread that sends (see "Push" below). Same start rules as `tour_watch.py`.
+- `ha_sensors.py` — next concert for Home Assistant's RESTful integration: `GET /api/homeassistant` (public endpoint, `auth.bearer_or_current_user()`), one token per account in `ha_access` (hash only), managed under `/api/account/homeassistant`. The answer always has all `FIELDS`. The YAML is written by `sensorYaml()` in `home-assistant.js`; people paste it once, so never rename fields or `unique_id`. A top-level key like `rest konzertplaner:` does not work, only `rest:`.
 - `calendar_feed.py` — calendar subscription: one secret link per account (`calendar_feeds`), public route `/calendar/<token>.ics`, iCalendar output. Read-only; times count as `Europe/Berlin`. Only what the account itself sees may go in, never notes or `comment`.
 - `catalogue.py` — artists and venues without duplicates. `Names` is the pure matching part; `canonicalise()` runs on every event write.
 - `geocoding.py` — coordinates of venues (`venues.lat/lon/geo_source`) and cities (`city_locations`), shared by all accounts. The only place that asks Nominatim, never the browser (1 request per 1.1 s, at most 2 waiting threads, otherwise 429). "Not found" is kept for 30 days, failures are not. `geo_source = 'removed'`: marker deleted by hand, never searched again. Merging prefers `manual`; a new name drops searched coordinates, a new city drops all.
 - `upgrade.py` — `init_db()`: backup, schema and data upgrade, import of legacy JSON.
-- `models.py` — SQLModel tables: `Image`, `EventRow` (polymorphic, JSONB `attrs`), `ArtistRow`, `VenueRow`, `CatalogueAlias`, `User`, `UserSession`, `PushSubscription`, `CalendarFeed`, `UserInvite`, `EventMember`, `EventTag`, `TicketRequest`, `Notification`, `ArtistFollow`, `TourWatch`, `UserKv`, `SongPick`, `SongHeard`, `SetlistCache`, `CityLocation`, `AppSecretRow`; legacy, read only by the upgrade: `KvRow`, `EventShare`. Plus `add_missing_columns()`.
+- `models.py` — SQLModel tables: `Image`, `EventRow` (polymorphic, JSONB `attrs`), `ArtistRow`, `VenueRow`, `CatalogueAlias`, `User`, `UserSession`, `PushSubscription`, `CalendarFeed`, `HomeAssistantAccess`, `UserInvite`, `EventMember`, `EventTag`, `TicketRequest`, `Notification`, `ArtistFollow`, `TourWatch`, `UserKv`, `SongPick`, `SongHeard`, `SetlistCache`, `CityLocation`, `AppSecretRow`; legacy, read only by the upgrade: `KvRow`, `EventShare`. Plus `add_missing_columns()`.
 - `static/` — SPA, **no build step**: `index.html` + ES modules under `static/js/` + `style.css`. Served as-is by Flask. Leaflet and Three.js are in `static/vendor/<name>-<version>/` and are loaded on demand by `vendor.js`; the fonts are there too (see below). Entry point is `static/js/main.js` (`<script type="module">`); inline `onclick` handlers resolve via `globals.js` which assigns all module exports to `window`.
 
 ### Frontend module structure (`static/js/`)
@@ -74,6 +75,7 @@ The available project skills are stored in `.agents/skills`.
 | `avatar-editor.js` | Choose, crop and upload the profile picture |
 | `notif-sync.js` | Polls `/api/notifications` (60 s, visible tab only), reloads events on news; without a login it only fetches new dates |
 | `push.js` | Push on this device: settings in "Mein Konto", keeps browser and server in step (`syncPush`), click target from the URL |
+| `home-assistant.js` | Access for the Home Assistant sensors in "Mein Konto", shows the YAML once |
 | `admin.js` | "Datenbank" modal: sizes, merging duplicate catalogue entries |
 | `state.js` | Central mutable `state` object (avoids ES module read-only binding limitation) + `getEvent(id)` + `today` |
 | `utils.js` | Pure helpers: `esc`, `localIso`, `parseDate`, `fmtDate*`, `fmtPrice`, `dlBlob`, `eventLatestDate`, `eventEarliestDate`, `pipColor`, `venueMapHtml` |
@@ -235,9 +237,9 @@ Proxies `https://public-api.eventim.com` to dodge browser CORS. `_eventim_get()`
 CI (`.github/workflows/ci.yml`) runs on every push to `main` and on PRs across seven jobs:
 - **Lockfile, requirements.txt, versions**: `scripts/check_versions.py`, `uv lock --check`, export up to date
 - **Lint (ruff)**: `uv run ruff check` + `uv run ruff format --check`
-- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 1000 tests; 12 e2e tests deselected by default via `-m "not e2e"`
+- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 1034 tests; 12 e2e tests deselected by default via `-m "not e2e"`
 - **Typecheck (tsc)**: `npx tsc --noEmit` (uses `tsconfig.json`, `checkJs: true`)
-- **Tests (vitest)**: `npm test` — 534 tests across `static/js/*.test.js`
+- **Tests (vitest)**: `npm test` — 539 tests across `static/js/*.test.js`
 - **E2E (Playwright)**: `uv run pytest -m e2e` (chromium)
 - **Docker build**: builds and starts the image, checks health, `/login`, `/api/auth/status` and a clean stop
 

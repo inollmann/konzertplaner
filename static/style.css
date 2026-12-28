@@ -1450,6 +1450,13 @@ input[type=range] { accent-color: var(--accent); }
 .push-status { font-size: var(--text-sm); color: var(--muted); line-height: 1.5; margin: 0; white-space: pre-line; }
 .push-test { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-4); margin-top: var(--space-4); }
 .push-test .btn-sm { min-height: 32px; }
+#ha-settings { margin-bottom: var(--space-9); }
+#ha-settings .btn-sm { min-height: 32px; }
+#ha-settings .acc-row-actions { margin: var(--space-4) 0; }
+.ha-yaml {
+  width: 100%; margin: var(--space-4) 0 0; resize: vertical; white-space: pre; overflow: auto;
+  font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.5;
+}
 #calendar-feed .cat-add-row + .push-status { margin-top: var(--space-4); }
 .calfeed-help { margin-top: var(--space-4); font-size: var(--text-sm); color: var(--muted); line-height: 1.5; }
 .calfeed-help summary { cursor: pointer; min-height: 32px; display: list-item; align-content: center; }
