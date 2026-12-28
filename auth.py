@@ -20,6 +20,7 @@ import secrets
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import cache
 from urllib.parse import quote, urlsplit
@@ -51,7 +52,14 @@ THROTTLE_WINDOW = 15 * 60  # seconds
 MAX_FAILURES_PER_IP = 5
 MAX_FAILURES_TOTAL = 100
 
-PUBLIC_ENDPOINTS = {"login", "join", "auth_status", "service_worker", "calendar_feed"}
+PUBLIC_ENDPOINTS = {
+    "login",
+    "join",
+    "auth_status",
+    "service_worker",
+    "calendar_feed",
+    "homeassistant",
+}
 PUBLIC_STATIC_FILES = {
     "manifest.json",
     "style.css",
@@ -220,6 +228,19 @@ def current_user() -> User:
     user = _load_user()
     if user is None:
         raise ApiError(401, "Nicht angemeldet")
+    return user
+
+
+def bearer_or_current_user(resolve: Callable[[str], User | None]) -> User:
+    """For public endpoints that also accept a token in the header. `resolve` finds
+    the account for its hash; a wrong token never falls back to the login."""
+    header = request.headers.get("Authorization", "")
+    if not header or not _state().enabled:
+        return current_user()
+    scheme, _, token = header.partition(" ")
+    user = resolve(hash_token(token.strip())) if scheme.lower() == "bearer" else None
+    if user is None:
+        raise ApiError(401, "Zugang ungültig oder beendet")
     return user
 
 

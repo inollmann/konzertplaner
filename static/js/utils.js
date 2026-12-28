@@ -347,3 +347,15 @@ export function favouritesFirst(bands, isFav) {
   const list = (bands || []).filter(Boolean);
   return [...list.filter(isFav), ...list.filter(b => !isFav(b))];
 }
+
+/**
+ * Zeitstempel als deutsches Datum mit Uhrzeit; Angaben ohne Zeitzone sind UTC.
+ * @param {string|null|undefined} v
+ * @returns {string}
+ */
+export function fmtTimestamp(v) {
+  if (!v) return 'nie';
+  const d = new Date(/(Z|[+-]\d\d:?\d\d)$/.test(v) ? v : v + 'Z');
+  if (Number.isNaN(d.getTime())) return 'unbekannt';
+  return d.toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}

@@ -1,5 +1,6 @@
 import { state } from './state.js';
-import { logout, deviceLabel, fmtTimestamp } from './accounts.js';
+import { logout, deviceLabel } from './accounts.js';
+import { fmtTimestamp } from './utils.js';
 import { saveKv } from './api.js';
 
 const USER = { id: 'a', username: 'admin', name: 'Admin', is_admin: true };

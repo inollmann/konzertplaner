@@ -109,6 +109,51 @@ pro Tag verbraucht, lehnt YouTube weitere bis zum nächsten Tag ab.
 - Der Inhalt ist verschlüsselt. Die Push-Dienste von Google, Apple, Mozilla und
   Microsoft sehen nur, dass und wann eine Nachricht kommt.
 
+### Sensoren für Dashboards und Automationen
+
+Home Assistant kann dein nächstes Konzert und die Tage bis dahin als Sensoren
+anzeigen:
+
+1. In der App unter **Mein Konto → Home Assistant** auf **Zugang erstellen** tippen
+   und die Konfiguration kopieren. Der Schlüssel darin wird nur dieses eine Mal
+   angezeigt.
+2. Den Text in die `configuration.yaml` einfügen, zum Beispiel mit der App **File
+   editor**. Gibt es dort schon einen Block `rest:`, nur die Zeilen darunter anfügen.
+3. Home Assistant neu starten.
+
+| Sensor | Zustand |
+|---|---|
+| `sensor.nachstes_konzert` | Band oder Festival, sonst „Keines geplant“. Attribute: `date`, `end_date`, `time`, `start` (Beginn mit Zeitzone, nur wenn eine Uhrzeit eingetragen ist), `venue`, `city`, `tour`, `support`, `tickets`, `festival` |
+| `sensor.tage_bis_zum_konzert` | Tage bis dahin, `0` am Tag selbst. Ohne geplantes Konzert nicht verfügbar |
+
+- Konzerte, die nur auf der Merkliste stehen, zählen nicht. Mit dem Schalter **Nur
+  Konzerte mit Ticket** zählen nur die mit „Tickets gekauft“.
+- Home Assistant fragt alle 15 Minuten nach. Die Adresse hinter `resource` ist die,
+  unter der du die App gerade geöffnet hast. Kann Home Assistant sie nicht erreichen,
+  trage dort `http://<HA-HOST>:8069/api/homeassistant` ein.
+- Der Schlüssel öffnet nur diese eine Abfrage. Er gilt, bis du den Zugang in der App
+  beendest oder neu erstellst, auch wenn du dein Passwort änderst.
+- Für ein zweites Konto die Namen und die beiden `unique_id` ändern.
+
+Beispiel für eine Automation, die am Abend vor dem Konzert erinnert:
+
+```yaml
+alias: Morgen ist Konzert
+triggers:
+  - trigger: time
+    at: "18:00:00"
+conditions:
+  - condition: state
+    entity_id: sensor.tage_bis_zum_konzert
+    state: "1"
+actions:
+  - action: notify.notify
+    data:
+      message: >-
+        Morgen: {{ states('sensor.nachstes_konzert') }},
+        {{ state_attr('sensor.nachstes_konzert', 'venue') }}
+```
+
 ### Kalender-Abo
 
 - Unter **Mein Konto** erstellt jede Person einen eigenen Abo-Link. Die Kalender-App
