@@ -188,6 +188,8 @@ def test_libraries_load_with_their_tab(page, live_server):
 def page_without_sw(browser):
     """Requests made by a service worker would bypass `page.route()`."""
     context = browser.new_context(service_workers="block")
+    # As for `page`: the popup about new features would cover the page.
+    context.route("**/api/kv/news", lambda route: route.fulfill(status=503, json={}))
     yield context.new_page()
     context.close()
 
