@@ -17,6 +17,15 @@ def _png():
     return out.getvalue()
 
 
+def _photo():
+    """A light ticket (240 × 100) on a dark table."""
+    out = io.BytesIO()
+    image = Image.new("RGB", (400, 300), (60, 40, 30))
+    image.paste((240, 238, 230), (80, 100, 320, 200))
+    image.save(out, "PNG")
+    return out.getvalue()
+
+
 def test_paper_ticket_and_entry_without_server(page, live_server):
     page.request.post(
         f"{live_server}/api/events",
@@ -34,8 +43,26 @@ def test_paper_ticket_and_entry_without_server(page, live_server):
     page.get_by_label("Papierticket ist da").check()
     page.get_by_label("Wo liegt es?").fill("Schublade im Flur")
     image = {"name": "ticket.png", "mimeType": "image/png", "buffer": _png()}
-    page.set_input_files("#my-ticket-photo-file", image)
+    page.set_input_files("#my-ticket-photo-file", {**image, "buffer": _photo()})
+    page.locator('.ticket-crop:not(.is-busy) [data-tc="accept"]').click()
     expect(page.locator("#my-ticket-photos img")).to_have_count(1)
+    # Only the ticket is left of the photo.
+    width, height = page.locator("#my-ticket-photos img").evaluate(
+        "async img => { await img.decode(); return [img.naturalWidth, img.naturalHeight]; }"
+    )
+    assert width == pytest.approx(240, abs=8)
+    assert height == pytest.approx(100, abs=8)
+
+    # A later cut takes the place of the photo, cancelling changes nothing.
+    before = page.locator("#my-ticket-photos img").get_attribute("src")
+    page.locator("#my-ticket-photos").get_by_role("button", name="Zuschneiden").click()
+    page.locator('.ticket-crop [data-tc="cancel"]').click()
+    expect(page.locator("#my-ticket-photos img")).to_have_attribute("src", before)
+    page.locator("#my-ticket-photos").get_by_role("button", name="Zuschneiden").click()
+    page.locator('.ticket-crop:not(.is-busy) [data-tc="accept"]').click()
+    expect(page.locator("#my-ticket-photos img")).not_to_have_attribute("src", before)
+    expect(page.locator("#my-ticket-photos img")).to_have_count(1)
+
     page.set_input_files("#my-ticket-entry-file", image)
     expect(page.locator("#my-ticket-entries img")).to_have_count(1)
     page.locator("#my-ticket-modal .btn-save").click()

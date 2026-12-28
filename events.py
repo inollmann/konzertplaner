@@ -382,10 +382,16 @@ def set_ticket(eid: str, user_id: str, concert_id: str | None, status: str, plac
         return _reload_event(s, eid, user_id)
 
 
-def add_ticket_file(eid: str, user_id: str, concert_id: str | None, file: TicketFile) -> Event:
+def add_ticket_file(
+    eid: str,
+    user_id: str,
+    concert_id: str | None,
+    file: TicketFile,
+    replaces: str | None = None,
+) -> Event:
     with db.write_session() as s:
         _find_target(_require_event(s, eid, user_id), concert_id)
-        tickets.add_file(s, eid, user_id, concert_id or "", file)
+        tickets.add_file(s, eid, user_id, concert_id or "", file, replaces)
         return _reload_event(s, eid, user_id)
 
 

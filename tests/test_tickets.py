@@ -27,10 +27,10 @@ def create(client, body=TOUR):
     return client.post("/api/events", json=body).get_json()
 
 
-def add(client, ev, concert_id="", content=PDF, kind="entry", name="ticket.pdf"):
+def add(client, ev, concert_id="", content=PDF, kind="entry", name="ticket.pdf", **more):
     return client.post(
         f"/api/events/{ev['id']}/ticket-files",
-        data={"file": (io.BytesIO(content), name), "kind": kind, "concert_id": concert_id},
+        data={"file": (io.BytesIO(content), name), "kind": kind, "concert_id": concert_id, **more},
         content_type="multipart/form-data",
     )
 
@@ -103,6 +103,30 @@ def test_limits(client, monkeypatch):
     monkeypatch.setattr(tickets, "MAX_FILES", 1)
     assert add(client, ev).status_code == 201
     assert add(client, ev).status_code == 400
+
+
+def test_replace_a_photo(accounts):
+    client = accounts.join("anna")
+    ev = create(client)
+    first, second = (c["id"] for c in ev["concerts"])
+    for name in "ab":
+        add(client, ev, first, PNG, "photo", name)
+    a, b = only_event(client)["concerts"][0]["ticket"]["files"]
+
+    done = add(client, ev, first, PNG + b"neu", "photo", "a", replaces=a["id"])
+    files = done.get_json()["concerts"][0]["ticket"]["files"]
+    assert [f["name"] for f in files] == ["a", "b"]  # keeps its place
+    assert files[0]["id"] != a["id"]
+    assert client.get(f"/api/ticket-files/{a['id']}").status_code == 404
+
+    # Only the own file of the same concert and kind.
+    assert add(client, ev, second, PNG, "photo", replaces=b["id"]).status_code == 404
+    assert add(client, ev, first, PDF, replaces=b["id"]).status_code == 404
+    other = accounts.join("bernd")
+    theirs = create(other)
+    foreign = add(other, theirs, theirs["concerts"][0]["id"], PNG, "photo", replaces=b["id"])
+    assert foreign.status_code == 404
+    assert client.get(f"/api/ticket-files/{b['id']}").status_code == 200
 
 
 def test_bad_requests(client):
