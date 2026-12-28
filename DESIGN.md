@@ -278,7 +278,12 @@ Available glyphs include: `menu`, `x`, `pencil`, `trash-2`, `link`, `plus`,
   stage with block height = playing time, up to 640px a chronological list
   instead (band names do not fit into columns there). Own picks in
   `--festival` with a check mark; overlaps get a `--watch-color` border and
-  always a sentence. The editor puts the picture next to the list (sticky,
+  always a sentence. Each stage has a colour (`--stage-1` … `--stage-7`, own
+  values for dark and light): a 6px bar at the left edge of the act, a line
+  under the column heading, a dot in the detail panel. The name always stands
+  next to it. The colours stay apart with red-green colour blindness and keep
+  their distance from `--festival` and `--watch-color`; from the eighth stage
+  on, and without a stage, the bar is `--muted`. The editor puts the picture next to the list (sticky,
   above it on the phone), unsure rows are tinted with `--watch-color`.
 - **Empty states** — unified `.empty-state` system across all 10 contexts:
   52px icon at 0.4 opacity + Bebas Neue headline (`--display-md`) + DM Sans

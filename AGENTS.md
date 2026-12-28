@@ -79,7 +79,7 @@ The available project skills are stored in `.agents/skills`.
 | `tickets.js` | Own ticket: line in the detail panel, editor, „Meine Tickets“ with the collection |
 | `schedule.js` | Festival schedule: block in the detail panel, window with the days and stages, own picks (queued, one request at a time) |
 | `schedule-editor.js` | Enter the schedule by hand or import it from a picture; a draft that is only saved with „Speichern“. Recognition makes silent mistakes, so never save its result unseen |
-| `schedule-data.js` | Pure rules: before 08:00 belongs to the evening before, overlaps, keeping act ids on a new import (the picks refer to them) |
+| `schedule-data.js` | Pure rules: before 08:00 belongs to the evening before, overlaps, colour of a stage (over all days, so it stays the same), keeping act ids on a new import (the picks refer to them) |
 | `event-change.js` | What Eventim says differently about a concert: marker in the list, notice in the detail panel, „Übernehmen“ |
 | `ticket-offline.js` | Upcoming tickets in the browser cache for the entrance without a network; emptied by `session.js` and `login.js` |
 | `avatar.js` | The only place that renders people: round avatars, single or stacked per concert |
@@ -279,7 +279,7 @@ CI (`.github/workflows/ci.yml`) runs on every push to `main` and on PRs across s
 - **Lint (ruff)**: `uv run ruff check` + `uv run ruff format --check`
 - **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 1140 tests; 15 e2e tests deselected by default via `-m "not e2e"`
 - **Typecheck (tsc)**: `npx tsc --noEmit` (uses `tsconfig.json`, `checkJs: true`)
-- **Tests (vitest)**: `npm test` — 641 tests across `static/js/*.test.js`
+- **Tests (vitest)**: `npm test` — 643 tests across `static/js/*.test.js`
 - **E2E (Playwright)**: `uv run pytest -m e2e` (chromium)
 - **Docker build**: builds and starts the image, checks health, `/login`, `/api/auth/status` and a clean stop
 
