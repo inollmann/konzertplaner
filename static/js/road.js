@@ -124,6 +124,7 @@ let cityGeos = null;      // geteilte Geometrien (Einheitsbox)
 let cityMats = [];        // geteilte Fenster-Materialien (Preset × Variante)
 let roadMesh = null;
 let roadGroup = null;     // Gruppiert Fahrbahn + Linien, wandert mit der Kamera
+let edgeMat = null;       // gemeinsames Material der beiden Seitenlinien
 let posLine = null;       // Akzent-Querlinie an der aktuellen Fahrtposition
 let todayMarker = null;   // "Heute"-Pfosten am heutigen Datum
 let canvasEl = null;
@@ -151,6 +152,21 @@ function cssColor(name, fallback) {
   const rgb = v.match(/^rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)/);
   if (rgb) return new THREE.Color(parseInt(rgb[1], 10) / 255, parseInt(rgb[2], 10) / 255, parseInt(rgb[3], 10) / 255);
   return fallback;
+}
+
+/**
+ * Hintergrund, Nebel, Fahrbahn und Akzentlinien nach dem aktuellen Farbschema
+ * färben. Läuft bei jedem Zeichnen, weil sich das Schema jederzeit ändern kann.
+ * @param {any} accentCol
+ */
+function applySceneColors(accentCol) {
+  const bgCol = cssColor('--surface2', new THREE.Color(0x14161a));
+  scene.background.copy(bgCol);
+  scene.fog.color.copy(bgCol);
+  const roadCol = cssColor('--surface3', new THREE.Color(0x27272a));
+  roadMesh.material.color.copy(roadCol);
+  roadColHex = '#' + roadCol.getHexString(); // für kontrastierende Tageszahlen
+  for (const mat of [edgeMat, todayMarker.material, posLine.material]) mat.color.copy(accentCol);
 }
 
 /** Welt-Z eines ms-Datums (absolut, relativ zu EPOCH). */
@@ -232,13 +248,12 @@ function initRoad(canvas) {
   renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 
-  const bgColor = cssColor('--surface2', new THREE.Color(0x14161a));
   scene = new THREE.Scene();
-  scene.background = bgColor;
+  scene.background = new THREE.Color();
   // Distanz-Nebel: ferne Linien/Schilder verlaufen sich sanft im Horizont.
   // Nebelfarbe = Hintergrundfarbe, damit der ferne Straßenverlauf sauber mit
   // dem Horizont verschmilzt (Fog färbt nur Geometrie, nicht den Hintergrund).
-  scene.fog = new THREE.Fog(bgColor, FOG_NEAR, FOG_FAR);
+  scene.fog = new THREE.Fog(0x000000, FOG_NEAR, FOG_FAR);
 
   const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
   const fov = 70;
@@ -293,6 +308,11 @@ function initRoad(canvas) {
     ro.observe(canvas);
   }
 
+  // theme.js setzt alle Farben als Inline-Stil am Wurzelelement: Schemawechsel
+  // und eigene Farben erscheinen so sofort, auch ohne dass jemand fährt.
+  new MutationObserver(() => { dirty = true; })
+    .observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
+
   running = true;
   dirty = true;
   requestAnimationFrame(tick);
@@ -306,16 +326,13 @@ function buildRoad() {
   // die Straße immer unter der Kamera verläuft.
   const roadLen = FOG_FAR + 40;
   const roadGeo = new THREE.PlaneGeometry(ROAD_WIDTH, roadLen);
-  const roadCol = cssColor('--surface3', new THREE.Color(0x27272a));
-  roadColHex = '#' + roadCol.getHexString(); // für kontrastierende Tageszahlen
-  const roadMat = new THREE.MeshBasicMaterial({ color: roadCol });
-  roadMesh = new THREE.Mesh(roadGeo, roadMat);
+  roadMesh = new THREE.Mesh(roadGeo, new THREE.MeshBasicMaterial());
   roadMesh.rotation.x = -Math.PI / 2;
   roadMesh.position.set(0, -0.01, roadLen / 2 - 40);
   roadGroup.add(roadMesh);
 
   // Seitenlinien: Akzentlinien an beiden Rändern (durch Nebel auslaufend)
-  const edgeMat = new THREE.MeshBasicMaterial({ color: cssColor('--accent', new THREE.Color(0xe8ff47)), transparent: true, opacity: 0.6 });
+  edgeMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.6 });
   for (const side of [-1, 1]) {
     const line = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.02, roadLen), edgeMat);
     line.position.set(side * (ROAD_HALF - 0.42), 0.0, roadLen / 2 - 40);
@@ -331,16 +348,14 @@ function buildRoad() {
 
 function buildTodayMarker() {
   // "Heute"-Pfosten: Akzent-Stab am Straßenrand mit Beschriftung
-  const mat = new THREE.MeshBasicMaterial({ color: cssColor('--accent', new THREE.Color(0xe8ff47)) });
-  todayMarker = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3.0, 0.2), mat);
+  todayMarker = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3.0, 0.2), new THREE.MeshBasicMaterial());
   todayMarker.position.set(-ROAD_HALF - 0.8, 1.5, 0);
   scene.add(todayMarker);
 }
 
 function buildPosLine() {
   // Akzent-Querlinie über die Fahrbahn an der aktuellen Fahrtposition
-  const mat = new THREE.MeshBasicMaterial({ color: cssColor('--accent', new THREE.Color(0xe8ff47)) });
-  posLine = new THREE.Mesh(new THREE.BoxGeometry(ROAD_WIDTH + 0.3, 0.05, 0.15), mat);
+  posLine = new THREE.Mesh(new THREE.BoxGeometry(ROAD_WIDTH + 0.3, 0.05, 0.15), new THREE.MeshBasicMaterial());
   scene.add(posLine);
 }
 
@@ -797,6 +812,9 @@ export function renderRoad() {
   // Kamera vorbei, bleibt aber an seinen Welt-Z-Positionen stehen).
   renderCityscape(camZ);
 
+  const accentCol = cssColor('--accent', new THREE.Color(0xe8ff47));
+  applySceneColors(accentCol);
+
   const days = visibleDayWindow(roadCenterMs, 4);
 
   // ── Mittelstreifen als Datums-Indikator ───────────────────────────────
@@ -830,7 +848,6 @@ export function renderRoad() {
   // ── Monatsnamen auf der Fahrbahn (Monatsanfang) ───────────────────────
   // Linksbündig auf der linken Fahrbahnhälfte platziert, damit die Namen
   // nicht die mittigen Tageszahlen überlagern. Schrift in der Akzentfarbe.
-  const accentCol = cssColor('--accent', new THREE.Color(0xe8ff47));
   const accentHex = '#' + accentCol.getHexString();
   const months = days.filter(d => d.isMonthStart && d.offset >= 0);
   ensurePool(monthLabelPool, months.length, makeMonthLabel);

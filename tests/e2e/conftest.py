@@ -52,7 +52,8 @@ def _pw():
 
 @pytest.fixture(scope="session")
 def browser(_pw):
-    b = _pw.chromium.launch(headless=True)
+    # Software WebGL for the 3D road: CI machines have no GPU.
+    b = _pw.chromium.launch(headless=True, args=["--enable-unsafe-swiftshader"])
     yield b
     b.close()
 
