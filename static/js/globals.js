@@ -21,6 +21,7 @@ import * as auth      from './auth.js';
 import * as avatar    from './avatar.js';
 import * as avatarEditor from './avatar-editor.js';
 import * as calendar  from './calendar.js';
+import * as calendarFeed from './calendar-feed.js';
 import * as catalogues from './catalogues.js';
 import * as editor    from './event-editor.js';
 import * as eventim   from './eventim.js';
@@ -53,7 +54,7 @@ import * as ui        from './ui.js';
 const w = /** @type {any} */ (window);
 
 for (const [name, mod] of Object.entries({
-  access, accounts, admin, api, artistImages, auth, avatar, avatarEditor, calendar, catalogues, editor, eventim, favourites, filters, friends,
+  access, accounts, admin, api, artistImages, auth, avatar, avatarEditor, calendar, calendarFeed, catalogues, editor, eventim, favourites, filters, friends,
   homeAssistant, icons, list, logoEditor, map, news, notifs, notifSync, push, ratings, road, session, setlists, sharing, shows, songs, state, theme, tools, ui, venueMap, yearStrip,
 })) {
   for (const [exportName, value] of Object.entries(mod)) {

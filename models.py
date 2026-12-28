@@ -159,6 +159,20 @@ class PushSubscription(SQLModel, table=True):
     last_success_at: datetime | None = _tz_datetime(default=None, nullable=True)
 
 
+class CalendarFeed(SQLModel, table=True):
+    """Secret link under which calendar apps read the dates (`calendar_feed.py`).
+    Stored readable, so that it can be added on further devices."""
+
+    __tablename__ = "calendar_feeds"
+
+    user_id: str = Field(primary_key=True)
+    token: str = Field(unique=True)
+    tickets: bool = True  # which dates it contains, by the account's own tag
+    watchlist: bool = True
+    untagged: bool = False
+    created_at: datetime = _tz_datetime(default_factory=_utcnow)
+
+
 class UserInvite(SQLModel, table=True):
     """Single-use link for a new account, or a password reset if `user_id` is set."""
 

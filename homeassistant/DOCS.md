@@ -154,6 +154,20 @@ actions:
         {{ state_attr('sensor.nachstes_konzert', 'venue') }}
 ```
 
+### Kalender-Abo
+
+- Unter **Mein Konto** erstellt jede Person einen eigenen Abo-Link. Die Kalender-App
+  ruft darüber die Termine ab und bleibt von selbst aktuell. Welche Termine
+  erscheinen (Tickets gekauft, Merkliste, ohne Tag), lässt sich dort auswählen.
+- Der Link funktioniert ohne Anmeldung: Wer ihn kennt, sieht die Termine. „Neuer
+  Link“ oder „Abo beenden“ macht den alten sofort ungültig. Ein neues Passwort
+  ändert den Link nicht.
+- Das Handy muss die Adresse erreichen, unter der die App beim Kopieren geöffnet
+  war. Am besten den Link über die HTTPS-Adresse kopieren. Google Kalender ruft ihn
+  von Googles Servern ab, dafür muss er aus dem Internet erreichbar sein.
+- Uhrzeiten gelten als deutsche Zeit. Als Dauer sind 3 Stunden eingetragen, weil
+  die App kein Ende kennt.
+
 ### PostgreSQL verwenden
 
 Statt SQLite kann eine PostgreSQL-Datenbank genutzt werden. Dazu die Option

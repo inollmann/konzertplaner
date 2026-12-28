@@ -6,6 +6,7 @@ from datetime import datetime
 from flask import Blueprint, current_app, g, jsonify, request
 from werkzeug.security import generate_password_hash
 
+import calendar_feed
 import db
 import events
 import ha_sensors
@@ -195,6 +196,31 @@ def create_ha_access():
 @account_bp.route("/api/account/homeassistant", methods=["DELETE"])
 def delete_ha_access():
     ha_sensors.delete_access(current_user().id)
+    return jsonify({"ok": True})
+
+
+# ── Calendar subscription ─────────────────────────────────────────────────────
+
+
+@account_bp.route("/api/account/calendar", methods=["GET"])
+def get_calendar():
+    return jsonify(calendar_feed.get_feed(current_user().id))
+
+
+@account_bp.route("/api/account/calendar", methods=["POST"])
+def renew_calendar():
+    """Create the link or replace it by a new one."""
+    return jsonify(calendar_feed.renew_feed(current_user().id))
+
+
+@account_bp.route("/api/account/calendar", methods=["PATCH"])
+def set_calendar_kinds():
+    return jsonify(calendar_feed.set_kinds(current_user().id, json_body()))
+
+
+@account_bp.route("/api/account/calendar", methods=["DELETE"])
+def remove_calendar():
+    calendar_feed.remove_feed(current_user().id)
     return jsonify({"ok": True})
 
 
