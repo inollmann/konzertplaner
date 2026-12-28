@@ -274,6 +274,12 @@ Available glyphs include: `menu`, `x`, `pencil`, `trash-2`, `link`, `plus`,
   cards (max. 460px) in a scroll-snap track, neighbours dimmed at the sides.
   Oversized Bebas figures, one card flooded in `--accent`, spending as a paper
   ticket. Sizes inside a card use container units (`cqw`/`cqh`).
+- **Schedule** (`.schedule-*`) — a festival's running order: one column per
+  stage with block height = playing time, up to 640px a chronological list
+  instead (band names do not fit into columns there). Own picks in
+  `--festival` with a check mark; overlaps get a `--watch-color` border and
+  always a sentence. The editor puts the picture next to the list (sticky,
+  above it on the phone), unsure rows are tinted with `--watch-color`.
 - **Empty states** — unified `.empty-state` system across all 10 contexts:
   52px icon at 0.4 opacity + Bebas Neue headline (`--display-md`) + DM Sans
   invitation text (`--text-sm`, muted). German, action-oriented copy

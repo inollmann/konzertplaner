@@ -110,6 +110,15 @@ export const NEWS = [
       + 'Neue Angaben übernimmst du beim Termin mit einem Klick, von selbst ändert sich nichts.\n'
       + 'Das klappt bei Terminen, die von Eventim stammen oder einen Eventim-Ticketlink haben.',
   },
+  {
+    id: 'schedule',
+    impact: 2,
+    icon: 'list',
+    title: 'Festival-Spielplan',
+    text: 'Lege beim Festival den Spielplan an und tippe an, wen du sehen willst. Überschneidet sich etwas, siehst du es sofort.\n'
+      + 'Abtippen musst du ihn nicht: Wähle das Bild mit dem Zeitplan, und die App liest Bands, Bühnen und Zeiten aus. '
+      + 'Prüfe das Ergebnis vor dem Speichern, denn einzelne Zeiten können falsch gelesen sein.',
+  },
 ];
 
 /** Stand vom Server und die gerade gezeigten Einträge. */

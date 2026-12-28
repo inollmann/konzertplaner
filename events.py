@@ -47,6 +47,7 @@ from validation import (
     ApiError,
     clean_flag,
     clean_note,
+    clean_picks,
     clean_text,
     event_from_payload,
 )
@@ -67,7 +68,7 @@ def _load_events(s: Session, user_id: str, eid: str | None = None) -> list[Event
     """Events `user_id` is a member of, with the account's own tags and, in
     `meta`, what it may know about the other members."""
     query = (
-        select(EventRow, EventMember.note, EventMember.friends_hidden)
+        select(EventRow, EventMember.note, EventMember.friends_hidden, EventMember.schedule_picks)
         .join(EventMember, EventMember.event_id == EventRow.id)
         .where(EventMember.user_id == user_id)
         .order_by(EventRow.created_at, EventRow.id)
@@ -105,7 +106,7 @@ def _load_events(s: Session, user_id: str, eid: str | None = None) -> list[Event
     own_tickets = tickets.load_tickets(s, user_id, eid)
 
     events = []
-    for row, note, friends_hidden in rows:
+    for row, note, friends_hidden, picks in rows:
         ev = db.row_to_event(row, tags[row.id, user_id])
         attendees: dict[str, list[dict]] = defaultdict(list)
         for uid in members[row.id]:
@@ -117,6 +118,7 @@ def _load_events(s: Session, user_id: str, eid: str | None = None) -> list[Event
             "rev": row.updated_at.replace(tzinfo=None).isoformat(timespec="microseconds"),
             "note": note,
             "friends_hidden": friends_hidden,
+            "schedule_picks": picks or [],
             "members": [people[uid] for uid in members[row.id]],
             "attendees": attendees,
             "requests": requests[row.id],
@@ -159,12 +161,14 @@ def _request_json(req: TicketRequest, people: dict[str, dict], user_id: str) -> 
 def event_json(ev: Event) -> dict:
     meta = dict(ev.meta)
     attendees, own_tickets = meta.pop("attendees"), dict(meta.pop("tickets"))
-    changes = meta.pop("changes")
+    changes, picks = meta.pop("changes"), set(meta.pop("schedule_picks"))
     result = {**ev.to_dict(), **meta}
     if isinstance(ev, Festival):
         result["attendees"] = attendees.get("", [])
         result["ticket"] = own_tickets.pop("", None)
         result["change"] = changes.get("")
+        # Acts that were removed since are left out.
+        result["schedule_picks"] = [act["id"] for act in ev.schedule if act["id"] in picks]
     for concert in result.get("concerts", []):
         concert["attendees"] = attendees.get(concert["id"], [])
         concert["ticket"] = own_tickets.pop(concert["id"], None)
@@ -243,7 +247,7 @@ def _set_note(s: Session, eid: str, user_id: str, note: str) -> None:
 
 
 def _set_personal(s: Session, eid: str, user_id: str, **values) -> None:
-    """Set personal fields of the account's membership (note, friends_hidden)."""
+    """Set personal fields of the account's membership (note, friends_hidden, schedule_picks)."""
     s.execute(
         update(EventMember)
         .where(EventMember.event_id == eid, EventMember.user_id == user_id)
@@ -258,6 +262,8 @@ def _personal_fields(data: dict) -> dict:
         fields["note"] = clean_note(data["note"])
     if "friends_hidden" in data:
         fields["friends_hidden"] = clean_flag(data["friends_hidden"])
+    if "schedule_picks" in data:
+        fields["schedule_picks"] = clean_picks(data["schedule_picks"])
     return fields
 
 
@@ -276,8 +282,8 @@ def create_event(data: dict, user_id: str) -> Event:
 
 def update_event(eid: str, user_id: str, data: dict) -> Event:
     """Apply a (partial) update. If `data` contains a `rev` that is no longer
-    current, nothing is written (409). Own tags, note and `friends_hidden` do
-    not change `rev`."""
+    current, nothing is written (409). Own tags and personal fields do not
+    change `rev`."""
     personal = _personal_fields(data)
     with db.write_session() as s:
         ev = _require_event(s, eid, user_id)
@@ -356,6 +362,14 @@ def set_event_note(eid: str, user_id: str, note: str) -> Event:
     with db.write_session() as s:
         _require_event(s, eid, user_id)
         _set_note(s, eid, user_id, note)
+        return _reload_event(s, eid, user_id)
+
+
+def set_schedule_picks(eid: str, user_id: str, picks: list[str]) -> Event:
+    """Set which acts of the schedule the account wants to see."""
+    with db.write_session() as s:
+        _require_event(s, eid, user_id)
+        _set_personal(s, eid, user_id, schedule_picks=picks)
         return _reload_event(s, eid, user_id)
 
 
@@ -668,6 +682,8 @@ def _merge(s: Session, target_id: str, source_id: str, user_id: str) -> None:
         _fill(target, source, ("logo", "price", "ticket_link", "time"))
         target.tags = _union(target.tags, source.tags)
         target.eventim_ids = _union(target.eventim_ids, source.eventim_ids)
+        _fill(target, source, ("schedule",))
+        _set_personal(s, target_id, user_id, schedule_picks=_merged_picks(target, source))
     elif isinstance(target, Tour) and isinstance(source, Tour):
         moved = _merge_concerts(target, source, names)
 
@@ -691,6 +707,24 @@ def _merge(s: Session, target_id: str, source_id: str, user_id: str) -> None:
     if len(source.meta["members"]) == 1:
         _move_requests(s, source_id, target_id, moved)
     _leave(s, source_id, user_id)
+
+
+def _merged_picks(target: Festival, source: Festival) -> list[str]:
+    """The own picks in both schedules. An act is the same if band and day are; if
+    a band plays twice that day, the start decides."""
+    picked = set(source.meta["schedule_picks"])
+    moved = []
+    for act in source.schedule:
+        if act["id"] not in picked:
+            continue
+        same = [
+            a
+            for a in target.schedule
+            if a["day"] == act["day"] and name_key(a["band"]) == name_key(act["band"])
+        ]
+        same.sort(key=lambda a: a["start"] != act["start"])
+        moved += [a["id"] for a in same[:1]]
+    return _union(target.meta["schedule_picks"], moved)
 
 
 def _union(first: list, second: list) -> list:

@@ -182,6 +182,13 @@ document.addEventListener('keydown', e => {
     window.closeModal?.('image-choice-modal');
     return;
   }
+  // Der Entwurf des Spielplans fragt selbst nach, bevor er etwas verwirft.
+  if (document.getElementById('schedule-editor-modal').classList.contains('open')) {
+    const dialog = ['confirm-dialog', 'alert-dialog'].find(id => document.getElementById(id)?.classList.contains('open'));
+    if (dialog) window.closeModal?.(dialog);
+    else window.closeScheduleEditor?.();
+    return;
+  }
   window.closeLightbox?.();
   window.closeDetail?.();
   window.hidePopover?.();
@@ -200,6 +207,7 @@ document.addEventListener('keydown', e => {
   window.closeAvatarModal?.();
   window.closeSongModal?.();
   window.closeSetlistPlayer?.();
+  window.closeSchedule?.();
   window.closeNews?.();
   window.closeDrawer?.();
 });

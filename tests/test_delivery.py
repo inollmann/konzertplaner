@@ -2,6 +2,7 @@
 
 import gzip
 import re
+from pathlib import Path
 
 import pytest
 from waitress.buffers import ReadOnlyFileBasedBuffer
@@ -38,7 +39,7 @@ def test_security_headers(client, path, status):
     response = client.get(path)
     assert response.status_code == status
     csp = directives(response)
-    assert csp["script-src"] == ["'self'", "'unsafe-inline'"]
+    assert csp["script-src"] == ["'self'", "'unsafe-inline'", "'wasm-unsafe-eval'"]
     assert csp["object-src"] == ["'none'"]
     assert csp["style-src"] == ["'self'", "'unsafe-inline'"]
     assert csp["font-src"] == ["'self'"]
@@ -227,6 +228,17 @@ def test_libraries_are_cached_forever(client):
     response = client.get(path)
     assert response.headers["Cache-Control"] == "private, max-age=31536000, immutable"
     assert "immutable" not in client.get("/static/vendor/fehlt.js").headers.get("Cache-Control", "")
+
+
+def test_text_recognition_is_unpacked_by_the_browser(client):
+    folder = next((Path(main.app.static_folder) / "vendor").glob("ocr-*"))
+    for file in folder.glob("*.gz"):
+        response = client.get(f"/static/vendor/{folder.name}/{file.name}")
+        assert response.headers["Content-Encoding"] == "gzip", file.name
+        assert response.content_length == file.stat().st_size  # not packed again
+    for file in folder.glob("*.mjs"):  # browsers insist on it for modules
+        response = client.get(f"/static/vendor/{folder.name}/{file.name}")
+        assert response.mimetype == "text/javascript"
 
 
 def test_files_do_not_renew_the_session(accounts):

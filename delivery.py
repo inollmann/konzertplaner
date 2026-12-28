@@ -21,7 +21,8 @@ from auth import auth_enabled
 CONTENT_SECURITY_POLICY = "; ".join(
     (
         "default-src 'self'",
-        "script-src 'self' 'unsafe-inline'",
+        # wasm-unsafe-eval: the text recognition is WebAssembly. Allows no JavaScript eval.
+        "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
         "style-src 'self' 'unsafe-inline'",
         "font-src 'self'",
         # blob: previews of chosen files; the tiles belong to the map.

@@ -41,7 +41,8 @@ The available project skills are stored in `.agents/skills`.
 - `validation.py` — cleaning of all client input, `event_from_payload()` (the only way client data becomes an event), `ApiError(status, german_message)`.
 - `concert.py` — data models: `Event` base → `Tour` (N concerts) and `Festival` (single date/venue); `Concert`, `Artist`, `Venue` catalogue models. All have `to_dict`/`from_dict`. Used as API DTOs.
 - `db.py` — Database layer: SQLModel engine (`_make_engine()` adapts to SQLite vs. server DBs; SQLite gets `check_same_thread=False` + WAL/foreign-keys pragmas), sessions, row↔domain mappers, images, kv/ratings, accounts and their display names. `write_session()` wraps every check-then-write (all of them run one after another).
-- `events.py` — everything that depends on being a member of an event: CRUD, tags, notes, members, ticket requests, notifications, merging duplicate events, deleting accounts.
+- `events.py` — everything that depends on being a member of an event: CRUD, tags, notes, members, picks in a festival's schedule, ticket requests, notifications, merging duplicate events, deleting accounts.
+- Festival schedule: `Festival.schedule` in `concert.py`, cleaned by `clean_schedule()` in `validation.py` (see "Festival schedule" below).
 - `tickets.py` — the own ticket of a concert: status and place of the paper ticket, photos, PDF/QR code (see "Own tickets" below).
 - `friends.py` — mutual friendships (request/accept/decline/remove) and the friends' feed `GET /api/friends/feed`.
 - `setlists.py` — played and expected setlists from setlist.fm, song lengths from MusicBrainz (see "Setlists" below).
@@ -76,6 +77,9 @@ The available project skills are stored in `.agents/skills`.
 | `accounts.js` | "Mein Konto" and "Benutzer" (admin) modals, logout |
 | `sharing.js` | Sharing events, ticket requests, merging duplicates, removing from the own list, personal note |
 | `tickets.js` | Own ticket: line in the detail panel, editor, „Meine Tickets“ with the collection |
+| `schedule.js` | Festival schedule: block in the detail panel, window with the days and stages, own picks (queued, one request at a time) |
+| `schedule-editor.js` | Enter the schedule by hand or import it from a picture; a draft that is only saved with „Speichern“. Recognition makes silent mistakes, so never save its result unseen |
+| `schedule-data.js` | Pure rules: before 08:00 belongs to the evening before, overlaps, keeping act ids on a new import (the picks refer to them) |
 | `event-change.js` | What Eventim says differently about a concert: marker in the list, notice in the detail panel, „Übernehmen“ |
 | `ticket-offline.js` | Upcoming tickets in the browser cache for the entrance without a network; emptied by `session.js` and `login.js` |
 | `avatar.js` | The only place that renders people: round avatars, single or stacked per concert |
@@ -122,10 +126,13 @@ The available project skills are stored in `.agents/skills`.
 | `backup.js` | Pure rules for backup/restore: file format (version 4, images embedded), recognising existing events, mapping ratings to new ids; the flow is in `tools.js` |
 | `venue-map.js` | Google map of a venue in the event details; contacts Google only after a click on „Karte anzeigen“ |
 | `vendor.js` | Loads Leaflet (map) and Three.js (road) when their tab is first opened, retries after a failure; `showNotice()` for the message in the affected area |
+| `schedule-ocr.js` | `readScheduleImage()`: text lines with position from a picture. Starts and ends the worker, German error messages |
+| `schedule-ocr-worker.js` | Text recognition on the device (PaddleOCR models in onnxruntime-web, `static/vendor/ocr-<version>/`). A worker of its own because WebAssembly never gives memory back: ending it does. Digits are read twice with different margins, disagreement lowers `conf` |
+| `schedule-parse.js` | Pure: text lines to acts with day, stage, band and times; doubts end up in `warn` |
 | `types.d.ts` | Ambient type overrides (`getElementById` → `any`, `L` global for Leaflet) |
 | `tsconfig.json` | `checkJs: true` type checking config (at repo root) |
 
-**Updating a library in `static/vendor/`**: new folder with the new version (the service worker caches it forever), change the path in `vendor.js`, raise `VENDOR_CACHE` in `service-worker.js`, keep the licence. `leaflet.css` must stay before `style.css`.
+**Updating a library in `static/vendor/`**: new folder with the new version (the service worker caches it forever), change the path in `vendor.js`, raise `VENDOR_CACHE` in `service-worker.js`, keep the licence. `leaflet.css` must stay before `style.css`. The text recognition (`ocr-<version>/`) is built by `scripts/build_ocr_model.py`, its path is in `schedule-ocr-worker.js`; Flask sends its `.gz` files with `Content-Encoding: gzip`.
 
 **Fonts**: Bebas Neue and DM Sans (variable, 300–600, no italic; latin and latin-ext) from `@fontsource` in `static/vendor/fonts-<version>/`. Never load them from Google, the CSP forbids it. The login pages need them, so every file is listed in `PUBLIC_STATIC_FILES`; a new version also changes the links in `index.html`, `login.html`, `join.html` and `design_tool.html`. `site/fonts/` holds separate copies for the project page.
 
@@ -152,7 +159,7 @@ Specs: `plans/benutzerkonten.md`, overridden in part by `plans/multi-user-0.5.md
 **Access to events**: all members (`event_members`) have equal rights, there is no owner. `_load_events()` in `events.py` is the only query that reads events for an account; go through it (`list_events`, `get_event`, `_require_event`). Not a member = 404, also for admins. The only exception is `list_notifications()`, which shows a few fields to people who were asked about a ticket.
 - `DELETE /api/events/<id>` only ends the own membership; the last member deletes the event.
 - Duplicates: `_signatures()` in `events.py` (tour artist + date + venue, festival name + start date, and the Eventim productId: `Concert.eventim_id` / `Festival.eventim_ids`, for older events derived from the Eventim ticket link). Own event JSON carries `duplicates: [{id, title}]`; merging is always explicit (`POST /api/events/<target>/merge`). Edits without the id fields keep the stored ids.
-- Personal: tags (`event_tags`), `note` (`event_members`), ratings and other kv values, `followed`. `comment` is shared.
+- Personal: tags (`event_tags`), `note` and `schedule_picks` (`event_members`), ratings and other kv values, `followed`. `comment` is shared.
 - Others see a person only as `{id, name, avatar}`. `name` is computed by `db.display_names()`; usernames are for admins only. Messages of ticket requests go only to sender and recipient.
 - **Friends** (`plans/freunde.md`): friends see each other's events in the feed, except those a member hid with the personal `event_members.friends_hidden`. Of a shared event a friend only sees the friends among its members, never notes, `comment`, other members, requests or tags of non-friends. `_readable_image` also allows posters/logos of such visible events.
 - Notifications are created only through `events.create_notification()`. The column `payload` holds the cleaned data of `new_dates`.
@@ -228,6 +235,15 @@ Spec: `plans/song-des-monats.md`. Only with an active login (`features.songs`, e
 - Files are in `ticket_files`, not in `images`, because `_readable()` opens those to members and friends. `/api/ticket-files/<id>` checks the account and is `no-store`.
 - Offline: `ticket-offline.js` fills the cache `konzertplaner-tickets` (index and `entry` files of upcoming concerts, no photos), the service worker answers from it first. The name is also in `service-worker.js` and `login.js`. If the start fails, `main.js` shows what is stored.
 
+## Festival schedule
+
+- `Festival.schedule`: list of `{id, day, stage, band, start, end}` in `events.attrs`, shared by all members and saved with the event (`PUT`, `rev`). A `PUT` without the field keeps it. `end` may be empty.
+- `day` is the day of the festival, not of the calendar: an act that starts before 08:00 belongs to the evening before. The server stores what it gets; only the frontend evaluates this boundary.
+- The server sorts by day only. Within a day the order is the client's and decides the order of the stages.
+- Picks (`event_members.schedule_picks`, ids of acts, `PUT /api/events/<id>/schedule-picks`) are personal: no member or friend learns about them, and they do not change `rev`. Ids of removed acts stay stored and are left out of the answer, so editing should keep the id of an act.
+- Bands in a schedule take the catalogue's spelling and follow renames, but are never added to it and do not count as acts to rate; that is only `bands_to_watch`. The friends' feed has no schedule.
+- The import reads the picture in the browser only (`schedule-ocr.js`), it is never uploaded.
+
 ## Push (`push.py`)
 
 - Only with an active login. A subscription belongs to a row in `user_sessions`; `_active()` is the only query for devices to send to.
@@ -261,9 +277,9 @@ Proxies `https://public-api.eventim.com` to dodge browser CORS. `_eventim_get()`
 CI (`.github/workflows/ci.yml`) runs on every push to `main` and on PRs across seven jobs:
 - **Lockfile, requirements.txt, versions**: `scripts/check_versions.py`, `uv lock --check`, export up to date
 - **Lint (ruff)**: `uv run ruff check` + `uv run ruff format --check`
-- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 1119 tests; 14 e2e tests deselected by default via `-m "not e2e"`
+- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 1140 tests; 15 e2e tests deselected by default via `-m "not e2e"`
 - **Typecheck (tsc)**: `npx tsc --noEmit` (uses `tsconfig.json`, `checkJs: true`)
-- **Tests (vitest)**: `npm test` — 578 tests across `static/js/*.test.js`
+- **Tests (vitest)**: `npm test` — 641 tests across `static/js/*.test.js`
 - **E2E (Playwright)**: `uv run pytest -m e2e` (chromium)
 - **Docker build**: builds and starts the image, checks health, `/login`, `/api/auth/status` and a clean stop
 

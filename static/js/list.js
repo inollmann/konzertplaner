@@ -24,6 +24,7 @@ import { isMe, nameList, otherMembers, sharingEnabled } from './access.js';
 import { avatarStackHtml, concertPeople, eventPeople, peopleText, showsPeople } from './avatar.js';
 import { ownRequestsHtml, duplicateHintHtml } from './sharing.js';
 import { ticketHtml, lostTicketsHtml } from './tickets.js';
+import { scheduleHtml } from './schedule.js';
 import { changeMarkerHtml, changeNoticeHtml, changeTitle } from './event-change.js';
 import { icon } from './icons.js';
 import { getRating, ratingBarHtml, renderDetailRatings } from './ratings.js';
@@ -632,6 +633,7 @@ export function buildDetailHTML(ev) {
           </div>
           ${changeNoticeHtml(ev)}
           ${ticketHtml(ev)}
+          ${scheduleHtml(ev)}
           ${detailPeopleHtml(ev)}
           ${allBandsF.length ? setlistsHtml() : ''}
         </div>

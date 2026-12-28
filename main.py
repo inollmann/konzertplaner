@@ -60,6 +60,7 @@ from events import (
     set_event_note,
     set_event_tags,
     set_ratings,
+    set_schedule_picks,
     set_ticket,
     update_event,
     withdraw_ticket_request,
@@ -84,7 +85,7 @@ from songs import (
     song_thumb,
 )
 from upgrade import init_db
-from validation import ApiError, clean_note, clean_tags, upload_mime
+from validation import ApiError, clean_note, clean_picks, clean_tags, upload_mime
 
 BASE_DIR = Path(__file__).parent
 
@@ -361,6 +362,13 @@ def set_note_route(eid):
     if not isinstance(note, str):
         raise ApiError(400, "Ungültige Notiz")
     return jsonify(event_json(set_event_note(eid, current_user().id, clean_note(note))))
+
+
+@app.route("/api/events/<eid>/schedule-picks", methods=["PUT"])
+def set_schedule_picks_route(eid):
+    """The acts of a festival's schedule that the account wants to see."""
+    picks = clean_picks(json_body().get("picks"))
+    return jsonify(event_json(set_schedule_picks(eid, current_user().id, picks)))
 
 
 @app.route("/api/events/<eid>/setlists", methods=["GET"])

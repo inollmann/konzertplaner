@@ -41,6 +41,8 @@ import * as push      from './push.js';
 import * as ratings   from './ratings.js';
 import * as recap     from './recap.js';
 import * as road      from './road.js';
+import * as schedule  from './schedule.js';
+import * as scheduleEditor from './schedule-editor.js';
 import * as session   from './session.js';
 import * as setlistPlayer from './setlist-player.js';
 import * as setlists  from './setlists.js';
@@ -59,7 +61,7 @@ const w = /** @type {any} */ (window);
 
 for (const [name, mod] of Object.entries({
   access, accounts, admin, api, artistImages, auth, avatar, avatarEditor, calendar, calendarFeed, catalogues, editor, eventChange, eventim, favourites, filters, friends,
-  homeAssistant, icons, list, logoEditor, map, news, notifs, notifSync, push, ratings, recap, road, session, setlistPlayer, setlists, sharing, shows, songs, state, theme, tickets, tools, ui, venueMap, yearStrip,
+  homeAssistant, icons, list, logoEditor, map, news, notifs, notifSync, push, ratings, recap, road, schedule, scheduleEditor, session, setlistPlayer, setlists, sharing, shows, songs, state, theme, tickets, tools, ui, venueMap, yearStrip,
 })) {
   for (const [exportName, value] of Object.entries(mod)) {
     w[exportName] = value;
