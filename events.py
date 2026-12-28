@@ -7,6 +7,7 @@ not a member gets 404. The one exception is `list_notifications`, which shows a
 few fields of an event to people who were asked about it.
 """
 
+import unicodedata
 import uuid
 from collections import defaultdict
 from collections.abc import Iterable
@@ -68,7 +69,7 @@ def _load_events(s: Session, user_id: str, eid: str | None = None) -> list[Event
     """Events `user_id` is a member of, with the account's own tags and, in
     `meta`, what it may know about the other members."""
     query = (
-        select(EventRow, EventMember.note, EventMember.friends_hidden, EventMember.schedule_picks)
+        select(EventRow, EventMember)
         .join(EventMember, EventMember.event_id == EventRow.id)
         .where(EventMember.user_id == user_id)
         .order_by(EventRow.created_at, EventRow.id)
@@ -106,7 +107,7 @@ def _load_events(s: Session, user_id: str, eid: str | None = None) -> list[Event
     own_tickets = tickets.load_tickets(s, user_id, eid)
 
     events = []
-    for row, note, friends_hidden, picks in rows:
+    for row, membership in rows:
         ev = db.row_to_event(row, tags[row.id, user_id])
         attendees: dict[str, list[dict]] = defaultdict(list)
         for uid in members[row.id]:
@@ -116,9 +117,10 @@ def _load_events(s: Session, user_id: str, eid: str | None = None) -> list[Event
                     attendees[concert_id].append({**people[uid], "status": status})
         ev.meta = {
             "rev": row.updated_at.replace(tzinfo=None).isoformat(timespec="microseconds"),
-            "note": note,
-            "friends_hidden": friends_hidden,
-            "schedule_picks": picks or [],
+            "note": membership.note,
+            "friends_hidden": membership.friends_hidden,
+            "schedule_picks": membership.schedule_picks or [],
+            "schedule_shared": membership.schedule_shared,
             "members": [people[uid] for uid in members[row.id]],
             "attendees": attendees,
             "requests": requests[row.id],
@@ -162,6 +164,7 @@ def event_json(ev: Event) -> dict:
     meta = dict(ev.meta)
     attendees, own_tickets = meta.pop("attendees"), dict(meta.pop("tickets"))
     changes, picks = meta.pop("changes"), set(meta.pop("schedule_picks"))
+    schedule_shared = meta.pop("schedule_shared")
     result = {**ev.to_dict(), **meta}
     if isinstance(ev, Festival):
         result["attendees"] = attendees.get("", [])
@@ -169,6 +172,7 @@ def event_json(ev: Event) -> dict:
         result["change"] = changes.get("")
         # Acts that were removed since are left out.
         result["schedule_picks"] = [act["id"] for act in ev.schedule if act["id"] in picks]
+        result["schedule_shared"] = schedule_shared
     for concert in result.get("concerts", []):
         concert["attendees"] = attendees.get(concert["id"], [])
         concert["ticket"] = own_tickets.pop(concert["id"], None)
@@ -247,7 +251,7 @@ def _set_note(s: Session, eid: str, user_id: str, note: str) -> None:
 
 
 def _set_personal(s: Session, eid: str, user_id: str, **values) -> None:
-    """Set personal fields of the account's membership (note, friends_hidden, schedule_picks)."""
+    """Set personal fields of the account's membership (note, friends_hidden, …)."""
     s.execute(
         update(EventMember)
         .where(EventMember.event_id == eid, EventMember.user_id == user_id)
@@ -256,7 +260,9 @@ def _set_personal(s: Session, eid: str, user_id: str, **values) -> None:
 
 
 def _personal_fields(data: dict) -> dict:
-    """The personal fields contained in a payload; they do not change `rev`."""
+    """The personal fields contained in a payload; they do not change `rev`.
+    `schedule_shared` is left out on purpose: only `set_schedule_shared` turns it on,
+    never a restored backup."""
     fields = {}
     if "note" in data:
         fields["note"] = clean_note(data["note"])
@@ -370,6 +376,14 @@ def set_schedule_picks(eid: str, user_id: str, picks: list[str]) -> Event:
     with db.write_session() as s:
         _require_event(s, eid, user_id)
         _set_personal(s, eid, user_id, schedule_picks=picks)
+        return _reload_event(s, eid, user_id)
+
+
+def set_schedule_shared(eid: str, user_id: str, shared: bool) -> Event:
+    """Let the friends of the account see its picks in this festival, or stop it."""
+    with db.write_session() as s:
+        _require_event(s, eid, user_id)
+        _set_personal(s, eid, user_id, schedule_shared=shared)
         return _reload_event(s, eid, user_id)
 
 
@@ -683,7 +697,11 @@ def _merge(s: Session, target_id: str, source_id: str, user_id: str) -> None:
         target.tags = _union(target.tags, source.tags)
         target.eventim_ids = _union(target.eventim_ids, source.eventim_ids)
         _fill(target, source, ("schedule",))
-        _set_personal(s, target_id, user_id, schedule_picks=_merged_picks(target, source))
+        # Picks nobody else could see so far stay that way.
+        chosen = [ev.meta for ev in (target, source) if ev.meta["schedule_picks"]]
+        shared = all(m["schedule_shared"] for m in chosen or [target.meta])
+        picks = _merged_picks(target, source)
+        _set_personal(s, target_id, user_id, schedule_picks=picks, schedule_shared=shared)
     elif isinstance(target, Tour) and isinstance(source, Tour):
         moved = _merge_concerts(target, source, names)
 
@@ -709,21 +727,45 @@ def _merge(s: Session, target_id: str, source_id: str, user_id: str) -> None:
     _leave(s, source_id, user_id)
 
 
+def _act_key(act: dict) -> tuple[str, str]:
+    """Day and band of an act, without accents and punctuation: the same line-up
+    read from two pictures rarely agrees on those."""
+    band = name_key(act["band"])
+    letters = "".join(c for c in unicodedata.normalize("NFD", band) if c.isalnum())
+    return act["day"], letters or band
+
+
+def match_acts(acts: Iterable[dict], schedule: list[dict]) -> list[tuple[dict, str | None]]:
+    """Each of `acts` with the id of the same act in `schedule`, another plan of the
+    same festival. An act is the same if band and day are; if a band plays twice
+    that day, the start decides."""
+    known: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    for act in schedule:
+        known[_act_key(act)].append(act)
+    result = []
+    for act in acts:
+        same = known.get(_act_key(act), [])
+        best = min(same, key=lambda a: a["start"] != act["start"], default=None)
+        result.append((act, best["id"] if best else None))
+    return result
+
+
+def same_festival(a: Festival, b: Festival, names: Names) -> bool:
+    """Whether two events are the same festival: like duplicates, or their schedules
+    largely agree (names and first days differ between lists). A band may play two
+    festivals on one day, so a few acts in common are not enough."""
+    if _signatures(a, names) & _signatures(b, names):
+        return True
+    first, second = ({_act_key(act) for act in ev.schedule} for ev in (a, b))
+    common = len(first & second)
+    return common >= 3 and common * 2 >= min(len(first), len(second))
+
+
 def _merged_picks(target: Festival, source: Festival) -> list[str]:
-    """The own picks in both schedules. An act is the same if band and day are; if
-    a band plays twice that day, the start decides."""
+    """The own picks in both schedules."""
     picked = set(source.meta["schedule_picks"])
-    moved = []
-    for act in source.schedule:
-        if act["id"] not in picked:
-            continue
-        same = [
-            a
-            for a in target.schedule
-            if a["day"] == act["day"] and name_key(a["band"]) == name_key(act["band"])
-        ]
-        same.sort(key=lambda a: a["start"] != act["start"])
-        moved += [a["id"] for a in same[:1]]
+    chosen = [act for act in source.schedule if act["id"] in picked]
+    moved = [act_id for _, act_id in match_acts(chosen, target.schedule) if act_id]
     return _union(target.meta["schedule_picks"], moved)
 
 

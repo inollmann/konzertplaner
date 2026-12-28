@@ -364,6 +364,7 @@ def test_column_added_to_existing_database(tmp_path):
     SQLModel.metadata.create_all(engine)
     with engine.begin() as connection:
         connection.exec_driver_sql("ALTER TABLE event_members DROP COLUMN friends_hidden")
+        connection.exec_driver_sql("ALTER TABLE event_members DROP COLUMN schedule_shared")
         connection.exec_driver_sql(
             "INSERT INTO event_members (event_id, user_id, note, created_at)"
             " VALUES ('e', 'u', '', '2026-01-01')"

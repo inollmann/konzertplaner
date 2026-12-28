@@ -2465,6 +2465,23 @@ button.band-link:hover { text-decoration: underline; text-underline-offset: .15e
 .schedule-conflicts { margin: 0; list-style: none; }
 #schedule-conflicts:not(:empty) { margin-bottom: var(--space-6); }
 .modal.schedule-window { max-width: 1040px; }
+#schedule-share-row { margin-bottom: var(--space-5); }
+#schedule-friends:not(:empty) { margin-bottom: var(--space-6); }
+.schedule-friend { border-top: 1px solid var(--border); font-size: 14px; }
+.schedule-friend:last-child { border-bottom: 1px solid var(--border); }
+.schedule-friend summary { display: flex; align-items: center; gap: var(--space-4); min-height: 44px; cursor: pointer; list-style: none; }
+.schedule-friend summary::-webkit-details-marker { display: none; }
+.schedule-friend-name { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.schedule-friend-sum { margin-left: auto; font-size: var(--text-sm); color: var(--muted); text-align: right; }
+.schedule-friend summary .ic { flex-shrink: 0; color: var(--muted); transition: transform var(--dur-fast); }
+.schedule-friend[open] summary .ic { transform: rotate(90deg); }
+.schedule-friend ul { margin: 0; padding: 0 0 var(--space-5); list-style: none; line-height: 1.5; overflow-wrap: anywhere; }
+.schedule-friend li + li { margin-top: var(--space-2); }
+.schedule-meta .avatar-stack { align-self: center; margin: -2px 0 -2px auto; padding: 0; }
+.schedule-meta .avatar-more { height: auto; min-width: 0; padding: 0; background: none; }
+.schedule-table .schedule-act[aria-pressed="true"] .avatar-stack { margin-right: -18px; }
+.schedule-table .schedule-meta { gap: var(--space-2); white-space: nowrap; }
+.schedule-table .is-short .schedule-act > .ic { top: 2px; }
 .schedule-window [hidden] { display: none !important; }
 .schedule-window .btn-sm { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 36px; font-family: inherit; }
 .schedule-window .btn-sm:not(.primary) { background: var(--surface3); color: var(--text); }
@@ -2535,7 +2552,7 @@ button.band-link:hover { text-decoration: underline; text-underline-offset: .15e
 .schedule-row.is-warn { margin-inline: calc(-1 * var(--space-4)); padding-inline: var(--space-4); border-radius: var(--radius-md); background: color-mix(in srgb, var(--watch-color) 12%, transparent); }
 .schedule-warn { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); font-size: var(--text-sm); color: var(--text); }
 .schedule-tools { justify-content: space-between; }
-.schedule-window :is(button, .schedule-image-frame):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.schedule-window :is(button, summary, .schedule-image-frame):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .schedule-table .schedule-act:focus-visible { outline-offset: -2px; }
 @media (min-width: 900px) {
   /* Bild links bleibt beim Scrollen stehen, die Liste läuft rechts daneben. */

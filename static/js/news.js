@@ -10,6 +10,7 @@
 
 import { state } from './state.js';
 import { esc, isEventPast, localIso } from './utils.js';
+import { sharingEnabled } from './access.js';
 import { icon } from './icons.js';
 import { apiCall } from './api.js';
 import { openModal, closeModal } from './ui.js';
@@ -127,6 +128,16 @@ export const NEWS = [
     title: 'Deine Zeit mit einer Band',
     text: 'Tippe in einem Event auf einen Bandnamen: Die Bandkarte zeigt alle deine Abende mit ihr und deine Bewertungen.\n'
       + 'Mit eingerichteten Setlists steht dort auch, welche Songs du schon live gehört hast und wie oft.',
+  },
+  {
+    id: 'schedule-friends',
+    impact: 1,
+    when: sharingEnabled,
+    icon: 'users',
+    title: 'Festival mit Freunden',
+    text: 'Seht im Spielplan, welche Acts ihr zusammen schaut und wo ihr euch trennt.\n'
+      + 'Dafür gibst du dort deine Auswahl für deine Freunde frei. Von allein sieht sie niemand, und du kannst es jederzeit wieder ausschalten.\n'
+      + 'Es klappt auch, wenn jeder das Festival selbst angelegt hat.',
   },
 ];
 
