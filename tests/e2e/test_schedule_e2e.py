@@ -42,7 +42,7 @@ def test_enter_schedule_and_pick_overlapping_acts(page, live_server):
         expect(act).to_have_attribute("aria-pressed", "true")
     hint = "Erste Band und Zweite Band überschneiden sich von 17:30 bis 18:00 Uhr."
     expect(dialog.get_by_role("status")).to_contain_text(hint)
-    page.wait_for_function("getEvent(state.openDetailId).schedule_picks.length === 2")
+    page.wait_for_function("() => getEvent(state.openDetailId).schedule_picks.length === 2")
 
     page.reload()
     page.locator("#event-list .event-card").click()
