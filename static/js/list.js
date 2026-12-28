@@ -18,7 +18,7 @@
 // ══════════════════════════════════════════════════════════════════════
 
 import { state, getEvent } from './state.js';
-import { esc, localIso, parseDate, fmtDateShort, fmtDateLong, fmtPrice, wallLayout, eventLatestDate, eventEarliestDate, nextUpcomingDate, daysBetween, fmtCountdown, fmtMonthHeader, concertLineup, ratableActs, isDone, isEventPast, favouriteCheck, favouritesFirst, jsArg, safeUrl, imgUrl } from './utils.js';
+import { esc, localIso, parseDate, fmtDateShort, fmtDateLong, fmtPrice, wallLayout, eventLatestDate, eventEarliestDate, nextUpcomingDate, daysBetween, fmtCountdown, fmtMonthHeader, concertLineup, ratableActs, isDone, isEventPast, canRate, favouriteCheck, favouritesFirst, jsArg, safeUrl, imgUrl } from './utils.js';
 import { venueMapHtml } from './venue-map.js';
 import { isMe, nameList, otherMembers, sharingEnabled } from './access.js';
 import { avatarStackHtml, concertPeople, eventPeople, peopleText, showsPeople } from './avatar.js';
@@ -650,13 +650,12 @@ export function buildDetailHTML(ev) {
   // Tour
   const concerts = ev.concerts || [];
   const todayIso2 = localIso(new Date());
-  const evIsPast2 = isEventPast(ev, todayIso2);
   const concHtml = concerts.map(c => {
     const d = parseDate(c.date);
     const endLabel = c.end_date ? `<div class="date-end">${icon('arrow-right')} ${fmtDateShort(c.end_date)}</div>` : '';
     const tagHtml = (c.tags||[]).map(t=>`<span class="tag ${t==='tickets'?'tag-tickets':'tag-watchlist'}">${t==='tickets'?icon('check')+' Tickets gekauft':icon('star')+' Merkliste'}</span>`).join('');
     const actsHtml = (c.support_present||[]).map(a => actChip(a, 'act-chip', isFav)).join('');
-    const detailRatingsHtml = evIsPast2 ? renderDetailRatings(ev.id, ratableActs(ev, c)) : '';
+    const detailRatingsHtml = canRate(ev, c, todayIso2) ? renderDetailRatings(ev.id, ratableActs(ev, c)) : '';
     return `<div class="detail-concert-item">
       <div class="date-block">
         <div class="date-day">${d.day}</div><div class="date-month">${d.month}</div>

@@ -22,6 +22,8 @@ const KINDS = [
   ['shares', 'Geteilte Events'],
   ['friends', 'Freundschaftsanfragen'],
   ['songs', 'Song des Monats'],
+  ['reminders', 'Erinnerung am Tag vor dem Konzert'],
+  ['ratings', 'Bewerten am Tag nach dem Konzert'],
 ];
 
 /** Warum es nicht geht und was dagegen hilft. */
@@ -159,7 +161,7 @@ function draw() {
   el.innerHTML = `${row('data-push="device"', 'Auf diesem Gerät', _on)}
     ${_on ? `<div class="push-kinds">
       ${KINDS.map(([kind, label]) => row(`data-push="${kind}"`, label, _server.kinds[kind])).join('')}
-      <p class="push-status">Die Auswahl gilt für alle deine Geräte. Neue Termine und Songs kommen nur zwischen 9 und 21 Uhr.</p>
+      <p class="push-status">Die Auswahl gilt für alle deine Geräte. An Konzerte erinnert dich die App, wenn du „Tickets gekauft“ markiert hast. Neue Termine, Songs und Erinnerungen kommen nur zwischen 9 und 21 Uhr.</p>
     </div>
     <div class="push-test"><button type="button" class="btn-sm" data-push="test">${icon('bell')} Testnachricht senden</button></div>`
     : '<p class="push-status">Dein Gerät meldet sich dann auch, wenn die App zu ist.</p>'}

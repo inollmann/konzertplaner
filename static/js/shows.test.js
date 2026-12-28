@@ -278,7 +278,7 @@ describe('Hinweis auf unbewertete Events', () => {
     show([festT('f', [])], {});
     expect(hint()).toBe('');
     const open = [
-      tour('a', 'A', [CT('2023-01-01'), CT('2999-01-01')]), // läuft noch
+      tour('a', 'A', [C('2023-01-01'), CT('2999-01-01')]), // der eigene Termin kommt noch
       tour('b', 'A', [CT('')]),
       tour('c', 'A', []),
       festT('f', ['F'], { end_date: '2999-01-01' }),
@@ -286,7 +286,10 @@ describe('Hinweis auf unbewertete Events', () => {
     show(open, {});
     expect(hint()).toBe('');
     // Dieselbe Grenze wie in der Detailansicht.
-    for (const ev of [...open, past('t'), festT('g', ['F'])]) {
+    const own = tour('o', 'A', [CT('2023-01-01'), C('2999-01-01')]); // Tour läuft noch
+    show([own], {});
+    expect(hint()).not.toBe('');
+    for (const ev of [...open, own, past('t'), festT('g', ['F'])]) {
       show([ev], {});
       expect(hint() !== '').toBe(buildDetailHTML(ev).includes('rating-row'));
     }

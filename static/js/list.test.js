@@ -132,6 +132,14 @@ describe('Favoriten', () => {
     expect(el.querySelector('.is-fav svg')).toBeNull();
   });
 
+  it('offers the rating after the own concert, while the tour goes on', () => {
+    const bars = (...concerts) => dom(buildDetailHTML(tour(concerts))).querySelectorAll('.detail-ratings-block').length;
+    const own = { tags: ['tickets'] };
+    expect(bars(C(day(-1), own), C(day(5)))).toBe(1);
+    expect(bars(C(day(-1)), C(day(5), own))).toBe(0);
+    expect(bars(C(day(-2)), C(day(-1), own))).toBe(2);
+  });
+
   it('puts favourites first in a festival lineup', () => {
     const el = dom(renderFestCard({ id: 'f', event_type: 'festival', name: 'Fest', date: '2099-08-01', bands_to_watch: ['X', 'B'], tags: [] }, false));
     expect(text(el.querySelector('.ec-acts'))).toBe('B, X');

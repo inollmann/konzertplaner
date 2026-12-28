@@ -17,6 +17,7 @@ konzertplaner/
 ├── setlists.py        Setlists von setlist.fm (Regeln und Abruf)
 ├── songs.py           Song des Monats und Suche nach dem YouTube-Video
 ├── push.py            Push-Benachrichtigungen (Web Push): Verschlüsselung, Abos, Versand
+├── reminders.py       Erinnerung am Tag vor und nach einem Konzert
 ├── ha_sensors.py      Nächstes Konzert als Sensoren für Home Assistant
 ├── services.py        Abrufe und Zwischenspeicher für externe Dienste
 ├── validation.py      Prüfung aller Eingaben
@@ -141,7 +142,9 @@ Ein Rechnungskonto ist nicht nötig, Kosten entstehen nicht: Sind die 100 Suchen
 
 ## Push-Benachrichtigungen
 
-Unter **Mein Konto → Push-Benachrichtigungen** meldet sich ein Gerät auch dann, wenn die App geschlossen ist: bei neuen Terminen, Ticket-Anfragen, geteilten Events, Freundschaftsanfragen und beim Song des Monats. Jede Art lässt sich abschalten. Neue Termine und Songs kommen nur zwischen 9 und 21 Uhr (deutsche Zeit).
+Unter **Mein Konto → Push-Benachrichtigungen** meldet sich ein Gerät auch dann, wenn die App geschlossen ist: bei neuen Terminen, Ticket-Anfragen, geteilten Events, Freundschaftsanfragen, beim Song des Monats sowie am Tag vor und nach einem Konzert. Jede Art lässt sich abschalten. Neue Termine, Songs und Erinnerungen kommen nur zwischen 9 und 21 Uhr (deutsche Zeit).
+
+Die Erinnerung am Vortag nennt Ort, Uhrzeit und die erwartete Setlist des Headliners (nur mit `SETLISTFM_API_KEY`), am Tag danach fragt die App nach einer Bewertung. Beides gilt für Termine, die mit „Tickets gekauft“ markiert sind.
 
 - Voraussetzung sind eine aktive Anmeldung und der Aufruf über **HTTPS**. Auf iPhone und iPad (ab iOS 16.4) muss die App auf dem Home-Bildschirm liegen.
 - Zu konfigurieren ist nichts, das Schlüsselpaar des Servers entsteht von selbst und liegt in der Datenbank.
@@ -216,6 +219,7 @@ So übernimmst du bestehende PostgreSQL-Daten:
   - Bei vorhandenen Events und Künstlern werden nur fehlende Bilder und Angaben ergänzt; Bewertungen aus dem Backup ersetzen abweichende
   - Ältere Backups (Version 1 bis 3) bleiben lesbar, enthalten aber keine Bilder
 - Statistiken (Konzerte, Ausgaben, etc.)
+- Jahresrückblick zum Durchwischen: Shows, bester Abend, Städte, Ausgaben und ein Bild zum Teilen
 
 ### Design & Anpassung
 - Farbschemata Dark, Light und Midnight, eigene möglich

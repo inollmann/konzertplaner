@@ -18,7 +18,7 @@
 // ══════════════════════════════════════════════════════════════════════
 
 import { state, getEvent } from './state.js';
-import { esc, fmtDateLong, fmtDateShort, fmtPrice, favouriteCheck, imgUrl, localIso, parseDate, pipColor, eventActs, isEventPast, ratedConcert } from './utils.js';
+import { esc, fmtDateLong, fmtDateShort, fmtPrice, favouriteCheck, imgUrl, localIso, parseDate, pipColor, eventActs, canRate, ratedConcert } from './utils.js';
 import { getShowsType, getShowsCategory, getShowsSort } from './filters.js';
 import { icon } from './icons.js';
 import { ratedActs } from './ratings.js';
@@ -51,14 +51,15 @@ let _histOpen = null;
 const byText = (a, b) => a.localeCompare(b, 'de');
 const OPEN_DATE = 'Datum offen';
 
-/** Eigenes Ticket für mindestens einen Termin? Sonst war man vermutlich nicht dort. */
-function hasTicket(ev) {
-  return (ev.event_type === 'festival' ? [ev] : ev.concerts).some(c => (c.tags || []).includes('tickets'));
+/** Bewertbarer Termin mit eigenem Ticket? Ohne Ticket war man vermutlich nicht dort. */
+function isUnrated(ev, todayIso) {
+  return (ev.event_type === 'festival' ? [ev] : ev.concerts)
+    .some(c => (c.tags || []).includes('tickets') && canRate(ev, c, todayIso));
 }
 
 /**
  * Events der gewählten Art: `rated` mit mindestens einer Bewertung, `unrated`
- * vergangene mit eigenem Ticket ganz ohne.
+ * bewertbare mit eigenem Ticket ganz ohne.
  * @returns {{rated: Show[], unrated: Show[]}}
  */
 function collectShows() {
@@ -75,7 +76,7 @@ function collectShows() {
     const price = parseFloat(c.price);
     const show = { ev, fest, c, heads, acts, title: (fest ? ev.name : heads.join(' + ')) || 'Ohne Titel', price: Number.isNaN(price) ? null : price };
     if (acts.length) rated.push(show);
-    else if (isEventPast(ev, todayIso) && hasTicket(ev)) unrated.push(show);
+    else if (isUnrated(ev, todayIso)) unrated.push(show);
   }
   return { rated, unrated };
 }

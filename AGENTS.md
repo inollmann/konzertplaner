@@ -52,6 +52,7 @@ The available project skills are stored in `.agents/skills`.
 - `eventim.py` — Eventim API: headers, primed shared session, parsing. Used by the `/api/eventim/*` routes and `tour_watch.py`.
 - `tour_watch.py` — daemon thread that looks for new Eventim dates of followed artists (about every 6 h per artist) and creates `new_dates` notifications. State and claims are in table `tour_watch`; the first successful check is only a baseline. `KP_TOUR_WATCH=0` turns it off; it never starts with `KP_TESTING=1` or in the reloader's parent process. Never hold a DB session during the request.
 - `push.py` — Web Push: encryption and VAPID (only `cryptography`), subscriptions, daemon thread that sends (see "Push" below). Same start rules as `tour_watch.py`.
+- `reminders.py` — reminders of own concerts the day before and after, created hourly by `push.py` (see "Push" below).
 - `ha_sensors.py` — next concert for Home Assistant's RESTful integration: `GET /api/homeassistant` (public endpoint, `auth.bearer_or_current_user()`), one token per account in `ha_access` (hash only), managed under `/api/account/homeassistant`. The answer always has all `FIELDS`. The YAML is written by `sensorYaml()` in `home-assistant.js`; people paste it once, so never rename fields or `unique_id`. A top-level key like `rest konzertplaner:` does not work, only `rest:`.
 - `calendar_feed.py` — calendar subscription: one secret link per account (`calendar_feeds`), public route `/calendar/<token>.ics`, iCalendar output. Read-only; times count as `Europe/Berlin`. Only what the account itself sees may go in, never notes or `comment`.
 - `catalogue.py` — artists and venues without duplicates. `Names` is the pure matching part; `canonicalise()` runs on every event write.
@@ -101,6 +102,9 @@ The available project skills are stored in `.agents/skills`.
 | `year-strip.js` | Year timeline below calendar and road, drawn by `renderCalendar()` |
 | `map.js` | Leaflet map: draws known positions, then asks the server for missing ones one by one (`mapRun` stops outdated runs); `knownCities()` / `geocodeCity()` for the favourites |
 | `shows.js` | Shows tab: one row per rated act or one card per show, histograms (spec: `plans/shows.md`) |
+| `recap.js` | Year in review: full-screen `<dialog>` with cards to swipe (scroll snap), entry in the Shows tab and the menu |
+| `recap-data.js` | Pure numbers for it: a show counts when it is past and has an own ticket or a rating; spending counts only with a ticket |
+| `recap-image.js` | Draws the picture to share (canvas, 1080×1920); spending appears only when switched on |
 | `event-editor.js` | Create/edit tour/festival modal, pill tags, concert blocks |
 | `catalogues.js` | Artist/venue catalogues, image upload |
 | `image-resize.js` | Shrinks images before the upload (`shrinkImage`); upload only through `uploadImage()` / `uploadArtistImg()` in `api.js` |
@@ -222,8 +226,9 @@ Spec: `plans/song-des-monats.md`. Only with an active login (`features.songs`, e
 ## Push (`push.py`)
 
 - Only with an active login. A subscription belongs to a row in `user_sessions`; `_active()` is the only query for devices to send to.
-- `notifications.push_pending` is the queue: set in the caller's transaction, the commit only wakes the thread. Dates and songs are sent 9–21 h (`Europe/Berlin`), news from people at once.
+- `notifications.push_pending` is the queue: set in the caller's transaction, the commit only wakes the thread. Dates, songs and reminders are sent 9–21 h (`Europe/Berlin`), news from people at once.
 - A new notification type needs an entry in `push.KINDS` and `push.describe()` (worded like `notifTitle()` in `notifications.js`).
+- Reminders (`reminders.py`): only concerts tagged `tickets`, only for accounts with a device. `due()` holds the rules and is checked again right before sending. Their notifications do not count for the limit in `create_notification()`. The songs are looked up while sending and never stored (terms of setlist.fm).
 - Endpoints come from clients: only hosts allowed by `is_push_service()`, no redirects. Never hold a DB session during a request, never log endpoints or keys.
 - `kp-push` in `localStorage` marks that the account wants push here. It is a personal key, so an account switch ends the old subscription.
 - Never change the secret `push_vapid`: all subscriptions would become useless.
@@ -243,9 +248,9 @@ Proxies `https://public-api.eventim.com` to dodge browser CORS. `_eventim_get()`
 CI (`.github/workflows/ci.yml`) runs on every push to `main` and on PRs across seven jobs:
 - **Lockfile, requirements.txt, versions**: `scripts/check_versions.py`, `uv lock --check`, export up to date
 - **Lint (ruff)**: `uv run ruff check` + `uv run ruff format --check`
-- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 1000 tests; 11 e2e tests deselected by default via `-m "not e2e"`
+- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 1034 tests; 12 e2e tests deselected by default via `-m "not e2e"`
 - **Typecheck (tsc)**: `npx tsc --noEmit` (uses `tsconfig.json`, `checkJs: true`)
-- **Tests (vitest)**: `npm test` — 497 tests across `static/js/*.test.js`
+- **Tests (vitest)**: `npm test` — 539 tests across `static/js/*.test.js`
 - **E2E (Playwright)**: `uv run pytest -m e2e` (chromium)
 - **Docker build**: builds and starts the image, checks health, `/login`, `/api/auth/status` and a clean stop
 

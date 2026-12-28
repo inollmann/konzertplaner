@@ -11,7 +11,7 @@
 // ══════════════════════════════════════════════════════════════════════
 
 import { state, getEvent } from './state.js';
-import { esc, parseDate, fmtDateShort, fmtDateLong, safeUrl } from './utils.js';
+import { esc, parseDate, fmtDateShort, fmtDateLong, safeUrl, localIso, daysBetween } from './utils.js';
 import { venueMapHtml } from './venue-map.js';
 import { openModal, closeModal, showAlert } from './ui.js';
 import { fetchAll, saveKv, apiCall, reloadEvents } from './api.js';
@@ -90,9 +90,10 @@ export function mergeNotifs(server, favourites) {
 /**
  * Überschrift einer Server-Benachrichtigung. Nicht HTML-escaped.
  * @param {any} n
+ * @param {string} [todayIso]
  * @returns {string}
  */
-export function notifTitle(n) {
+export function notifTitle(n, todayIso = localIso(new Date())) {
   const who = n.actor?.name || 'Ein gelöschtes Konto';
   switch (n.type) {
     case 'share': return `${who} hat ein Event mit dir geteilt`;
@@ -103,6 +104,12 @@ export function notifTitle(n) {
     case 'friend_accepted': return `${who} hat deine Freundschaftsanfrage angenommen`;
     case 'songs_ready': return `Die Songs des Monats ${monthOnly(n.month)} sind da`;
     case 'song_reminder': return `Wähle deinen Song für ${monthOnly(n.month)}`;
+    case 'concert_tomorrow': {
+      // Die Zeile bleibt länger stehen als einen Tag.
+      const days = n.event?.date ? daysBetween(todayIso, n.event.date) : -1;
+      return days === 1 ? 'Morgen geht’s los' : days === 0 ? 'Heute geht’s los' : 'Erinnerung an dein Konzert';
+    }
+    case 'rate_concert': return 'Wie war’s? Jetzt bewerten';
     case 'new_dates': return n.artist?.name || 'Neue Termine';
     default: return `Neuigkeit von ${who}`;
   }
@@ -110,6 +117,8 @@ export function notifTitle(n) {
 
 /** Kommt von der App, nicht von einer Person: `actor` ist leer. */
 const isSongNotif = n => n.type === 'songs_ready' || n.type === 'song_reminder';
+/** Symbol statt Avatar, wenn die Nachricht von der App kommt. */
+const APP_ICONS = { songs_ready: 'music', song_reminder: 'music', concert_tomorrow: 'calendar', rate_concert: 'star' };
 const isFriendNotif = n => n.type === 'friend_request' || n.type === 'friend_accepted' || isSongNotif(n);
 
 /** Zeile unter dem Titel einer Benachrichtigung zum Tab „Freunde“. */
@@ -150,7 +159,7 @@ function serverRowHtml(n) {
       <div class="notif-actions"><button type="button" class="btn-sm" data-notif-merge>Zusammenlegen</button></div>`;
   }
   return `<div class="notif-item notif-server ${n.read?'':'unread'}" data-notif-id="${esc(n.id)}" data-source="server">
-    ${isSongNotif(n) ? `<span class="notif-icon">${icon('music')}</span>` : avatarHtml(n.actor, { size: 32, decorative: true })}
+    ${APP_ICONS[n.type] ? `<span class="notif-icon">${icon(APP_ICONS[n.type])}</span>` : avatarHtml(n.actor, { size: 32, decorative: true })}
     <div class="notif-body">
       <button class="unstyled notif-open" type="button">
         <span class="notif-artist">${esc(notifTitle(n))}</span>
@@ -197,7 +206,7 @@ export function renderNotifPanel() {
   const rows = mergeNotifs(state.serverNotifs, state.notifications);
   el.innerHTML = rows.length
     ? rows.map(({ source, n }) => (source === 'fav' ? favRowHtml(n) : n.type === 'new_dates' ? newDatesRowHtml(n) : serverRowHtml(n))).join('')
-    : `<div class="empty-state"><div class="icon">${icon('bell')}</div><h3>Keine Benachrichtigungen</h3><p>Geteilte Events, Ticket-Anfragen, Freundschaftsanfragen und neue Termine gefolgter Artists erscheinen hier.</p></div>`;
+    : `<div class="empty-state"><div class="icon">${icon('bell')}</div><h3>Keine Benachrichtigungen</h3><p>Geteilte Events, Ticket-Anfragen, Freundschaftsanfragen, Erinnerungen und neue Termine gefolgter Artists erscheinen hier.</p></div>`;
 }
 
 function onPanelClick(e) {
