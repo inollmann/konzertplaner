@@ -48,6 +48,14 @@ export const NEWS = [
       + 'Auf iPhone und iPad geht das nur, wenn die App auf dem Home-Bildschirm liegt.',
   },
   {
+    id: 'calendar',
+    feature: 'calendar',
+    icon: 'calendar',
+    title: 'Kalender-Abo',
+    text: 'Deine Konzerte erscheinen jetzt auch im Kalender auf deinem Handy und bleiben dort von selbst aktuell.\n'
+      + 'Erstelle dafür unter „Mein Konto“ einen Abo-Link und füge ihn in deiner Kalender-App hinzu.',
+  },
+  {
     id: 'recap',
     when: () => recapYears().length > 0,
     icon: 'star',
