@@ -21,6 +21,14 @@
   --checker-base:  #1a1a1a;
   --checker-sq:    #2a2a2a;
   --btn-text:      #000;
+  /* Bühnen im Spielplan: auch bei Rot-Grün-Schwäche unterscheidbar, Abstand zu --festival und --watch-color */
+  --stage-1:       #2275e8;
+  --stage-2:       #e5df00;
+  --stage-3:       #a74cc1;
+  --stage-4:       #19fdb0;
+  --stage-5:       #d24011;
+  --stage-6:       #188d7c;
+  --stage-7:       #c7b8ff;
 
   /* ── Radius ── */
   --radius-sm:   4px;
@@ -121,6 +129,13 @@
   --checker-base:  #fff;
   --checker-sq:    #ccc;
   --btn-text:      #fff;
+  --stage-1:       #103baf;
+  --stage-2:       #6b7f09;
+  --stage-3:       #780482;
+  --stage-4:       #055b10;
+  --stage-5:       #9e2418;
+  --stage-6:       #098777;
+  --stage-7:       #8c65e8;
 }
 
 @media (max-width: 640px) {
@@ -2411,6 +2426,7 @@ input.search-input::placeholder { color: var(--muted); }
 .schedule-own ul:not(.schedule-conflicts) li { padding: var(--space-2) 0; overflow-wrap: anywhere; }
 .schedule-own-time { display: inline-block; min-width: 92px; font-variant-numeric: tabular-nums; }
 .schedule-own-stage { color: var(--muted); font-size: var(--text-sm); }
+.schedule-own-stage::before { content: ''; display: inline-block; width: 8px; height: 8px; margin: 0 var(--space-2) 0 var(--space-1); border-radius: var(--radius-full); background: var(--stage); }
 .schedule-own .schedule-conflicts { margin-top: var(--space-4); }
 :is(.schedule-conflicts, .schedule-review) {
   padding: var(--space-4) var(--space-6); border: 1px solid color-mix(in srgb, var(--watch-color) 40%, transparent); border-radius: var(--radius-md);
@@ -2436,9 +2452,20 @@ input.search-input::placeholder { color: var(--muted); }
 .schedule-table li { position: absolute; left: 0; right: 0; }
 .schedule-act {
   position: relative; display: flex; flex-direction: column; justify-content: center; width: 100%; height: 100%; min-width: 0; overflow: hidden;
-  padding: var(--space-2) var(--space-5); background: var(--surface3); border: 1px solid transparent; border-radius: var(--radius-sm);
+  padding: var(--space-2) var(--space-5) var(--space-2) 14px; background: var(--surface3); border: 1px solid transparent; border-radius: var(--radius-sm);
   color: var(--text); font: inherit; line-height: 1.25; text-align: left; cursor: pointer; transition: background var(--dur-fast), border-color var(--dur-fast), var(--press);
 }
+/* Bühnenfarbe als Balken: Der Rahmen gehört der eigenen Auswahl und Überschneidungen. */
+.stage-1 { --stage: var(--stage-1); }
+.stage-2 { --stage: var(--stage-2); }
+.stage-3 { --stage: var(--stage-3); }
+.stage-4 { --stage: var(--stage-4); }
+.stage-5 { --stage: var(--stage-5); }
+.stage-6 { --stage: var(--stage-6); }
+.stage-7 { --stage: var(--stage-7); }
+.stage-none { --stage: var(--muted); }
+.schedule-act::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 6px; background: var(--stage); }
+.schedule-table h3 { border-bottom: 3px solid var(--stage); }
 .schedule-act:hover { border-color: var(--muted); }
 .schedule-act[aria-pressed="true"] { padding-right: 26px; border-color: var(--festival); background: color-mix(in srgb, var(--festival) 22%, var(--surface)); }
 .schedule-act.is-clash { border-color: var(--watch-color); }
@@ -2447,6 +2474,7 @@ input.search-input::placeholder { color: var(--muted); }
 .schedule-table .schedule-band { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .schedule-meta { display: flex; gap: var(--space-4); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .schedule-act[aria-pressed="true"] .schedule-meta { color: var(--text); }
+.schedule-list .schedule-stage { color: var(--text); }
 .schedule-table .schedule-stage { display: none; }
 .schedule-clash { font-size: 12px; font-weight: 600; color: var(--watch-color); }
 .schedule-table .schedule-clash { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

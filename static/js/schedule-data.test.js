@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { applyImport, byTime, conflicts, currentDay, keepIds, minutes, missing, spans, stagesOf, toClock } from './schedule-data.js';
+import { applyImport, byTime, conflicts, currentDay, keepIds, minutes, missing, spans, stageColors, stagesOf, toClock } from './schedule-data.js';
 
 const act = (id, start, end, extra = {}) => ({ id, day: '2026-06-05', stage: 'A', band: id, start, end, ...extra });
 
@@ -35,6 +35,17 @@ describe('conflicts', () => {
   it('finds overlaps among the picks, not seamless changes or other days', () => {
     expect(conflicts(acts, ['a', 'b', 'c', 'd']).map(x => [x.a.id, x.b.id, x.from, x.to])).toEqual([['a', 'b', 1440, 1455]]);
     expect(conflicts(acts, ['a', 'c', 'gone'])).toEqual([]);
+  });
+});
+
+describe('stage colors', () => {
+  it('gives a stage the same color on every day', () => {
+    const colorOf = stageColors([{ stage: 'Utopia' }, { stage: '' }, { stage: 'Orbit' }, { stage: 'Utopia' }]);
+    expect(['Utopia', 'Orbit'].map(colorOf)).toEqual(['stage-1', 'stage-2']);
+  });
+  it('stays neutral without a stage and when the colors run out', () => {
+    const colorOf = stageColors(Array.from({ length: 8 }, (_, i) => ({ stage: `S${i + 1}` })));
+    expect(['S7', 'S8', '', 'unknown'].map(colorOf)).toEqual(['stage-7', 'stage-none', 'stage-none', 'stage-none']);
   });
 });
 

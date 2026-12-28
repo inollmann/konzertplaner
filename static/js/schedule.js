@@ -11,7 +11,7 @@ import { esc, favouriteCheck, fmtDateShort, jsArg, localIso } from './utils.js';
 import { openModal, closeModal } from './ui.js';
 import { apiCall, handleEventError, replaceEvent } from './api.js';
 import { icon } from './icons.js';
-import { byTime, clock, conflicts, currentDay, daysOf, spans, stagesOf } from './schedule-data.js';
+import { byTime, clock, conflicts, currentDay, daysOf, spans, stageColors, stagesOf } from './schedule-data.js';
 
 const $ = id => document.getElementById(id);
 const NARROW = '(max-width: 640px)';
@@ -80,9 +80,9 @@ export function scheduleHtml(ev) {
   }
   const picks = picksOf(ev);
   const chosen = byTime(acts.filter(a => picks.includes(a.id)));
-  const days = daysOf(acts);
+  const days = daysOf(acts), colorOf = stageColors(acts);
   const lists = daysOf(chosen).map(day => `${days.length > 1 ? `<div class="schedule-own-day">${esc(dayLabel(day))}</div>` : ''}
-    <ul>${chosen.filter(a => a.day === day).map(a => `<li><span class="schedule-own-time">${esc(timeText(a))}</span> <b>${esc(a.band)}</b> <span class="schedule-own-stage">${esc(stageText(a))}</span></li>`).join('')}</ul>`).join('');
+    <ul>${chosen.filter(a => a.day === day).map(a => `<li><span class="schedule-own-time">${esc(timeText(a))}</span> <b>${esc(a.band)}</b> <span class="schedule-own-stage ${colorOf(a.stage)}">${esc(stageText(a))}</span></li>`).join('')}</ul>`).join('');
   return `<div class="detail-schedule">
     <span class="detail-people-text">${icon('list')} Spielplan${chosen.length ? ' · deine Auswahl' : ''}</span>
     <button type="button" class="btn-sm" onclick="openSchedule(${jsArg(ev.id)})">Spielplan öffnen</button>
@@ -142,19 +142,20 @@ function draw() {
   $('schedule-conflicts').innerHTML = conflictsHtml(clashes, false);
   const acts = ev.schedule.filter(a => a.day === _open.day);
   const isFav = favouriteCheck(state.artists);
-  const button = act => actButton(act, { picked: picks.includes(act.id), clashes, isFav });
-  $('schedule-body').innerHTML = window.matchMedia?.(NARROW).matches ? listHtml(acts, button) : tableHtml(acts, button);
+  const colorOf = stageColors(ev.schedule);
+  const button = act => actButton(act, { picked: picks.includes(act.id), clashes, isFav, color: colorOf(act.stage) });
+  $('schedule-body').innerHTML = window.matchMedia?.(NARROW).matches ? listHtml(acts, button) : tableHtml(acts, button, colorOf);
 
   const [key, value] = focus.act ? ['act', focus.act] : ['day', focus.day];
   if (value) /** @type {any} */ ([...document.querySelectorAll(`#schedule-modal [data-${key}]`)].find((/** @type {any} */ b) => b.dataset[key] === value))?.focus({ preventScroll: true });
 }
 
-function actButton(act, { picked, clashes, isFav }) {
+function actButton(act, { picked, clashes, isFav, color }) {
   const others = clashes.flatMap(({ a, b }) => (a.id === act.id ? [b.band] : b.id === act.id ? [a.band] : []));
   const clash = others.length ? `Überschneidung mit ${others.join(', ')}` : '';
   const fav = isFav(act.band);
   const label = [act.band, act.end ? `${act.start} bis ${act.end} Uhr` : `ab ${act.start} Uhr`, stageText(act), fav ? 'in deinen Favoriten' : '', clash].filter(Boolean).join(', ');
-  return `<button type="button" class="schedule-act${clash ? ' is-clash' : ''}" data-act="${esc(act.id)}" aria-pressed="${picked}" aria-label="${esc(label)}" title="${esc([act.band, timeText(act), clash].filter(Boolean).join(' · '))}">
+  return `<button type="button" class="schedule-act ${color}${clash ? ' is-clash' : ''}" data-act="${esc(act.id)}" aria-pressed="${picked}" aria-label="${esc(label)}" title="${esc([act.band, timeText(act), clash].filter(Boolean).join(' · '))}">
     <span class="schedule-band${fav ? ' is-fav' : ''}">${esc(act.band)}</span>
     <span class="schedule-meta"><span>${esc(timeText(act))}</span><span class="schedule-stage">${esc(stageText(act))}</span></span>
     ${clash ? `<span class="schedule-clash">${esc(clash)}</span>` : ''}
@@ -168,7 +169,7 @@ function listHtml(acts, button) {
 }
 
 /** Eine Spalte je Bühne, die Höhe entspricht der Zeit. */
-function tableHtml(acts, button) {
+function tableHtml(acts, button, colorOf) {
   const times = spans(acts);
   const all = [...times.values()];
   const first = Math.floor(Math.min(...all.map(t => t.from)) / 60) * 60;
@@ -179,7 +180,7 @@ function tableHtml(acts, button) {
   return `<div class="schedule-table" style="--stages:${stages.length};--hour:${60 * PX}px">
     <div class="schedule-axis" aria-hidden="true" style="height:${y(last)}px">${hours.map(t => `<span style="top:${y(t)}px">${clock(t)}</span>`).join('')}</div>
     ${stages.map(stage => `<section aria-label="${esc(stage || 'Bühne offen')}">
-      <h3>${esc(stage || 'Bühne offen')}</h3>
+      <h3 class="${colorOf(stage)}">${esc(stage || 'Bühne offen')}</h3>
       <ul style="height:${y(last)}px">${byTime(acts.filter(a => a.stage === stage)).map(a => {
     const t = times.get(a.id);
     return `<li style="top:${y(t.from)}px;height:${Math.max(y(t.to) - y(t.from) - 2, 20)}px"${t.to - t.from < 35 ? ' class="is-short"' : ''}>${button(a)}</li>`;

@@ -67,8 +67,10 @@ describe('schedule window', () => {
     expect([...document.querySelectorAll('#schedule-body h3')].map(h => h.textContent)).toEqual(['Utopia', 'Orbit']);
     expect(actBtn('a').getAttribute('aria-label')).toBe('Finch, 17:00 bis 18:00 Uhr, Utopia, in deinen Favoriten');
     expect(document.querySelector('#schedule-body img')).toBe(null);
+    expect([actBtn('a').classList.contains('stage-1'), actBtn('b').classList.contains('stage-2')]).toEqual([true, true]);
     document.querySelector(`[data-day="${D2}"]`).click();
     expect(actBtn('a')).toBe(null);
+    expect(actBtn('c').classList.contains('stage-1')).toBe(true);
     expect(actBtn('c').getAttribute('aria-label')).toContain('ab 00:30 Uhr');
   });
 

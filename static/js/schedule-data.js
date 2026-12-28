@@ -55,6 +55,24 @@ export const daysOf = acts => [...new Set(acts.map(a => a.day))].sort();
 /** Bühnen in der Reihenfolge, in der sie im Plan stehen. @param {{stage: string}[]} acts */
 export const stagesOf = acts => [...new Set(acts.map(a => a.stage))];
 
+/** So viele Bühnenfarben gibt es: `--stage-1` bis `--stage-7` in style.css. */
+const STAGE_COLORS = 7;
+
+/**
+ * CSS-Klasse mit der Farbe jeder Bühne. Mit allen Tagen aufrufen, damit eine Bühne an jedem
+ * Tag dieselbe hat. Ohne Bühne und ab der achten bleibt es neutral: Eine doppelt
+ * vergebene Farbe würde zwei Bühnen verwechseln.
+ * @param {{stage: string}[]} acts ganzer Spielplan
+ * @returns {(stage: string) => string}
+ */
+export function stageColors(acts) {
+  const stages = stagesOf(acts).filter(Boolean);
+  return stage => {
+    const i = stages.indexOf(stage);
+    return i >= 0 && i < STAGE_COLORS ? `stage-${i + 1}` : 'stage-none';
+  };
+}
+
 /** Nach Tag und Beginn, bei gleichem Beginn in der Reihenfolge der Bühnen. @template {Act} T @param {T[]} acts @returns {T[]} */
 export function byTime(acts) {
   const stages = stagesOf(acts);
