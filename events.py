@@ -17,6 +17,7 @@ from sqlmodel import Session, select
 
 import catalogue
 import db
+import tickets
 from catalogue import Names, name_key
 from concert import Concert, Event, Festival, Tour
 from models import (
@@ -30,6 +31,7 @@ from models import (
     PushSubscription,
     SongHeard,
     SongPick,
+    TicketFile,
     TicketRequest,
     User,
     UserInvite,
@@ -94,6 +96,8 @@ def _load_events(s: Session, user_id: str, eid: str | None = None) -> list[Event
         if req.from_user in people and req.to_user in people:
             requests[req.event_id].append(_request_json(req, people, user_id))
 
+    own_tickets = tickets.load_tickets(s, user_id, eid)
+
     events = []
     for row, note, friends_hidden in rows:
         ev = db.row_to_event(row, tags[row.id, user_id])
@@ -110,6 +114,7 @@ def _load_events(s: Session, user_id: str, eid: str | None = None) -> list[Event
             "members": [people[uid] for uid in members[row.id]],
             "attendees": attendees,
             "requests": requests[row.id],
+            "tickets": own_tickets.get(row.id, {}),
         }
         events.append(ev)
 
@@ -145,12 +150,16 @@ def _request_json(req: TicketRequest, people: dict[str, dict], user_id: str) -> 
 
 def event_json(ev: Event) -> dict:
     meta = dict(ev.meta)
-    attendees = meta.pop("attendees")
+    attendees, own_tickets = meta.pop("attendees"), dict(meta.pop("tickets"))
     result = {**ev.to_dict(), **meta}
     if isinstance(ev, Festival):
         result["attendees"] = attendees.get("", [])
+        result["ticket"] = own_tickets.pop("", None)
     for concert in result.get("concerts", []):
         concert["attendees"] = attendees.get(concert["id"], [])
+        concert["ticket"] = own_tickets.pop(concert["id"], None)
+    # Files of concerts that somebody removed: only their owner deletes them.
+    result["lost_tickets"] = [t for t in own_tickets.values() if t["files"]]
     return result
 
 
@@ -264,6 +273,7 @@ def update_event(eid: str, user_id: str, data: dict) -> Event:
         if data.get("rev") is not None and data["rev"] != ev.meta["rev"]:
             raise ApiError(409, "Das Event wurde inzwischen geändert. Bitte neu laden.")
         old_images, old_acts = db.event_images(ev), catalogue.act_names(ev)
+        old_targets = list(_own_tags(ev))
         ev = event_from_payload(data, ev)
         # Images already on the event may have been uploaded by somebody else.
         db.require_images(s, user_id, db.event_images(ev) - old_images)
@@ -274,6 +284,7 @@ def update_event(eid: str, user_id: str, data: dict) -> Event:
             _set_personal(s, eid, user_id, **personal)
         _save_tags(s, ev, user_id)
         _drop_removed_concerts(s, ev)
+        tickets.follow_concerts(s, eid, old_targets, _own_tags(ev))
         return _reload_event(s, eid, user_id)
 
 
@@ -319,6 +330,22 @@ def set_event_note(eid: str, user_id: str, note: str) -> Event:
         return _reload_event(s, eid, user_id)
 
 
+def set_ticket(eid: str, user_id: str, concert_id: str | None, status: str, place: str) -> Event:
+    """Note whether the own ticket is there and where. Like the tags, this does not
+    change `rev`."""
+    with db.write_session() as s:
+        _find_target(_require_event(s, eid, user_id), concert_id)
+        tickets.save_ticket(s, eid, user_id, concert_id or "", status, place)
+        return _reload_event(s, eid, user_id)
+
+
+def add_ticket_file(eid: str, user_id: str, concert_id: str | None, file: TicketFile) -> Event:
+    with db.write_session() as s:
+        _find_target(_require_event(s, eid, user_id), concert_id)
+        tickets.add_file(s, eid, user_id, concert_id or "", file)
+        return _reload_event(s, eid, user_id)
+
+
 # ── Members ───────────────────────────────────────────────────────────────────
 
 
@@ -352,6 +379,7 @@ def _leave(s: Session, eid: str, user_id: str) -> None:
     """End a membership. The last member takes the event with them."""
     for model in (EventMember, EventTag):
         s.execute(delete(model).where(model.event_id == eid, model.user_id == user_id))
+    tickets.delete_tickets(s, user_id, eid)
     db.edit_ratings(s, lambda ratings: ratings.pop(eid, None), user_id)
     if not s.exec(select(EventMember.user_id).where(EventMember.event_id == eid)).first():
         for model in (EventTag, TicketRequest, Notification):
@@ -389,6 +417,7 @@ def delete_user(user_id: str, acting_id: str) -> None:
         _delete_requests(
             s, or_(TicketRequest.from_user == user_id, TicketRequest.to_user == user_id)
         )
+        tickets.delete_tickets(s, user_id)
         for model in (
             EventTag,
             Notification,
@@ -636,6 +665,7 @@ def _merge(s: Session, target_id: str, source_id: str, user_id: str) -> None:
             ratings[target_id] = own | {act: v for act, v in into.items() if v is not None}
 
     db.edit_ratings(s, move_ratings, user_id)
+    tickets.move_tickets(s, source_id, target_id, moved, user_id)
     if len(source.meta["members"]) == 1:
         _move_requests(s, source_id, target_id, moved)
     _leave(s, source_id, user_id)

@@ -61,6 +61,8 @@ def browser(_pw):
 def page(browser, live_server):
     """Fresh browser page per test (new context = no localStorage/cookies)."""
     context = browser.new_context()
+    # The popup about new features would cover the page.
+    context.route("**/api/kv/news", lambda route: route.fulfill(status=503, json={}))
     p = context.new_page()
     p.set_default_navigation_timeout(15000)
     yield p

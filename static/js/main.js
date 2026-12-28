@@ -34,6 +34,8 @@ import { loadNotifications, pollNotifications, startNotifPolling } from './notif
 import { syncPush, takePushTarget } from './push.js';
 import { updateAllFilterVisuals } from './filters.js';
 import { showNews } from './news.js';
+import { openOfflineTickets } from './tickets.js';
+import { syncOfflineTickets } from './ticket-offline.js';
 import './globals.js';
 
 // ── Boot: theme + initial load ──────────────────────────────────────────
@@ -56,6 +58,7 @@ async function boot() {
     await fetchAll();
   } catch (err) {
     console.error('Start fehlgeschlagen:', err);
+    if (await openOfflineTickets()) return; // am Einlass ohne Netz
     showAlert('Deine Daten konnten nicht geladen werden. Prüfe die Verbindung und lade die Seite neu.', 'Fehler');
     return;
   }
@@ -63,6 +66,7 @@ async function boot() {
   renderList();
   renderCalendar();
   renderRoad();
+  syncOfflineTickets();
   loadNotifications();
   startNotifPolling();
   syncPush();
@@ -119,6 +123,7 @@ window.addEventListener('listviewchange', () => {
 });
 
 window.addEventListener('datachange', () => {
+  syncOfflineTickets();
   renderList();
   renderCalendar();
   renderRoad();
@@ -186,6 +191,7 @@ document.addEventListener('keydown', e => {
    'notif-event-modal', 'stats-modal', 'backup-modal', 'location-modal',
    // 'profile-modal' fehlt absichtlich: der Name ist Pflicht.
    'account-modal', 'users-modal', 'storage-modal', 'share-modal', 'ticket-modal', 'note-modal',
+   'my-ticket-modal', 'my-tickets-modal',
    'merge-modal', 'friend-event-modal', 'alert-dialog', 'confirm-dialog',
   ].forEach(id => window.closeModal?.(id));
   window.closeSearchPanel?.();

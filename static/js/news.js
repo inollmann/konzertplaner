@@ -45,6 +45,13 @@ export const NEWS = [
       + 'Schalte es unter „Mein Konto“ auf jedem Gerät ein, auf dem du es möchtest, und wähle aus, was dich interessiert.\n'
       + 'Auf iPhone und iPad geht das nur, wenn die App auf dem Home-Bildschirm liegt.',
   },
+  {
+    id: 'tickets',
+    icon: 'ticket',
+    title: 'Meine Tickets',
+    text: 'Ist das Papierticket schon da, und wo liegt es? Halte es beim Termin fest und fotografiere es für deine Sammlung.\n'
+      + 'Gibt es ein PDF oder einen QR-Code, kannst du ihn für den Einlass dazulegen. Alles zusammen findest du im Menü unter „Meine Tickets“, und nur du siehst es.',
+  },
 ];
 
 /** Stand vom Server und die gerade gezeigten Einträge. */

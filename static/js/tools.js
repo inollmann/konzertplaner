@@ -24,9 +24,10 @@ import { esc, localIso, parseDate, fmtDateShort, fmtPrice, dlBlob, eventLatestDa
 import { openModal, closeModal, closeDrawer } from './ui.js';
 import { fetchAll, saveKv, apiCall, ApiError, withServerRatings } from './api.js';
 import {
-  artistGaps, BACKUP_VERSION, CatalogueNames, eachLimited, embeddedImage, EVENT_IMAGES,
-  imageIds, importSummary, mapRatings, matchEvents, nameKey, portableEvent, readBackup,
+  artistGaps, BACKUP_VERSION, backupTickets, CatalogueNames, eachLimited, embeddedImage, EVENT_IMAGES,
+  imageIds, importSummary, mapRatings, matchEvents, nameKey, portableEvent, readBackup, ticketBlob, ticketTarget,
 } from './backup.js';
+import { ticketFileUrl } from './ticket-offline.js';
 import { loadTheme } from './theme.js';
 import { updateNotifBadge } from './notifications.js';
 import { icon } from './icons.js';
@@ -121,6 +122,20 @@ export async function exportBackup() {
       backupStatus(`Bilder werden geladen: ${++done} von ${ids.length} …`, 'busy');
     });
 
+    const tickets = events.flatMap(backupTickets);
+    for (const ticket of tickets) {
+      backupStatus('Tickets werden geladen …', 'busy');
+      const files = [];
+      for (const { id, ...file } of ticket.files) {
+        try {
+          const r = await fetch(ticketFileUrl(id));
+          if (!r.ok) throw new Error(String(r.status));
+          files.push({ ...file, data: await toBase64(await r.blob()) });
+        } catch { missing++; }
+      }
+      ticket.files = files;
+    }
+
     const backup = {
       version: BACKUP_VERSION,
       exported: new Date().toISOString(),
@@ -136,6 +151,7 @@ export async function exportBackup() {
       ratings: state.ratings,
       notifications: state.notifications,
       images,
+      tickets,
     };
 
     dlBlob(
@@ -145,7 +161,7 @@ export async function exportBackup() {
     );
 
     if (missing) {
-      backupStatus(`Backup heruntergeladen, aber ${missing === 1 ? '1 Bild konnte' : missing + ' Bilder konnten'} nicht geladen werden und ${missing === 1 ? 'fehlt' : 'fehlen'} darin.`, 'error');
+      backupStatus(`Backup heruntergeladen, aber ${missing === 1 ? '1 Datei konnte' : missing + ' Dateien konnten'} nicht geladen werden und ${missing === 1 ? 'fehlt' : 'fehlen'} darin.`, 'error');
     } else backupStatus('Backup erfolgreich heruntergeladen', 'ok');
   });
 }
@@ -247,7 +263,7 @@ async function importCatalogue(backup, resolveImages, result) {
   return names;
 }
 
-const newResult = () => ({ imported: 0, skipped: 0, rejected: 0, withoutImages: 0, catalogue: 0, ratingsFailed: false });
+const newResult = () => ({ imported: 0, skipped: 0, rejected: 0, withoutImages: 0, catalogue: 0, tickets: 0, ratingsFailed: false });
 
 /**
  * Events anlegen, die noch nicht in der eigenen Liste stehen.
@@ -303,6 +319,47 @@ async function importEvents(backup, names, resolveImages, result) {
   return ids;
 }
 
+/**
+ * Eigene Tickets übernehmen. Ein schon festgehaltener Stand bleibt, und was
+ * schon hochgeladen ist, kommt nicht doppelt.
+ * @param {ReturnType<typeof readBackup>} backup
+ * @param {Map<string, string>} ids alte Event-ID → ID auf diesem Server
+ * @param {CatalogueNames} names
+ * @param {ReturnType<typeof newResult>} result
+ */
+async function importTickets(backup, ids, names, result) {
+  if (!backup.tickets.length) return;
+  const sources = new Map(backup.events.map(e => [e.id, e]));
+  const own = new Map((await apiCall('/api/events')).map(e => [e.id, e]));
+  const fileKey = f => JSON.stringify([f.kind, f.name || '', f.size]);
+  for (const [i, ticket] of backup.tickets.entries()) {
+    backupStatus(`Tickets werden importiert: ${i + 1} von ${backup.tickets.length} …`, 'busy');
+    const ev = own.get(ids.get(ticket.event));
+    const target = ev && ticketTarget(sources.get(ticket.event), ev, ticket.concert, names);
+    if (!target) { result.tickets++; continue; }
+    const url = `/api/events/${encodeURIComponent(ev.id)}`;
+    const concert_id = target === ev ? '' : target.id;
+    let whole = true;
+    try {
+      if (ticket.status && !target.ticket?.status) {
+        await apiCall(`${url}/ticket`, 'PUT', { concert_id, status: ticket.status, place: ticket.place });
+      }
+    } catch (err) { stopIfOffline(err); whole = false; }
+    const present = new Set((target.ticket?.files || []).map(fileKey));
+    for (const file of ticket.files) {
+      const blob = ticketBlob(file);
+      if (!blob) { whole = false; continue; }
+      if (present.has(fileKey({ ...file, size: blob.size }))) continue;
+      const form = new FormData();
+      form.append('file', blob, file.name || 'ticket');
+      form.append('kind', file.kind);
+      form.append('concert_id', concert_id);
+      try { await apiCall(`${url}/ticket-files`, 'POST', form); } catch (err) { stopIfOffline(err); whole = false; }
+    }
+    if (!whole) result.tickets++;
+  }
+}
+
 /** Ort, Design und Meldungen aus dem Backup übernehmen. @param {ReturnType<typeof readBackup>} backup */
 function importSettings({ settings, notifications }) {
   if (settings.location) {
@@ -344,6 +401,7 @@ export async function importBackup(input) {
     try {
       const names = await importCatalogue(backup, resolveImages, result);
       const ids = await importEvents(backup, names, resolveImages, result);
+      await importTickets(backup, ids, names, result);
       const ratings = mapRatings(backup.ratings, ids);
       if (Object.keys(ratings).length) {
         // Sendet erst ausstehende eigene Bewertungen und übernimmt danach den Serverstand.

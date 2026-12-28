@@ -7,6 +7,7 @@
 // ══════════════════════════════════════════════════════════════════════
 
 import { state } from './state.js';
+import { clearOfflineTickets } from './ticket-offline.js';
 
 const USER_KEY = 'kp-user';
 /** Nach dem Abmelden: gehört niemandem, auch nicht dem Admin. */
@@ -22,6 +23,7 @@ function readLocal(key, fallback) {
 /** Persönliche Schlüssel und den zugehörigen State löschen. */
 export function clearPersonalData() {
   PERSONAL_KEYS.forEach(k => localStorage.removeItem(k));
+  clearOfflineTickets();
   loadPersonalState();
   state.favCardState = {};
   state.favSelectedId = null;

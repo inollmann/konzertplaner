@@ -52,7 +52,7 @@ export function imageIds(events, artists) {
 /**
  * Backup-Datei prüfen und auf die Form der aktuellen Version bringen.
  * @param {any} data
- * @returns {{events: any[], artists: any[], venues: any[], images: Record<string, any>, ratings: any, settings: any, notifications: any[] | null}}
+ * @returns {{events: any[], artists: any[], venues: any[], images: Record<string, any>, ratings: any, settings: any, notifications: any[] | null, tickets: any[]}}
  */
 export function readBackup(data) {
   if (!isObject(data) || !data.version || !Array.isArray(data.events)) {
@@ -71,6 +71,9 @@ export function readBackup(data) {
     ratings: isObject(data.ratings) ? data.ratings : {},
     settings: isObject(data.settings) ? data.settings : {},
     notifications: Array.isArray(data.notifications) ? data.notifications : null,
+    tickets: list(data.tickets).filter(t => isObject(t) && text(t.event)).map(t => ({
+      event: t.event, concert: text(t.concert), status: text(t.status), place: text(t.place), files: list(t.files).filter(isObject),
+    })),
   };
 }
 
@@ -87,6 +90,48 @@ export function embeddedImage(images, id) {
     const bytes = Uint8Array.from(atob(img.data), c => c.charCodeAt(0));
     return { blob: new Blob([bytes], { type: img.mime }), filename: `backup.${IMAGE_EXT[img.mime]}` };
   } catch { return null; }
+}
+
+// ── Eigene Tickets ────────────────────────────────────────────────────
+
+/**
+ * Hinterlegte Tickets eines Events, noch ohne Inhalt der Dateien. Dateien zu
+ * entfernten Terminen kommen zum ersten, den es noch gibt.
+ * @param {any} ev Event vom Server
+ * @returns {{event: string, concert: string, status: string, place: string, files: any[]}[]}
+ */
+export function backupTickets(ev) {
+  const targets = ev.event_type === 'festival' ? [{ id: '', ticket: ev.ticket }] : list(ev.concerts);
+  const lost = list(ev.lost_tickets).flatMap(t => t.files);
+  return targets.map((c, i) => ({
+    event: ev.id, concert: c.id, status: c.ticket?.status || '', place: c.ticket?.place || '',
+    files: [...(c.ticket?.files || []), ...(i ? [] : lost)],
+  })).filter(t => t.status || t.files.length);
+}
+
+/**
+ * Termin auf diesem Server zu einem Termin aus dem Backup: derselbe, sonst der
+ * mit gleichem Datum und Ort.
+ * @param {any} source Event aus dem Backup
+ * @param {any} own Event vom Server
+ * @param {string} concertId leer beim Festival
+ * @param {CatalogueNames} names
+ * @returns {any|null} Konzert oder Festival
+ */
+export function ticketTarget(source, own, concertId, names) {
+  if (!concertId) return own.event_type === 'festival' ? own : null;
+  const concerts = list(own.concerts);
+  const same = concerts.find(c => c.id === concertId);
+  if (same) return same;
+  const old = list(source.concerts).find(c => c.id === concertId);
+  const key = (c, n) => JSON.stringify([text(c.date), ...n.placeKey(c.venue, c.city)]);
+  return (old && concerts.find(c => key(c, new CatalogueNames()) === key(old, names))) || null;
+}
+
+/** Eingebettete Ticketdatei, `null` wenn sie unbrauchbar ist. @param {any} file @returns {Blob|null} */
+export function ticketBlob(file) {
+  if (!text(file.data)) return null;
+  try { return new Blob([Uint8Array.from(atob(file.data), c => c.charCodeAt(0))], { type: text(file.mime) }); } catch { return null; }
 }
 
 // ── Vorhandene Events erkennen ────────────────────────────────────────
@@ -245,7 +290,7 @@ export async function eachLimited(items, limit, fn) {
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 /**
- * @param {{imported: number, skipped: number, rejected: number, withoutImages: number, catalogue: number, ratingsFailed: boolean}} r
+ * @param {{imported: number, skipped: number, rejected: number, withoutImages: number, catalogue: number, tickets?: number, ratingsFailed: boolean}} r
  * @returns {{text: string, ok: boolean}}
  */
 export function importSummary(r) {
@@ -255,10 +300,11 @@ export function importSummary(r) {
     r.rejected && `${count(r.rejected, 'Event', 'Events')} abgelehnt`,
     r.catalogue && `${count(r.catalogue, 'Künstler oder Venue', 'Künstler oder Venues')} abgelehnt`,
     r.withoutImages && `${count(r.withoutImages, 'Eintrag', 'Einträge')} ohne vollständige Bilder`,
+    r.tickets && `${count(r.tickets, 'Ticket', 'Tickets')} nicht vollständig übernommen`,
     r.ratingsFailed && 'Bewertungen konnten nicht gespeichert werden, bitte erneut importieren',
   ].filter(Boolean);
   return {
     text: `Backup eingelesen: ${parts.join(', ')}.`,
-    ok: !(r.rejected || r.catalogue || r.withoutImages || r.ratingsFailed),
+    ok: !(r.rejected || r.catalogue || r.withoutImages || r.tickets || r.ratingsFailed),
   };
 }

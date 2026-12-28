@@ -42,6 +42,7 @@ The available project skills are stored in `.agents/skills`.
 - `concert.py` — data models: `Event` base → `Tour` (N concerts) and `Festival` (single date/venue); `Concert`, `Artist`, `Venue` catalogue models. All have `to_dict`/`from_dict`. Used as API DTOs.
 - `db.py` — Database layer: SQLModel engine (`_make_engine()` adapts to SQLite vs. server DBs; SQLite gets `check_same_thread=False` + WAL/foreign-keys pragmas), sessions, row↔domain mappers, images, kv/ratings, accounts and their display names. `write_session()` wraps every check-then-write (all of them run one after another).
 - `events.py` — everything that depends on being a member of an event: CRUD, tags, notes, members, ticket requests, notifications, merging duplicate events, deleting accounts.
+- `tickets.py` — the own ticket of a concert: status and place of the paper ticket, photos, PDF/QR code (see "Own tickets" below).
 - `friends.py` — mutual friendships (request/accept/decline/remove) and the friends' feed `GET /api/friends/feed`.
 - `setlists.py` — played and expected setlists from setlist.fm, song lengths from MusicBrainz (see "Setlists" below).
 - `songs.py` — song of the month: matching the YouTube video, picks, visibility for friends (see "Song of the month" below).
@@ -54,7 +55,7 @@ The available project skills are stored in `.agents/skills`.
 - `catalogue.py` — artists and venues without duplicates. `Names` is the pure matching part; `canonicalise()` runs on every event write.
 - `geocoding.py` — coordinates of venues (`venues.lat/lon/geo_source`) and cities (`city_locations`), shared by all accounts. The only place that asks Nominatim, never the browser (1 request per 1.1 s, at most 2 waiting threads, otherwise 429). "Not found" is kept for 30 days, failures are not. `geo_source = 'removed'`: marker deleted by hand, never searched again. Merging prefers `manual`; a new name drops searched coordinates, a new city drops all.
 - `upgrade.py` — `init_db()`: backup, schema and data upgrade, import of legacy JSON.
-- `models.py` — SQLModel tables: `Image`, `EventRow` (polymorphic, JSONB `attrs`), `ArtistRow`, `VenueRow`, `CatalogueAlias`, `User`, `UserSession`, `PushSubscription`, `UserInvite`, `EventMember`, `EventTag`, `TicketRequest`, `Notification`, `ArtistFollow`, `TourWatch`, `UserKv`, `SongPick`, `SongHeard`, `SetlistCache`, `CityLocation`, `AppSecretRow`; legacy, read only by the upgrade: `KvRow`, `EventShare`. Plus `add_missing_columns()`.
+- `models.py` — SQLModel tables: `Image`, `EventRow` (polymorphic, JSONB `attrs`), `ArtistRow`, `VenueRow`, `CatalogueAlias`, `User`, `UserSession`, `PushSubscription`, `UserInvite`, `EventMember`, `EventTag`, `Ticket`, `TicketFile`, `TicketRequest`, `Notification`, `ArtistFollow`, `TourWatch`, `UserKv`, `SongPick`, `SongHeard`, `SetlistCache`, `CityLocation`, `AppSecretRow`; legacy, read only by the upgrade: `KvRow`, `EventShare`. Plus `add_missing_columns()`.
 - `static/` — SPA, **no build step**: `index.html` + ES modules under `static/js/` + `style.css`. Served as-is by Flask. Leaflet and Three.js are in `static/vendor/<name>-<version>/` and are loaded on demand by `vendor.js`; the fonts are there too (see below). Entry point is `static/js/main.js` (`<script type="module">`); inline `onclick` handlers resolve via `globals.js` which assigns all module exports to `window`.
 
 ### Frontend module structure (`static/js/`)
@@ -69,6 +70,8 @@ The available project skills are stored in `.agents/skills`.
 | `access.js` | Display-only helpers for the own account and the members of an event; the server enforces the rights |
 | `accounts.js` | "Mein Konto" and "Benutzer" (admin) modals, logout |
 | `sharing.js` | Sharing events, ticket requests, merging duplicates, removing from the own list, personal note |
+| `tickets.js` | Own ticket: line in the detail panel, editor, „Meine Tickets“ with the collection |
+| `ticket-offline.js` | Upcoming tickets in the browser cache for the entrance without a network; emptied by `session.js` and `login.js` |
 | `avatar.js` | The only place that renders people: round avatars, single or stacked per concert |
 | `avatar-editor.js` | Choose, crop and upload the profile picture |
 | `notif-sync.js` | Polls `/api/notifications` (60 s, visible tab only), reloads events on news; without a login it only fetches new dates |
@@ -205,6 +208,12 @@ Spec: `plans/song-des-monats.md`. Only with an active login (`features.songs`, e
 - `song_heard` is private: only the account itself learns what it has heard.
 - `/api/song-thumb/<id>` passes on the preview image, so the browser contacts Google only when a video is played. Nothing is stored on the server; YouTube allows at most 30 days.
 - YouTube allows 100 searches per day for the whole key: 24 h cache, 20 per account and day. Store only the video id. The key goes into the header `X-goog-api-key`, never into a URL or log.
+
+## Own tickets (`tickets.py`)
+
+- Personal and more private than tags: no other member, friend or admin may learn anything about status, place or files. Never add them to the feed, `attendees`, notifications or exports. Only the own event JSON has `ticket` (per concert or festival) and `lost_tickets` (files of concerts somebody removed; only their owner deletes them).
+- Files are in `ticket_files`, not in `images`, because `_readable()` opens those to members and friends. `/api/ticket-files/<id>` checks the account and is `no-store`.
+- Offline: `ticket-offline.js` fills the cache `konzertplaner-tickets` (index and `entry` files of upcoming concerts, no photos), the service worker answers from it first. The name is also in `service-worker.js` and `login.js`. If the start fails, `main.js` shows what is stored.
 
 ## Push (`push.py`)
 

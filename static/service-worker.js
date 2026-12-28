@@ -4,6 +4,8 @@ const CACHE_NAME = 'konzertplaner-dev';
 // Bibliotheken bleiben über Versionen der App hinweg gleich. Die Zahl nur
 // erhöhen, um alte Bibliotheken aus dem Browser zu räumen.
 const VENDOR_CACHE = 'konzertplaner-vendor-1';
+// Tickets für den Einlass ohne Netz; gefüllt und geleert von js/ticket-offline.js.
+const TICKET_CACHE = 'konzertplaner-tickets';
 
 // Install Event: nur Dateien, die auch ohne Anmeldung erreichbar sind.
 // '/' darf hier nicht stehen: abgemeldet würde die Login-Seite gecacht.
@@ -24,7 +26,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((cacheNames) => {
       return Promise.all(
         cacheNames.map((cacheName) => {
-          if (cacheName !== CACHE_NAME && cacheName !== VENDOR_CACHE) {
+          if (![CACHE_NAME, VENDOR_CACHE, TICKET_CACHE].includes(cacheName)) {
             return caches.delete(cacheName);
           }
         })
@@ -52,6 +54,15 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
 
+  // Cache-First: hinter einer ID ändert sich der Inhalt nie, und am Einlass ist
+  // das Netz oft überlastet. PDFs öffnen sich als eigene Seite, daher zuerst.
+  if (url.pathname.startsWith('/api/ticket-files/')) {
+    event.respondWith(
+      caches.match(url.pathname, { cacheName: TICKET_CACHE }).then((cached) => cached || fetch(request))
+    );
+    return;
+  }
+
   if (request.mode === 'navigate') {
     if (url.pathname !== '/') return;
     event.respondWith(
@@ -74,6 +85,26 @@ self.addEventListener('fetch', (event) => {
       fetchAndCache(event, request, { cache: 'no-cache' })
         .catch(async () => (await caches.match(request)) || Response.error())
     );
+  }
+});
+
+// ── App vollständig aufheben ─────────────────────────────────────────────
+
+/** Fehlende Dateien der App nachladen, damit sie auch ohne Netz startet. */
+async function keepApp(urls) {
+  for (const url of urls) {
+    const vendor = url.startsWith('/static/vendor/');
+    if (url !== '/' && !url.startsWith('/static/')) continue;
+    const cache = await caches.open(vendor ? VENDOR_CACHE : CACHE_NAME);
+    if (await cache.match(url)) continue;
+    const response = await fetch(url, { cache: vendor ? 'default' : 'no-cache' });
+    if (response.status === 200 && !response.redirected) await cache.put(url, response);
+  }
+}
+
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'keep-app') {
+    event.waitUntil(keepApp(event.data.urls).catch(() => { /* offline: beim nächsten Öffnen */ }));
   }
 });
 
