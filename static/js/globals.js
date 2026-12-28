@@ -27,6 +27,7 @@ import * as eventim   from './eventim.js';
 import * as favourites from './favourites.js';
 import * as filters   from './filters.js';
 import * as friends   from './friends.js';
+import * as homeAssistant from './home-assistant.js';
 import * as icons     from './icons.js';
 import * as list      from './list.js';
 import * as logoEditor from './logo-editor.js';
@@ -53,7 +54,7 @@ const w = /** @type {any} */ (window);
 
 for (const [name, mod] of Object.entries({
   access, accounts, admin, api, artistImages, auth, avatar, avatarEditor, calendar, catalogues, editor, eventim, favourites, filters, friends,
-  icons, list, logoEditor, map, news, notifs, notifSync, push, ratings, road, session, setlists, sharing, shows, songs, state, theme, tools, ui, venueMap, yearStrip,
+  homeAssistant, icons, list, logoEditor, map, news, notifs, notifSync, push, ratings, road, session, setlists, sharing, shows, songs, state, theme, tools, ui, venueMap, yearStrip,
 })) {
   for (const [exportName, value] of Object.entries(mod)) {
     w[exportName] = value;

@@ -7,7 +7,7 @@
 // ══════════════════════════════════════════════════════════════════════
 
 import { state } from './state.js';
-import { esc } from './utils.js';
+import { esc, fmtTimestamp } from './utils.js';
 import { openModal, closeModal, closeDrawer, showAlert, showConfirm, copyText } from './ui.js';
 import { apiCall, cancelPendingKv, restorePendingKv, reloadEvents } from './api.js';
 import { fetchAuthStatus } from './auth.js';
@@ -15,24 +15,13 @@ import { avatarHtml } from './avatar.js';
 import { forgetAccount } from './session.js';
 import { isAdmin, sharingEnabled } from './access.js';
 import { dropSubscription, openPushSettings } from './push.js';
+import { openHomeAssistantSettings } from './home-assistant.js';
 
 /** @type {any[]} */
 let _users = [];
 
 const $ = id => document.getElementById(id);
 const fail = err => showAlert(err.message, 'Fehler');
-
-/**
- * Zeitstempel als deutsches Datum mit Uhrzeit; Angaben ohne Zeitzone sind UTC.
- * @param {string|null|undefined} v
- * @returns {string}
- */
-export function fmtTimestamp(v) {
-  if (!v) return 'nie';
-  const d = new Date(/(Z|[+-]\d\d:?\d\d)$/.test(v) ? v : v + 'Z');
-  if (Number.isNaN(d.getTime())) return 'unbekannt';
-  return d.toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-}
 
 /**
  * Lesbarer Gerätename aus einem User-Agent, z. B. „Chrome auf Android“.
@@ -110,6 +99,7 @@ export function openAccountModal() {
   renderAccountAvatar();
   openModal('account-modal');
   openPushSettings();
+  openHomeAssistantSettings();
   loadSessions();
 }
 

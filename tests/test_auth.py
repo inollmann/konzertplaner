@@ -88,7 +88,13 @@ def test_every_non_public_route_refuses_anonymous(anon):
 
 
 def test_public_endpoints_are_exactly_the_expected_ones():
-    assert auth.PUBLIC_ENDPOINTS == {"login", "join", "auth_status", "service_worker"}
+    assert auth.PUBLIC_ENDPOINTS == {
+        "login",
+        "join",
+        "auth_status",
+        "service_worker",
+        "homeassistant",
+    }
     endpoints = {rule.endpoint for rule in main.app.url_map.iter_rules()}
     assert auth.PUBLIC_ENDPOINTS <= endpoints
 

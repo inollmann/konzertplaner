@@ -8,6 +8,7 @@ from werkzeug.security import generate_password_hash
 
 import db
 import events
+import ha_sensors
 import push
 from auth import (
     auth_enabled,
@@ -165,6 +166,35 @@ def set_push_kinds():
 @account_bp.route("/api/account/push/test", methods=["POST"])
 def test_push():
     push.send_test(current_user().id, g.session_id)
+    return jsonify({"ok": True})
+
+
+# ── Access for Home Assistant ─────────────────────────────────────────────────
+
+
+@account_bp.route("/api/account/homeassistant", methods=["GET"])
+def get_ha_access():
+    access = ha_sensors.get_access(current_user().id)
+    return jsonify(
+        {
+            "active": access is not None,
+            "created_at": _iso(access.created_at) if access else None,
+            "last_used_at": _iso(access.last_used_at) if access else None,
+        }
+    )
+
+
+@account_bp.route("/api/account/homeassistant", methods=["POST"])
+def create_ha_access():
+    """Only the hash is stored, so the token can be shown just this once."""
+    token = secrets.token_urlsafe(32)
+    ha_sensors.set_access(current_user().id, hash_token(token))
+    return jsonify({"token": token}), 201
+
+
+@account_bp.route("/api/account/homeassistant", methods=["DELETE"])
+def delete_ha_access():
+    ha_sensors.delete_access(current_user().id)
     return jsonify({"ok": True})
 
 

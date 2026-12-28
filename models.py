@@ -132,6 +132,18 @@ class UserSession(SQLModel, table=True):
     last_seen: datetime = _tz_datetime(default_factory=_utcnow)
 
 
+class HomeAssistantAccess(SQLModel, table=True):
+    """Lets Home Assistant read the next concert of an account (`ha_sensors.py`).
+    Only the hash of the token is stored."""
+
+    __tablename__ = "ha_access"
+
+    user_id: str = Field(primary_key=True)
+    token_hash: str = Field(unique=True)
+    created_at: datetime = _tz_datetime(default_factory=_utcnow)
+    last_used_at: datetime | None = _tz_datetime(default=None, nullable=True)
+
+
 class PushSubscription(SQLModel, table=True):
     """Where to send push messages for a logged-in device (`push.py`). Only valid
     together with its row in `user_sessions`."""
