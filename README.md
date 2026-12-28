@@ -117,7 +117,7 @@ KP_PASSWORD='ein-langes-passwort' docker compose up --build
 
 ## Setlists (`SETLISTFM_API_KEY`)
 
-Mit einem kostenlosen Key von [setlist.fm](https://www.setlist.fm/settings/api) zeigt die App zu jedem Konzert die gespielte oder die voraussichtliche Setlist jeder Band. Ohne Key ist die Funktion ausgeblendet.
+Mit einem kostenlosen Key von [setlist.fm](https://www.setlist.fm/settings/api) zeigt die App zu jedem Konzert die gespielte oder die voraussichtliche Setlist jeder Band. Die Bandkarte zählt daraus, welche Songs du schon live gehört hast. Ohne Key ist beides ausgeblendet, die eigenen Abende je Band bleiben.
 
 ```bash
 SETLISTFM_API_KEY='…' python main.py
@@ -226,6 +226,7 @@ So übernimmst du bestehende PostgreSQL-Daten:
   - Ältere Backups (Version 1 bis 3) bleiben lesbar, enthalten aber keine Bilder
 - Statistiken (Konzerte, Ausgaben, etc.)
 - Jahresrückblick zum Durchwischen: Shows, bester Abend, Städte, Ausgaben und ein Bild zum Teilen
+- Bandkarte: alle eigenen Abende mit einer Band samt Bewertungen und, mit setlist.fm-Key, welche Songs man live gehört hat und wie oft
 
 ### Design & Anpassung
 - Farbschemata Dark, Light und Midnight, eigene möglich

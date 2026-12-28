@@ -44,7 +44,7 @@ The available project skills are stored in `.agents/skills`.
 - `events.py` — everything that depends on being a member of an event: CRUD, tags, notes, members, picks in a festival's schedule, ticket requests, notifications, merging duplicate events, deleting accounts.
 - Festival schedule: `Festival.schedule` in `concert.py`, cleaned by `clean_schedule()` in `validation.py` (see "Festival schedule" below).
 - `tickets.py` — the own ticket of a concert: status and place of the paper ticket, photos, PDF/QR code (see "Own tickets" below).
-- `friends.py` — mutual friendships (request/accept/decline/remove) and the friends' feed `GET /api/friends/feed`.
+- `friends.py` — mutual friendships (request/accept/decline/remove), the friends' feed `GET /api/friends/feed` and their shared picks at a festival (`schedule_friends()`).
 - `setlists.py` — played and expected setlists from setlist.fm, song lengths from MusicBrainz (see "Setlists" below).
 - `setlist_videos.py` — the YouTube videos to listen to a setlist (see "Setlists" below).
 - `songs.py` — song of the month: matching the YouTube video, picks, visibility for friends (see "Song of the month" below).
@@ -82,7 +82,7 @@ The available project skills are stored in `.agents/skills`.
 | `ticket-warp.js` | Pure: straightens perspective, folds and bends |
 | `ticket-scan-worker.js` | Runs both in a worker that lives as long as the window |
 | `ticket-stack.js` | The collection as a pile to leaf through, full-screen `<dialog>`; the pose of each ticket follows from the scroll position |
-| `schedule.js` | Festival schedule: block in the detail panel, window with the days and stages, own picks (queued, one request at a time) |
+| `schedule.js` | Festival schedule: block in the detail panel, window with the days and stages, own picks (queued, one request at a time), sharing them and comparing them with those of friends |
 | `schedule-editor.js` | Enter the schedule by hand or import it from a picture; a draft that is only saved with „Speichern“. Recognition makes silent mistakes, so never save its result unseen |
 | `schedule-data.js` | Pure rules: before 08:00 belongs to the evening before, overlaps, colour of a stage (over all days, so it stays the same), keeping act ids on a new import (the picks refer to them) |
 | `event-change.js` | What Eventim says differently about a concert: marker in the list, notice in the detail panel, „Übernehmen“ |
@@ -128,6 +128,8 @@ The available project skills are stored in `.agents/skills`.
 | `eventim.js` | Eventim tour search, concert selection, import |
 | `event-convert.js` | Pure helpers: Eventim products to tour/festival payloads, conversion between tour and festival |
 | `tools.js` | Location settings, backup/restore, statistics, export (CSV/iCal/HTML) |
+| `band-card.js` | Band card: own shows with a band and the songs heard live (`POST /api/heard-songs`, only while the card is opened). Opened from band names in the detail panel, the artist list and the favourites; the pencil leads to the artist editor |
+| `band-data.js` | Pure: the attended shows (`attendedShows()` in `recap-data.js`) at which a band played |
 | `backup.js` | Pure rules for backup/restore: file format (version 4, images embedded), recognising existing events, mapping ratings to new ids; the flow is in `tools.js` |
 | `venue-map.js` | Google map of a venue in the event details; contacts Google only after a click on „Karte anzeigen“ |
 | `vendor.js` | Loads Leaflet (map) and Three.js (road) when their tab is first opened, retries after a failure; `showNotice()` for the message in the affected area |
@@ -221,6 +223,7 @@ Spec: `plans/setlists.md`. Needs `SETLISTFM_API_KEY`; without it the feature is 
 - setlist.fm has no playing times or slots, and support acts rarely have a tour name there: their tour is found through the headliner's date + venue.
 - Terms of setlist.fm: only short-term caching (`setlist_cache`), a visible link to the source. Limits: 2 requests/s, 1,440/day per key.
 - Never hold a DB session during the requests. Never log the key.
+- Songs heard live (`heard_songs()`): one request per show and day (at most 40 shows, 5 days of a festival without a schedule), cached for 24 h like the rest, the counts are never stored. The client sends the attended shows, events of others are ignored. Stops at the first failure and returns what it has.
 - Listening (`setlist_videos.py`, needs `YOUTUBE_API_KEY` too, `features.setlist_videos`): a search is the last resort, first come the uploads of the band's channels (1 of 10,000 units per 50). At most 60 searches per day in total and 30 per account, the rest of the 100 is for the song of the month. Ids are cached for 30 days (keys `videos/…` in `setlist_cache`), songs without a video for 7. `songs.pick_video()` decides without asking anybody, so it only takes exact titles.
 
 ## Song of the month (`songs.py`)
@@ -247,7 +250,9 @@ Spec: `plans/song-des-monats.md`. Only with an active login (`features.songs`, e
 - `Festival.schedule`: list of `{id, day, stage, band, start, end}` in `events.attrs`, shared by all members and saved with the event (`PUT`, `rev`). A `PUT` without the field keeps it. `end` may be empty.
 - `day` is the day of the festival, not of the calendar: an act that starts before 08:00 belongs to the evening before. The server stores what it gets; only the frontend evaluates this boundary.
 - The server sorts by day only. Within a day the order is the client's and decides the order of the stages.
-- Picks (`event_members.schedule_picks`, ids of acts, `PUT /api/events/<id>/schedule-picks`) are personal: no member or friend learns about them, and they do not change `rev`. Ids of removed acts stay stored and are left out of the answer, so editing should keep the id of an act.
+- Picks (`event_members.schedule_picks`, ids of acts, `PUT /api/events/<id>/schedule-picks`) are personal and do not change `rev`. Nobody else learns about them unless the account shares them. Ids of removed acts stay stored and are left out of the answer, so editing should keep the id of an act.
+- Sharing (`event_members.schedule_shared`, off by default) is per festival and for friends only, not for other members. Only `PUT …/schedule-shared` turns it on, never a payload or a restored backup, and merging events must not reveal picks that were private. `GET …/schedule-friends` is the only way to see picks of others; keep them out of the event JSON, the feed and exports.
+- Friends often have the festival as an event of their own: `same_festival()` recognises it like a duplicate or by its schedule (3 acts and half of the smaller plan), `match_acts()` translates their picks into ids of the own schedule. What it lacks is listed as `missing`. An event with `friends_hidden` counts only for friends who are members of the same event.
 - Bands in a schedule take the catalogue's spelling and follow renames, but are never added to it and do not count as acts to rate; that is only `bands_to_watch`. The friends' feed has no schedule.
 - The import reads the picture in the browser only (`schedule-ocr.js`), it is never uploaded.
 
@@ -284,9 +289,9 @@ Proxies `https://public-api.eventim.com` to dodge browser CORS. `_eventim_get()`
 CI (`.github/workflows/ci.yml`) runs on every push to `main` and on PRs across seven jobs:
 - **Lockfile, requirements.txt, versions**: `scripts/check_versions.py`, `uv lock --check`, export up to date
 - **Lint (ruff)**: `uv run ruff check` + `uv run ruff format --check`
-- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 1141 tests; 15 e2e tests deselected by default via `-m "not e2e"`
+- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 1164 tests; 15 e2e tests deselected by default via `-m "not e2e"`
 - **Typecheck (tsc)**: `npx tsc --noEmit` (uses `tsconfig.json`, `checkJs: true`)
-- **Tests (vitest)**: `npm test` — 655 tests across `static/js/*.test.js`
+- **Tests (vitest)**: `npm test` — 668 tests across `static/js/*.test.js`
 - **E2E (Playwright)**: `uv run pytest -m e2e` (chromium)
 - **Docker build**: builds and starts the image, checks health, `/login`, `/api/auth/status` and a clean stop
 

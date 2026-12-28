@@ -61,6 +61,7 @@ from events import (
     set_event_tags,
     set_ratings,
     set_schedule_picks,
+    set_schedule_shared,
     set_ticket,
     update_event,
     withdraw_ticket_request,
@@ -72,9 +73,10 @@ from friends import (
     list_friends,
     remove_friend,
     request_friend,
+    schedule_friends,
 )
 from setlist_videos import find_setlist_videos
-from setlists import FESTIVAL_MINUTES, choose_band, event_setlists
+from setlists import FESTIVAL_MINUTES, choose_band, event_setlists, heard_songs
 from songs import (
     delete_song,
     list_songs,
@@ -371,6 +373,21 @@ def set_schedule_picks_route(eid):
     return jsonify(event_json(set_schedule_picks(eid, current_user().id, picks)))
 
 
+@app.route("/api/events/<eid>/schedule-shared", methods=["PUT"])
+def set_schedule_shared_route(eid):
+    """Whether the own friends may see these picks."""
+    shared = json_body().get("shared")
+    if not isinstance(shared, bool):
+        raise ApiError(400, "Ungültige Anfrage")
+    return jsonify(event_json(set_schedule_shared(eid, current_user().id, shared)))
+
+
+@app.route("/api/events/<eid>/schedule-friends", methods=["GET"])
+def get_schedule_friends_route(eid):
+    """What the friends who allow it want to see at this festival."""
+    return jsonify(schedule_friends(eid, current_user().id))
+
+
 @app.route("/api/events/<eid>/setlists", methods=["GET"])
 def get_setlists_route(eid):
     """Played or expected setlists. Query params: concert_id (tours only) and
@@ -381,6 +398,12 @@ def get_setlists_route(eid):
     ev = get_event(eid, current_user().id)
     acts = event_setlists(ev, request.args.get("concert_id"), int(minutes) if minutes else None)
     return jsonify({"acts": acts})
+
+
+@app.route("/api/heard-songs", methods=["POST"])
+def heard_songs_route():
+    """The songs of a band heard live: {artist, shows: [{event, concert}]}."""
+    return jsonify(heard_songs(list_events(current_user().id), json_body()))
 
 
 @app.route("/api/setlist-videos", methods=["POST"])

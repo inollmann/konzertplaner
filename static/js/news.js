@@ -9,7 +9,8 @@
 // ══════════════════════════════════════════════════════════════════════
 
 import { state } from './state.js';
-import { esc } from './utils.js';
+import { esc, isEventPast, localIso } from './utils.js';
+import { sharingEnabled } from './access.js';
 import { icon } from './icons.js';
 import { apiCall } from './api.js';
 import { openModal, closeModal } from './ui.js';
@@ -127,6 +128,25 @@ export const NEWS = [
     text: 'Fotografierst du ein Ticket, schneidet die App es aus dem Foto aus und zieht es gerade, auch mit Knick oder Biegung. '
       + 'Sitzt der Rahmen nicht, schiebst du die Ecken selbst zurecht.\n'
       + 'Durch deinen Stapel blätterst du im Menü unter „Meine Tickets“. Ältere Fotos kannst du beim Termin nachträglich zuschneiden.',
+  },
+  {
+    id: 'band-card',
+    impact: 2,
+    when: () => state.allEvents.some(ev => isEventPast(ev, localIso(new Date()))),
+    icon: 'mic',
+    title: 'Deine Zeit mit einer Band',
+    text: 'Tippe in einem Event auf einen Bandnamen: Die Bandkarte zeigt alle deine Abende mit ihr und deine Bewertungen.\n'
+      + 'Mit eingerichteten Setlists steht dort auch, welche Songs du schon live gehört hast und wie oft.',
+  },
+  {
+    id: 'schedule-friends',
+    impact: 1,
+    when: sharingEnabled,
+    icon: 'users',
+    title: 'Festival mit Freunden',
+    text: 'Seht im Spielplan, welche Acts ihr zusammen schaut und wo ihr euch trennt.\n'
+      + 'Dafür gibst du dort deine Auswahl für deine Freunde frei. Von allein sieht sie niemand, und du kannst es jederzeit wieder ausschalten.\n'
+      + 'Es klappt auch, wenn jeder das Festival selbst angelegt hat.',
   },
 ];
 

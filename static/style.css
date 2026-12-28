@@ -2488,6 +2488,36 @@ input.search-input::placeholder { color: var(--muted); }
 .setlist-player-songs a { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 40px; font-size: var(--text-sm); color: var(--link); }
 #setlist-player-modal :is(button, a, iframe):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #setlist-player-video[hidden] { display: none; }
+/* Bandkarte (band-card.js) */
+button.band-link { display: inline; }
+button.band-link:hover { text-decoration: underline; text-underline-offset: .15em; text-decoration-thickness: 1px; }
+#band-title { display: flex; align-items: center; gap: var(--space-6); min-width: 0; overflow-wrap: anywhere; }
+#band-title > span { min-width: 0; }
+.band-logo { flex: none; width: 48px; height: 48px; object-fit: contain; }
+.band-head-actions { display: flex; flex: none; align-items: center; gap: var(--space-6); }
+.band-card { display: grid; gap: var(--space-9); min-width: 0; }
+.band-card > section { min-width: 0; }
+.band-card h3 { margin-bottom: var(--space-3); font: 400 var(--display-sm)/1.2 'Bebas Neue', sans-serif; letter-spacing: var(--ls-tight); }
+.band-summary { margin: 0; color: var(--muted); font-size: 14px; }
+.band-summary b { color: var(--text); font-weight: 600; }
+.band-songs, .band-shows { margin: 0; padding: 0; list-style: none; }
+.band-songs { margin: var(--space-4) 0; }
+.band-songs li { display: flex; justify-content: space-between; gap: var(--space-6); padding: var(--space-3) 0; border-top: 1px solid var(--surface3); font-size: 14px; overflow-wrap: anywhere; }
+.band-songs li:first-child, .band-shows li:first-child { border-top: none; }
+.band-songs b { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+.band-card .setlist-info + .setlist-info, .band-card .btn-sm + .setlist-info { margin-top: var(--space-4); }
+.band-shows li { display: flex; align-items: center; gap: var(--space-6); border-top: 1px solid var(--surface3); }
+.band-show { flex: 1; display: flex; align-items: center; gap: var(--space-6); min-width: 0; padding: var(--space-4) 0; background: none; border: none; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.band-show .sr-rating { flex: none; }
+.band-show .sr-rating.is-empty { background: var(--surface3); color: var(--muted); }
+.band-show:hover b { color: var(--accent); }
+.band-show-text { min-width: 0; overflow-wrap: anywhere; }
+.band-show-text b { font-weight: 600; }
+.band-show small { display: block; font-size: var(--text-sm); color: var(--muted); }
+.band-shows a { flex: none; display: inline-flex; align-items: center; gap: var(--space-2); min-height: 40px; font-size: var(--text-sm); color: var(--link); }
+.band-card :is(button, a, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.band-card .btn-sm, .fav-history { min-height: 32px; font-family: inherit; }
+.fav-history { margin: var(--space-6) var(--space-8); }
 .setlist-choices { display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-4); font-size: var(--text-sm); }
 .setlist-choices .btn-sm { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-4); padding: var(--space-3) var(--space-5); background: var(--surface3); text-align: left; color: var(--text); font-size: var(--text-sm); }
 
@@ -2507,6 +2537,23 @@ input.search-input::placeholder { color: var(--muted); }
 .schedule-conflicts { margin: 0; list-style: none; }
 #schedule-conflicts:not(:empty) { margin-bottom: var(--space-6); }
 .modal.schedule-window { max-width: 1040px; }
+#schedule-share-row { margin-bottom: var(--space-5); }
+#schedule-friends:not(:empty) { margin-bottom: var(--space-6); }
+.schedule-friend { border-top: 1px solid var(--border); font-size: 14px; }
+.schedule-friend:last-child { border-bottom: 1px solid var(--border); }
+.schedule-friend summary { display: flex; align-items: center; gap: var(--space-4); min-height: 44px; cursor: pointer; list-style: none; }
+.schedule-friend summary::-webkit-details-marker { display: none; }
+.schedule-friend-name { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.schedule-friend-sum { margin-left: auto; font-size: var(--text-sm); color: var(--muted); text-align: right; }
+.schedule-friend summary .ic { flex-shrink: 0; color: var(--muted); transition: transform var(--dur-fast); }
+.schedule-friend[open] summary .ic { transform: rotate(90deg); }
+.schedule-friend ul { margin: 0; padding: 0 0 var(--space-5); list-style: none; line-height: 1.5; overflow-wrap: anywhere; }
+.schedule-friend li + li { margin-top: var(--space-2); }
+.schedule-meta .avatar-stack { align-self: center; margin: -2px 0 -2px auto; padding: 0; }
+.schedule-meta .avatar-more { height: auto; min-width: 0; padding: 0; background: none; }
+.schedule-table .schedule-act[aria-pressed="true"] .avatar-stack { margin-right: -18px; }
+.schedule-table .schedule-meta { gap: var(--space-2); white-space: nowrap; }
+.schedule-table .is-short .schedule-act > .ic { top: 2px; }
 .schedule-window [hidden] { display: none !important; }
 .schedule-window .btn-sm { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 36px; font-family: inherit; }
 .schedule-window .btn-sm:not(.primary) { background: var(--surface3); color: var(--text); }
@@ -2577,7 +2624,7 @@ input.search-input::placeholder { color: var(--muted); }
 .schedule-row.is-warn { margin-inline: calc(-1 * var(--space-4)); padding-inline: var(--space-4); border-radius: var(--radius-md); background: color-mix(in srgb, var(--watch-color) 12%, transparent); }
 .schedule-warn { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); font-size: var(--text-sm); color: var(--text); }
 .schedule-tools { justify-content: space-between; }
-.schedule-window :is(button, .schedule-image-frame):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.schedule-window :is(button, summary, .schedule-image-frame):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .schedule-table .schedule-act:focus-visible { outline-offset: -2px; }
 @media (min-width: 900px) {
   /* Bild links bleibt beim Scrollen stehen, die Liste läuft rechts daneben. */

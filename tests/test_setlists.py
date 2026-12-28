@@ -556,6 +556,120 @@ def test_access_and_missing_key(web, accounts, monkeypatch):
     assert bob.get(status).get_json()["features"] == {}
 
 
+# ── Songs heard live ──────────────────────────────────────────────────────────
+
+
+def create(client, **fields):
+    return client.post("/api/events", json=fields).get_json()
+
+
+def heard(client, *shows, artist="Band", status=200):
+    """`shows` are events (their first concert, if any)."""
+    refs = [
+        {"event": ev["id"], "concert": (ev.get("concerts") or [{}])[0].get("id")} for ev in shows
+    ]
+    response = client.post("/api/heard-songs", json={"artist": artist, "shows": refs})
+    assert response.status_code == status, response.text
+    assert KEY not in response.text
+    return response.get_json()
+
+
+def concert(client, day, artist="Band", **fields):
+    return create(
+        client, artist=artist, concerts=[{"date": day.isoformat(), "city": "Köln"}], **fields
+    )
+
+
+def festival(client, first, days, **fields):
+    last = first + timedelta(days=days - 1)
+    fields |= {"date": first.isoformat(), "end_date": last.isoformat(), "bands_to_watch": ["Band"]}
+    return create(client, event_type="festival", name="F", **fields)
+
+
+def test_heard_songs_are_counted_per_night(web, client):
+    days = [DAY - timedelta(days=400 * n) for n in range(4)]
+    web.add(
+        "Band",
+        setlist(days[0], ("New", "Hit", "Hit")),
+        setlist(days[0], ("Wrong", "City", "X"), city="Bonn"),
+        setlist(days[1], ("hit", "Old")),
+        setlist(days[2]),  # announced, nobody filled it in
+    )
+    events = [concert(client, day) for day in days]
+    result = heard(client, *events)
+    assert (result["status"], result["error"], result["choices"]) == ("ok", "", [])
+    assert [(s["name"], s["count"]) for s in result["songs"]] == [
+        ("Hit", 2),
+        ("New", 1),
+        ("Old", 1),
+    ]
+    assert [s["songs"] for s in result["shows"]] == [3, 2, 0, 0]
+    assert result["shows"][0]["url"].startswith("https://www.setlist.fm/")
+    asked = web.count()
+    assert asked == 5  # the band and one per night
+    heard(client, *events)
+    assert web.count() == asked
+
+
+def test_heard_songs_at_a_festival(web, client):
+    second = DAY + timedelta(days=1)
+    web.add("Band", setlist(second, ABC))
+    assert heard(client, festival(client, DAY, 3))["shows"][0]["songs"] == 3
+    assert web.count("date=") == 2  # stops at the day that fits
+    web.asked.clear()
+    age_cache(days=2)
+    act = {"id": "a", "day": second.isoformat(), "stage": "S", "band": "BAND", "start": "20:00"}
+    planned = festival(client, DAY, 3, schedule=[act | {"end": ""}])
+    assert heard(client, planned)["shows"][0]["songs"] == 3
+    assert web.count("date=") == 1
+
+
+def test_heard_songs_keep_what_was_found_before_a_failure(web, client):
+    old = DAY - timedelta(days=400)
+    web.add("Band", setlist(DAY, ABC), setlist(old, ABC))
+    events = [concert(client, DAY), concert(client, old), concert(client, old - timedelta(days=1))]
+    web.status[old.strftime("%d-%m-%Y")] = 429
+    result = heard(client, *events)
+    assert ([s and s["songs"] for s in result["shows"]], len(result["songs"])) == (
+        [3, None, None],
+        3,
+    )
+    assert "Anfragelimit" in result["error"]
+    assert "Anfragelimit" in heard(client, *events[1:], status=503)["error"]
+
+
+def test_heard_songs_limit_the_requests(web, client, monkeypatch):
+    monkeypatch.setattr(setlists, "_MAX_NIGHTS", 1)
+    web.add("Band", setlist(DAY, ABC))
+    events = [concert(client, DAY), concert(client, DAY - timedelta(days=1))]
+    result = heard(client, *events)
+    assert (result["shows"][1], result["error"]) == (None, "")
+    monkeypatch.setattr(setlists, "_MAX_ASKED", 1)
+    heard(client, *events, status=400)
+    heard(client, status=400)
+    heard(client, events[0], artist=" ", status=400)
+
+
+def test_heard_songs_unknown_and_ambiguous_bands(web, client):
+    event = concert(client, DAY)
+    assert heard(client, event)["status"] == "unknown"
+    age_cache(days=8)
+    web.add("Band", setlist(DAY, ABC))
+    web.add("Band", setlist(DAY, ABC))
+    result = heard(client, event)
+    assert (result["status"], len(result["choices"]), result["songs"]) == ("ambiguous", 2, [])
+
+
+def test_heard_songs_only_of_own_events(web, accounts, monkeypatch):
+    bob = accounts.join("bob")
+    web.add("Band", setlist(DAY, ABC))
+    event = concert(bob, DAY)
+    assert heard(bob, event)["shows"][0]["songs"] == 3
+    assert heard(accounts.admin, event)["shows"] == [None]
+    monkeypatch.setenv("SETLISTFM_API_KEY", "")
+    heard(bob, event, status=404)
+
+
 # ── Requests ──────────────────────────────────────────────────────────────────
 
 

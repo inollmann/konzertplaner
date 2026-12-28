@@ -109,15 +109,15 @@ export function showsPeople(ev) {
 /**
  * Überlappender Stapel, ab fünf Personen mit „+n“.
  * @param {Attendee[]} people
- * @param {{size?: number}} [opts]
+ * @param {{size?: number, max?: number}} [opts] `max`: ab der nächsten Person steht „+n“
  * @returns {string}
  */
-export function avatarStackHtml(people, { size = 24 } = {}) {
+export function avatarStackHtml(people, { size = 24, max = STACK_MAX } = {}) {
   if (!people.length) return '';
-  const rest = people.slice(STACK_MAX);
+  const rest = people.slice(max);
   const restText = rest.map(a => [a.name, statusLabel(a)].filter(Boolean).join(': ')).join('\n');
   return `<span class="avatar-stack" style="--avatar-size:${Number(size)}px">${
-    people.slice(0, STACK_MAX).map(a => avatarHtml(a, { size })).join('')}${
+    people.slice(0, max).map(a => avatarHtml(a, { size })).join('')}${
     rest.length ? `<span class="avatar-more" role="img" aria-label="${esc(restText.replace(/\n/g, '; '))}" title="${esc(restText)}">+${rest.length}</span>` : ''}</span>`;
 }
 

@@ -98,6 +98,24 @@ export function conflicts(acts, picks) {
   }));
 }
 
+/**
+ * Die eigene Auswahl neben der einer anderen Person. Getrennt seid ihr, wo sich zwei
+ * Auftritte überschneiden, von denen jeder nur einen gewählt hat.
+ * @param {Act[]} acts ganzer Spielplan
+ * @param {string[]} mine
+ * @param {string[]} theirs
+ * @returns {{together: Act[], splits: {mine: Act, theirs: Act, from: number, to: number}[]}} nach Zeit
+ */
+export function comparePicks(acts, mine, theirs) {
+  const onlyMine = mine.filter(id => !theirs.includes(id)), onlyTheirs = theirs.filter(id => !mine.includes(id));
+  return {
+    together: byTime(acts.filter(a => mine.includes(a.id) && theirs.includes(a.id))),
+    splits: conflicts(acts, [...onlyMine, ...onlyTheirs]).flatMap(({ a, b, from, to }) =>
+      (onlyMine.includes(a.id) === onlyMine.includes(b.id) ? []
+        : onlyMine.includes(a.id) ? [{ mine: a, theirs: b, from, to }] : [{ mine: b, theirs: a, from, to }])),
+  };
+}
+
 /** Uhrzeit zu Minuten seit Mitternacht. @param {number} t */
 export const clock = t => `${String(Math.floor(t / 60) % 24).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
 

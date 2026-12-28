@@ -201,6 +201,7 @@ class EventMember(SQLModel, table=True):
     schedule_picks: list = Field(
         default_factory=list, sa_column=Column(JSON().with_variant(JSONB, "postgresql"))
     )
+    schedule_shared: bool = False  # personal: the own friends may see `schedule_picks`
 
 
 class TicketRequest(SQLModel, table=True):
@@ -464,6 +465,7 @@ def add_missing_columns(connection) -> None:
         ("user_invites", "created_by", "VARCHAR"),
         ("event_members", "friends_hidden", "BOOLEAN DEFAULT FALSE NOT NULL"),
         ("event_members", "schedule_picks", f"{json_type} DEFAULT '[]' NOT NULL"),
+        ("event_members", "schedule_shared", "BOOLEAN DEFAULT FALSE NOT NULL"),
     ):
         if column not in {c["name"] for c in inspector.get_columns(table)}:
             connection.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}")

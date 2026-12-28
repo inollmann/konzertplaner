@@ -206,6 +206,7 @@ document.addEventListener('keydown', e => {
   if (np) np.classList.remove('open');
   window.closeAvatarModal?.();
   window.closeSongModal?.();
+  window.closeBandCard?.();
   window.closeSetlistPlayer?.();
   window.closeSchedule?.();
   window.closeNews?.();

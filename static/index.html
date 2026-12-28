@@ -519,6 +519,20 @@
  </div>
 </div>
 
+<!-- Bandkarte: eigene Abende und live gehörte Songs (band-card.js) -->
+<div class="modal-backdrop" id="band-modal" onclick="if(event.target===this)closeBandCard()">
+ <div class="modal" style="max-width:560px" role="dialog" aria-modal="true" aria-labelledby="band-title">
+  <div class="modal-title">
+    <span id="band-title"></span>
+    <span class="band-head-actions">
+      <button class="btn-icon" id="band-edit" onclick="editBand()" title="Name und Bilder bearbeiten" aria-label="Name und Bilder bearbeiten"><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg></button>
+      <button class="btn-close" id="band-close" onclick="closeBandCard()" aria-label="Schließen"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </span>
+  </div>
+  <div class="band-card" id="band-body" onclick="bandCardClick(event)"></div>
+ </div>
+</div>
+
 <!-- Artist detail popup -->
 <div class="modal-backdrop" id="artist-detail-modal" onclick="closeMbg('artist-detail-modal',event)">
  <div class="modal" style="max-width:560px">
@@ -1143,8 +1157,11 @@
     <div class="list-when" id="schedule-days" role="group" aria-label="Tag" hidden></div>
     <button type="button" class="btn-sm" onclick="editSchedule()"><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg> Bearbeiten</button>
   </div>
-  <p class="acc-hint">Tippe an, was du sehen willst. Deine Auswahl siehst nur du.</p>
+  <p class="acc-hint" id="schedule-hint">Tippe an, was du sehen willst. Deine Auswahl siehst nur du.</p>
+  <label class="toggle-row push-row" id="schedule-share-row" hidden>Auswahl für Freunde freigeben
+    <input type="checkbox" role="switch" id="schedule-share" aria-describedby="schedule-hint" onchange="shareSchedule(this)"><span class="toggle-track"></span></label>
   <div id="schedule-conflicts" role="status"></div>
+  <div id="schedule-friends" aria-label="Auswahl deiner Freunde" role="group"></div>
   <div class="schedule-body" id="schedule-body" onclick="scheduleClick(event)"></div>
  </div>
 </div>

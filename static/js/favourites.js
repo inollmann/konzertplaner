@@ -29,6 +29,7 @@ import { reloadCatalogue, apiCall } from './api.js';
 import { openNotifEventModal } from './notifications.js';
 import { geocodeCity, knownCities } from './map.js';
 import { icon } from './icons.js';
+import { bandShows } from './band-data.js';
 import { expand, flip, resize } from './motion.js';
 
 const FAV_WIDE_BREAKPOINT = 1000;   // px; below this the accordion layout is used
@@ -124,7 +125,7 @@ function updateFavCard(card, a) {
     if (wasOpen) expand(body, false);
     return;
   }
-  const html = buildFavConcertsBody(a, cs);
+  const html = favBodyHtml(a, cs);
   const fill = () => {
     if (_drawnBodies.get(body) === html) return;
     _drawnBodies.set(body, html);
@@ -162,7 +163,7 @@ export function buildFavCard(a) {
   if (wide) {
     return `<div class="fav-card ${selected?'selected':''}" id="fav-card-${esc(a.id)}">${header}</div>`;
   }
-  const bodyHtml = isOpen ? buildFavConcertsBody(a, cs) : '';
+  const bodyHtml = isOpen ? favBodyHtml(a, cs) : '';
   return `<div class="fav-card ${isOpen?'open':''}" id="fav-card-${esc(a.id)}">
     ${header}
     <div class="fav-events-body"${isOpen ? '' : ' hidden'}>${bodyHtml}</div>
@@ -314,6 +315,13 @@ function _favConcertRow(c, a) {
   </div>`;
 }
 
+/** Inhalt einer Karte: Knopf zu den eigenen Abenden, darunter die Termine von Eventim. */
+function favBodyHtml(a, cs) {
+  const n = bandShows(a.name).length;
+  const button = n ? `<button type="button" class="btn-sm fav-history" onclick="openBandCard(${jsArg(a.name)})">${icon('music')} ${n === 1 ? '1 Abend' : `${n} Abende`} mit dieser Band</button>` : '';
+  return button + buildFavConcertsBody(a, cs);
+}
+
 /**
  * Render the wide-mode detail panel (`#fav-detail`). No-op on narrow
  * layouts (the panel is hidden by CSS and emptied here). Shows a
@@ -344,7 +352,7 @@ export function renderFavDetail() {
         ${evimLabel}
       </div>
     </div>
-    <div class="fav-detail-body">${buildFavConcertsBody(a, cs)}</div>`;
+    <div class="fav-detail-body">${favBodyHtml(a, cs)}</div>`;
 }
 
 /**
