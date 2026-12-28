@@ -11,10 +11,12 @@ import { esc } from './utils.js';
 import { icon } from './icons.js';
 import { apiCall } from './api.js';
 import { openModal, closeModal } from './ui.js';
+import { recapYears } from './recap-data.js';
 
 /**
  * `feature`: Schlüssel aus `state.features`; solange er fehlt, wartet der Eintrag.
- * @type {{id: string, feature?: string, icon: string, title: string, text: string}[]}
+ * `when`: Bedingung; solange sie nicht zutrifft, wartet der Eintrag ebenso.
+ * @type {{id: string, feature?: string, when?: () => boolean, icon: string, title: string, text: string}[]}
  */
 export const NEWS = [
   {
@@ -45,6 +47,14 @@ export const NEWS = [
       + 'Schalte es unter „Mein Konto“ auf jedem Gerät ein, auf dem du es möchtest, und wähle aus, was dich interessiert.\n'
       + 'Auf iPhone und iPad geht das nur, wenn die App auf dem Home-Bildschirm liegt.',
   },
+  {
+    id: 'recap',
+    when: () => recapYears().length > 0,
+    icon: 'star',
+    title: 'Jahresrückblick',
+    text: 'Dein Konzertjahr zum Durchwischen: Shows, bester Abend, Städte und Ausgaben, dazu ein Bild zum Teilen.\n'
+      + 'Du findest ihn im Tab „Shows“ und im Menü.',
+  },
 ];
 
 /** Stand vom Server und die gerade gezeigten Einträge. */
@@ -53,7 +63,7 @@ let _shown = [];
 
 /** Ungesehenes zeigen, sofern gerade nichts anderes offen ist; sonst beim nächsten Start. */
 export async function showNews() {
-  const available = NEWS.filter(n => !n.feature || state.features[n.feature]);
+  const available = NEWS.filter(n => (!n.feature || state.features[n.feature]) && (!n.when || n.when()));
   if (!available.length || document.querySelector('.open')) return;
   let seen;
   try {

@@ -60,6 +60,16 @@ describe('news', () => {
     expect(titles()).toEqual(['Titel b']);
   });
 
+  it('holds back entries whose condition is not met yet', async () => {
+    let ready = false;
+    NEWS.splice(0, NEWS.length, { ...entry('a'), when: () => ready });
+    await showNews();
+    expect(isOpen()).toBe(false);
+    ready = true;
+    await showNews();
+    expect(titles()).toEqual(['Titel a']);
+  });
+
   it('shows nothing when the state cannot be loaded', async () => {
     status = 500;
     await showNews();

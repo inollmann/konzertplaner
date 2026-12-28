@@ -270,6 +270,10 @@ Available glyphs include: `menu`, `x`, `pencil`, `trash-2`, `link`, `plus`,
 - **Histograms** — rating / year / city bars, two-coloured by tour vs
   festival. Clicking a bar lists its acts right at the bar. Side by side and
   swipeable up to 900px.
+- **Year in review** (`.recap`) — full-screen `<dialog>` above everything:
+  cards (max. 460px) in a scroll-snap track, neighbours dimmed at the sides.
+  Oversized Bebas figures, one card flooded in `--accent`, spending as a paper
+  ticket. Sizes inside a card use container units (`cqw`/`cqh`).
 - **Empty states** — unified `.empty-state` system across all 10 contexts:
   52px icon at 0.4 opacity + Bebas Neue headline (`--display-md`) + DM Sans
   invitation text (`--text-sm`, muted). German, action-oriented copy

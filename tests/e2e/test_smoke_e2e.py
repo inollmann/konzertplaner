@@ -208,3 +208,32 @@ def test_app_works_without_libraries(page_without_sw, live_server):
     page.get_by_role("button", name="Karte", exact=True).click()
     expect(page.locator("#map .leaflet-control-zoom")).to_be_visible()
     assert errors == []
+
+
+def test_year_in_review(page, live_server):
+    """Swipe through the last year and draw the picture with a real canvas."""
+    year = date.today().year - 1
+    concert = {"date": f"{year}-05-02", "city": "Köln", "venue": "Halle", "price": 40}
+    tour = {"event_type": "tour", "artist": ["E2E Band"], "tour_name": "", "support": []}
+    resp = page.request.post(
+        f"{live_server}/api/events", data=tour | {"concerts": [concert | {"tags": ["tickets"]}]}
+    )
+    assert resp.ok
+    _goto(page, live_server)
+    # Once per account, as soon as there is something to look back on.
+    expect(page.locator("#news-modal")).to_contain_text("Jahresrückblick")
+    page.locator("#news-ok").click()
+    page.get_by_role("button", name="Shows", exact=True).click()
+    page.get_by_role("button", name=f"Dein Konzertjahr {year}").click()
+    review = page.locator("dialog.recap")
+    expect(review.locator(".recap-card.is-active")).to_contain_text(str(year))
+    review.get_by_role("button", name="Weiter").click()
+    expect(review.locator(".recap-card.is-active")).to_contain_text("1 Konzert")
+    picture = review.locator(".recap-preview img")
+    expect(picture).to_be_attached()
+    assert picture.evaluate("i => i.decode().then(() => [i.naturalWidth, i.naturalHeight])") == [
+        1080,
+        1920,
+    ]
+    page.keyboard.press("Escape")
+    expect(review).to_be_hidden()

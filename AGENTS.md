@@ -94,6 +94,9 @@ The available project skills are stored in `.agents/skills`.
 | `year-strip.js` | Year timeline below calendar and road, drawn by `renderCalendar()` |
 | `map.js` | Leaflet map: draws known positions, then asks the server for missing ones one by one (`mapRun` stops outdated runs); `knownCities()` / `geocodeCity()` for the favourites |
 | `shows.js` | Shows tab: one row per rated act or one card per show, histograms (spec: `plans/shows.md`) |
+| `recap.js` | Year in review: full-screen `<dialog>` with cards to swipe (scroll snap), entry in the Shows tab and the menu |
+| `recap-data.js` | Pure numbers for it: a show counts when it is past and has an own ticket or a rating; spending counts only with a ticket |
+| `recap-image.js` | Draws the picture to share (canvas, 1080×1920); spending appears only when switched on |
 | `event-editor.js` | Create/edit tour/festival modal, pill tags, concert blocks |
 | `catalogues.js` | Artist/venue catalogues, image upload |
 | `image-resize.js` | Shrinks images before the upload (`shrinkImage`); upload only through `uploadImage()` / `uploadArtistImg()` in `api.js` |
@@ -230,9 +233,9 @@ Proxies `https://public-api.eventim.com` to dodge browser CORS. `_eventim_get()`
 CI (`.github/workflows/ci.yml`) runs on every push to `main` and on PRs across seven jobs:
 - **Lockfile, requirements.txt, versions**: `scripts/check_versions.py`, `uv lock --check`, export up to date
 - **Lint (ruff)**: `uv run ruff check` + `uv run ruff format --check`
-- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 1000 tests; 11 e2e tests deselected by default via `-m "not e2e"`
+- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 1000 tests; 12 e2e tests deselected by default via `-m "not e2e"`
 - **Typecheck (tsc)**: `npx tsc --noEmit` (uses `tsconfig.json`, `checkJs: true`)
-- **Tests (vitest)**: `npm test` — 497 tests across `static/js/*.test.js`
+- **Tests (vitest)**: `npm test` — 530 tests across `static/js/*.test.js`
 - **E2E (Playwright)**: `uv run pytest -m e2e` (chromium)
 - **Docker build**: builds and starts the image, checks health, `/login`, `/api/auth/status` and a clean stop
 

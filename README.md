@@ -203,6 +203,7 @@ So übernimmst du bestehende PostgreSQL-Daten:
   - Bei vorhandenen Events und Künstlern werden nur fehlende Bilder und Angaben ergänzt; Bewertungen aus dem Backup ersetzen abweichende
   - Ältere Backups (Version 1 bis 3) bleiben lesbar, enthalten aber keine Bilder
 - Statistiken (Konzerte, Ausgaben, etc.)
+- Jahresrückblick zum Durchwischen: Shows, bester Abend, Städte, Ausgaben und ein Bild zum Teilen
 
 ### Design & Anpassung
 - Farbschemata Dark, Light und Midnight, eigene möglich
