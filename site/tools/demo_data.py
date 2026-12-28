@@ -380,6 +380,15 @@ def seed(app, render, today: date) -> dict:
     )  # fmt: skip
     lena.send("PATCH", "/api/kv/ratings", ratings)
 
+    # ── Wo Freunde auch waren, jeweils mit eigenem Event ──
+    for friend, artist, tour_name, when, city, venue in (
+        (mira, "Radio Ostdamm", "Sendeschluss Tour", cal.month(-1, 4, 2), "Hamburg", "Kesselsaal"),
+        (mira, "Lumen Quay", "Afterglow", cal.month(-2, 5, 3), "Berlin", "Gleiswerk 9"),
+        (emre, "Lumen Quay", "Afterglow", cal.month(-2, 5, 3), "Berlin", "Gleiswerk 9"),
+        (mira, "Hyänenherz", "Erster Biss", cal.month(-14, 4, 2), "Bremen", "Speicher Elf"),
+    ):
+        tour(friend, artist, tour_name, [], [(when, city, venue, "20:00", 30, ticket)])
+
     # ── Was nur die Freunde vorhaben ──
     tour(
         mira,
@@ -466,7 +475,14 @@ def seed(app, render, today: date) -> dict:
     # Die Neuigkeiten sind schon gelesen.
     news = (
         *("setlists", "songs", "push", "reminders", "calendar", "recap", "tickets"),
-        *("setlist-videos", "event-changes"),
+        *(
+            "setlist-videos",
+            "event-changes",
+            "schedule",
+            "shared-shows",
+            "band-card",
+            "schedule-friends",
+        ),
     )
     lena.send("PUT", "/api/kv/news", {"seen": dict.fromkeys(news, True)})
     _seed_services(cal, lena.id, ids, main_tour)

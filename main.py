@@ -74,6 +74,7 @@ from friends import (
     remove_friend,
     request_friend,
     schedule_friends,
+    shared_shows,
 )
 from setlist_videos import find_setlist_videos
 from setlists import FESTIVAL_MINUTES, choose_band, event_setlists, heard_songs
@@ -582,6 +583,11 @@ def remove_friend_route(uid):
 @app.route("/api/friends/feed", methods=["GET"])
 def get_friend_feed():
     return jsonify(friend_feed(current_user().id))
+
+
+@app.route("/api/friends/shared", methods=["GET"])
+def get_shared_shows():
+    return jsonify(shared_shows(current_user().id))
 
 
 # ── Song of the month ─────────────────────────────────────────────────────────

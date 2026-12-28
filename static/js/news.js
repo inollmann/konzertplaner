@@ -139,6 +139,15 @@ export const NEWS = [
       + 'Dafür gibst du dort deine Auswahl für deine Freunde frei. Von allein sieht sie niemand, und du kannst es jederzeit wieder ausschalten.\n'
       + 'Es klappt auch, wenn jeder das Festival selbst angelegt hat.',
   },
+  {
+    id: 'shared-shows',
+    impact: 1,
+    when: sharingEnabled,
+    icon: 'users',
+    title: 'Gemeinsame Konzerte',
+    text: 'Wo wart ihr zusammen, und was steht als Nächstes an? Im Tab „Freunde“ zeigt „Gemeinsam“ es für jeden Freund.\n'
+      + 'Es zählen Konzerte, für die ihr beide „Tickets gekauft“ markiert habt. Vorgemerkte stehen unter „Vielleicht zusammen“.',
+  },
 ];
 
 /** Stand vom Server und die gerade gezeigten Einträge. */
