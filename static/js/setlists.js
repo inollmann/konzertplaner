@@ -228,7 +228,7 @@ function songHtml(song, basedOn) {
 }
 
 /** Gleichnamige Bands zur Auswahl; ohne Katalogeintrag lässt sie sich nicht speichern. */
-function choicesHtml(act) {
+export function choicesHtml(act) {
   const items = (act.choices || []).map(c => {
     const label = `<span>${esc(c.name)}</span>${c.disambiguation ? `<span class="setlist-note">${esc(c.disambiguation)}</span>` : ''}`;
     return act.artist_id

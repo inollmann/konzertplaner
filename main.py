@@ -76,7 +76,7 @@ from friends import (
     schedule_friends,
 )
 from setlist_videos import find_setlist_videos
-from setlists import FESTIVAL_MINUTES, choose_band, event_setlists
+from setlists import FESTIVAL_MINUTES, choose_band, event_setlists, heard_songs
 from songs import (
     delete_song,
     list_songs,
@@ -398,6 +398,12 @@ def get_setlists_route(eid):
     ev = get_event(eid, current_user().id)
     acts = event_setlists(ev, request.args.get("concert_id"), int(minutes) if minutes else None)
     return jsonify({"acts": acts})
+
+
+@app.route("/api/heard-songs", methods=["POST"])
+def heard_songs_route():
+    """The songs of a band heard live: {artist, shows: [{event, concert}]}."""
+    return jsonify(heard_songs(list_events(current_user().id), json_body()))
 
 
 @app.route("/api/setlist-videos", methods=["POST"])

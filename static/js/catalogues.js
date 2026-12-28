@@ -9,7 +9,7 @@
 // The logo/photo display zones are display-only.
 //
 // `_admStore` is a throwaway array rebuilt on every `renderArtistList()`
-// so the inline `onclick="openArtistDetailById(N)"` handlers can address
+// so the list's click listener can address
 // artist objects by a stable index without leaking object references into
 // the HTML.
 // ══════════════════════════════════════════════════════════════════════
@@ -66,8 +66,7 @@ export function openArtistCatalogue() {
 
 /**
  * (Re)render the artist list into `#artist-list`, rebuilding the `_admStore`
- * index map so inline `openArtistDetailById(N)` handlers resolve to the
- * right artist objects.
+ * index map so a click on an entry resolves to the right artist object.
  */
 export function renderArtistList() {
   _admStore = [];
@@ -76,12 +75,12 @@ export function renderArtistList() {
     _artistListWired = true;
     el.addEventListener('click', e => {
       const card = e.target.closest('[data-artist-idx]');
-      if (card) window.openArtistDetailById?.(parseInt(card.dataset.artistIdx));
+      if (card) openArtistAt(card);
     });
     el.addEventListener('keydown', e => {
       if (e.key !== 'Enter' && e.key !== ' ') return;
       const card = e.target.closest('[data-artist-idx]');
-      if (card) { e.preventDefault(); window.openArtistDetailById?.(parseInt(card.dataset.artistIdx)); }
+      if (card) { e.preventDefault(); openArtistAt(card); }
     });
   }
   if (!state.artists.length) {
@@ -124,8 +123,8 @@ export function renderArtistList() {
   }).join('');
 }
 
-/** Open the artist-detail popup for the artist at `_admStore[idx]`. @param {number} idx */
-export function openArtistDetailById(idx) { openArtistDetail(_admStore[idx]); }
+/** Bandkarte öffnen; von dort geht es zum Bearbeiten. */
+function openArtistAt(card) { window.openBandCard?.(_admStore[Number(card.dataset.artistIdx)].name); }
 
 /**
  * Open the artist-detail popup for artist `a`, resetting the pending image
