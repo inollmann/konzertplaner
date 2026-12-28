@@ -43,6 +43,9 @@ class People:
     def friends(self, name):
         return self[name].get("/api/friends").get_json()
 
+    def shared(self, name):
+        return self[name].get("/api/friends/shared").get_json()
+
     def feed(self, name):
         return self[name].get("/api/friends/feed").get_json()
 
@@ -174,6 +177,7 @@ def test_local_mode(client):
         "others": [],
     }
     assert client.get("/api/friends/feed").get_json() == []
+    assert client.get("/api/friends/shared").get_json() == []
     assert client.post("/api/friends/requests", json={"user_id": "x"}).status_code == 404
     assert client.get("/api/notifications").status_code == 200
 
@@ -303,6 +307,97 @@ def test_in_my_list(people):
     assert item["tags"] == []  # not even the own tags
 
 
+# ── Shows in common ───────────────────────────────────────────────────────────
+
+
+def tag(client, ev, index, tags):
+    concert = ev["concerts"][index]["id"]
+    body = {"concert_id": concert, "tags": tags}
+    assert client.put(f"/api/events/{ev['id']}/tags", json=body).status_code == 200
+
+
+def test_shared_shows_of_the_same_event(people):
+    people.befriend("ann", "bob")
+    ev = create(people["ann"], TOUR)
+    share(people, ev, "ann", "bob")
+    assert people.shared("ann") == []  # Bob marked nothing yet
+    tag(people["bob"], ev, 1, ["tickets"])
+    second = ev["concerts"][1]["id"]
+    assert people.shared("ann") == [
+        {
+            "event_id": ev["id"],
+            "concert_id": second,
+            "friends": [{"id": people.ids["bob"], "status": "tickets"}],
+        }
+    ]
+    (theirs,) = [s for s in people.shared("bob") if s["concert_id"] == second]
+    assert theirs["friends"] == [{"id": people.ids["ann"], "status": "watchlist"}]
+
+
+def test_shared_shows_of_separate_events(people):
+    """Everybody entered the concert on their own; only the own ids are returned."""
+    people.befriend("ann", "bob")
+    mine = create(people["ann"], TOUR)
+    concert = {"date": "2026-09-02", "city": "Berlin", "venue": "arena", "tags": ["watchlist"]}
+    theirs = create(people["bob"], {**TOUR, "artist": "BAND", "concerts": [concert]})
+    fest = create(people["ann"], FESTIVAL)
+    create(people["bob"], {**FESTIVAL, "tags": ["tickets"]})
+    create(people["bob"], {**FESTIVAL, "name": "Anderes"})
+    create(people["bob"], {**FESTIVAL, "date": "2025-07-01"})
+
+    shared = {(s["event_id"], s["concert_id"]): s["friends"] for s in people.shared("ann")}
+    bob = people.ids["bob"]
+    assert shared == {
+        (mine["id"], mine["concerts"][0]["id"]): [{"id": bob, "status": "watchlist"}],
+        (fest["id"], ""): [{"id": bob, "status": "tickets"}],
+    }
+    assert theirs["id"] not in str(people.shared("ann"))
+
+
+def test_shared_shows_count_once(people):
+    people.befriend("ann", "bob")
+    create(people["ann"], FESTIVAL)
+    ticket = create(people["ann"], {**FESTIVAL, "tags": ["tickets"]})
+    create(people["bob"], FESTIVAL)
+    create(people["bob"], {**FESTIVAL, "tags": ["tickets"]})
+    (show,) = people.shared("ann")
+    assert show["event_id"] == ticket["id"]
+    assert show["friends"] == [{"id": people.ids["bob"], "status": "tickets"}]
+
+
+def test_shared_shows_never_reveal_hidden_events(people):
+    people.befriend("ann", "bob")
+    # An event of his own that matches one of hers.
+    create(people["ann"], FESTIVAL)
+    own = create(people["bob"], {**FESTIVAL, "friends_hidden": True})
+    # One event with both as members.
+    ev = create(people["ann"], TOUR)
+    share(people, ev, "ann", "bob")
+    tag(people["bob"], ev, 0, ["tickets"])
+    people["bob"].put(f"/api/events/{ev['id']}", json={"friends_hidden": True})
+    assert people.shared("ann") == []
+    # Bob hides it from others, he himself still sees where Ann is going.
+    assert {s["event_id"] for s in people.shared("bob")} == {ev["id"], own["id"]}
+
+    people["bob"].put(f"/api/events/{own['id']}", json={"friends_hidden": False})
+    assert len(people.shared("ann")) == 1
+
+
+def test_shared_shows_only_with_friends(people):
+    people.befriend("bob", "cat")
+    people.ask("ann", "bob")  # still open
+    ev = create(people["ann"], {**FESTIVAL, "tags": ["tickets"]})
+    share(people, ev, "ann", "bob", "cat")
+    for name in ("bob", "cat"):
+        body = {"concert_id": "", "tags": ["tickets"]}
+        people[name].put(f"/api/events/{ev['id']}/tags", json=body)
+    assert people.shared("ann") == []
+    (show,) = people.shared("bob")
+    assert ids(show["friends"]) == [people.ids["cat"]]
+    people["cat"].delete(f"/api/friends/{people.ids['bob']}")
+    assert people.shared("bob") == []
+
+
 # ── friends_hidden ────────────────────────────────────────────────────────────
 
 
@@ -357,6 +452,7 @@ def test_friend_routes_need_login(people):
     anonymous = main.app.test_client()
     assert anonymous.get("/api/friends").status_code == 401
     assert anonymous.get("/api/friends/feed").status_code == 401
+    assert anonymous.get("/api/friends/shared").status_code == 401
 
 
 def test_column_added_to_existing_database(tmp_path):

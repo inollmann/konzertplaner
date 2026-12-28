@@ -3,7 +3,8 @@
 //
 // Freunde sehen gegenseitig ihre Events (außer den ausgeblendeten). Der Feed
 // führt die Events aller Freunde zusammen, jedes Event einmal, mit den
-// Freunden, die es in ihrer Liste haben. Namen, Titel und Orte stammen von
+// Freunden, die es in ihrer Liste haben. „Gemeinsam“ zeigt je Freund, wo man
+// zusammen war und was ansteht (shared-shows.js). Namen, Titel und Orte stammen von
 // anderen Konten und werden nur escaped ausgegeben.
 // ══════════════════════════════════════════════════════════════════════
 
@@ -17,6 +18,7 @@ import { loadNotifications } from './notif-sync.js';
 import { renderSongs } from './songs.js';
 import { icon } from './icons.js';
 import { flip, glide } from './motion.js';
+import { sharedSummary, sharedWith } from './shared-shows.js';
 
 /** @typedef {import('./access.js').Person} Person */
 /** @typedef {{friends: any[], incoming: any[], outgoing: any[], others: any[]}} FriendLists */
@@ -28,7 +30,9 @@ const WIDE = '(min-width: 900px)';
 /** @type {FriendLists} */
 let _lists = { friends: [], incoming: [], outgoing: [], others: [] };
 let _feed = [];
-/** @type {'upcoming'|'past'} */
+/** @type {import('./shared-shows.js').SharedShow[]} */
+let _shared = [];
+/** @type {'upcoming'|'past'|'shared'} */
 let _when = 'upcoming';
 /** ID des gewählten Freundes, leer = alle. */
 let _who = '';
@@ -115,9 +119,10 @@ function load() {
     try {
       do {
         _again = false;
-        const [lists, feed] = await Promise.all([apiCall('/api/friends'), apiCall('/api/friends/feed')]);
+        const [lists, feed, shared] = await Promise.all([apiCall('/api/friends'), apiCall('/api/friends/feed'), apiCall('/api/friends/shared')]);
         _lists = { friends: [], incoming: [], outgoing: [], others: [], ...lists };
         _feed = Array.isArray(feed) ? feed : [];
+        _shared = Array.isArray(shared) ? shared : [];
       } while (_again);
     } finally { _loading = null; }
   })();
@@ -155,7 +160,7 @@ function draw() {
   setHtml('friends-people', peopleHtml());
   const cards = feedHtml(), box = $('friends-feed');
   if (box && _html.get(box) !== cards) {
-    flip(box, '.friend-card', card => card.dataset.friendEvent, () => setHtml('friends-feed', cards));
+    flip(box, '.friend-card', card => card.dataset.friendEvent || card.dataset.sharedWith || card.dataset.sharedShow, () => setHtml('friends-feed', cards));
   }
   if (scrolled) $('friends-who')?.scrollTo(scrolled, 0);
   const people = $('friends-people');
@@ -178,10 +183,10 @@ function actionBtn(action, person, primary = false) {
     aria-label="${esc(`${ACTION_LABEL[action].replace(/<[^>]*>/g, '').trim()}: ${person.name}`)}">${ACTION_LABEL[action]}</button>`;
 }
 
-function personRow(person, sub, actions) {
+function personRow(person, sub, actions, more = '') {
   return `<div class="acc-row friend-row">
     ${avatarHtml(person, { size: 32, decorative: true })}
-    <span class="acc-row-main">${esc(person.name)}${sub ? `<span class="acc-row-sub">${esc(sub)}</span>` : ''}</span>
+    <span class="acc-row-main">${esc(person.name)}${sub ? `<span class="acc-row-sub">${esc(sub)}</span>` : ''}${more}</span>
     <span class="acc-row-actions">${actions}</span>
   </div>`;
 }
@@ -192,6 +197,13 @@ function section(title, rows) {
 
 const since = (label, iso) => (iso ? `${label} ${fmtDateLong(String(iso).slice(0, 10))}` : '');
 
+/** Was man mit einem Freund gemeinsam hat, führt zu „Gemeinsam“. */
+function sharedLink(person) {
+  const text = sharedSummary(sharedWith(_shared, person.id, localIso(new Date())));
+  return text ? `<button type="button" class="unstyled friend-shared-link" data-shared-with="${esc(person.id)}"
+    aria-label="${esc(`Gemeinsame Konzerte mit ${person.name}: ${text}`)}">${esc(text.split(' · ')[0])}${icon('chevron-right')}</button>` : '';
+}
+
 function peopleHtml() {
   const { friends, incoming, outgoing, others } = _lists;
   const wide = window.matchMedia?.(WIDE).matches;
@@ -199,7 +211,7 @@ function peopleHtml() {
   const body = [
     section('Anfragen an dich', incoming.map(p => personRow(p, since('Angefragt am', p.requested_at), actionBtn('accept', p, true) + actionBtn('decline', p)))),
     section('Deine Anfragen', outgoing.map(p => personRow(p, since('Angefragt am', p.requested_at), actionBtn('withdraw', p)))),
-    section('Freunde', friends.map(p => personRow(p, since('Befreundet seit', p.since), actionBtn('remove', p)))),
+    section('Freunde', friends.map(p => personRow(p, since('Befreundet seit', p.since), actionBtn('remove', p), sharedLink(p)))),
     section('Weitere Personen', others.map(p => personRow(p, '', actionBtn('request', p)))),
   ].join('') || `<p class="acc-hint">Es gibt noch keine anderen Konten.${isAdmin() ? ' Einladen kannst du im Menü unter „Benutzer“.' : ''}</p>`;
   const summary = [`${friends.length} ${friends.length === 1 ? 'Freund' : 'Freunde'}`,
@@ -222,6 +234,8 @@ function onPeopleClick(e) {
     $('friends-people').querySelector('[data-friends-toggle]')?.focus();
     return;
   }
+  const link = t.closest('[data-shared-with]');
+  if (link) { openShared(link.dataset.sharedWith); return; }
   const btn = t.closest('[data-friend-action]');
   if (btn) friendAction(btn.dataset.friendAction, btn.dataset.user);
 }
@@ -271,7 +285,7 @@ export function openFriendsTab() {
 
 // ── Feed ──────────────────────────────────────────────────────────────
 
-/** @param {'upcoming'|'past'} when */
+/** @param {'upcoming'|'past'|'shared'} when */
 export function setFriendsWhen(when) {
   _when = when;
   glide(() => $('friends-feed')?.querySelector('.list-when'), draw);
@@ -280,12 +294,21 @@ export function setFriendsWhen(when) {
 /** @param {string} who ID eines Freundes, leer = alle */
 export function setFriendsWho(who) { _who = who; draw(); }
 
+/** Gemeinsame Konzerte mit einem Freund zeigen; am Handy liegen sie unter den Personen. */
+function openShared(who) {
+  _who = who;
+  setFriendsWhen('shared');
+  const feed = $('friends-feed');
+  if (!window.matchMedia?.(WIDE).matches) feed?.scrollIntoView?.({ block: 'start' });
+  feed?.querySelector('.list-when .active')?.focus({ preventScroll: true });
+}
+
 function feedControlsHtml() {
   const whenBtn = (key, label) => `<button type="button" class="${_when === key ? 'active' : ''}" aria-pressed="${_when === key}" onclick="setFriendsWhen('${key}')">${label}</button>`;
   const chip = (id, label) => `<button type="button" class="filter-chip${_who === id ? ' active-friend' : ''}" aria-pressed="${_who === id}" onclick="setFriendsWho(${jsArg(id)})">${label}</button>`;
   const chips = _lists.friends.length > 1
     ? `<div class="list-filters" id="friends-who"><div class="filter-bar">${chip('', 'Alle')}${_lists.friends.map(f => chip(f.id, esc(f.name))).join('')}</div></div>` : '';
-  return `<div class="list-bar"><div class="list-when" role="group" aria-label="Zeitraum">${whenBtn('upcoming', 'Anstehend')}${whenBtn('past', 'Vergangen')}</div></div>${chips}`;
+  return `<div class="list-bar"><div class="list-when" role="group" aria-label="Ansicht">${whenBtn('upcoming', 'Anstehend')}${whenBtn('past', 'Vergangen')}${whenBtn('shared', 'Gemeinsam')}</div></div>${chips}`;
 }
 
 function emptyFeedHtml() {
@@ -297,18 +320,21 @@ function emptyFeedHtml() {
   return `<div class="empty-state"><div class="icon">${icon('users')}</div><h3>${title}</h3><p>${text}</p></div>`;
 }
 
+function thumbHtml(ev) {
+  return ev.poster
+    ? `<img class="friend-card-poster" src="${imgUrl(ev.poster)}" alt="" loading="lazy">`
+    : `<span class="friend-card-poster is-empty">${icon(ev.event_type === 'festival' ? 'disc' : 'music')}</span>`;
+}
+
 function feedCardHtml(ev) {
   const isFest = ev.event_type === 'festival';
   const people = feedPeople(ev);
-  const thumb = ev.poster
-    ? `<img class="friend-card-poster" src="${imgUrl(ev.poster)}" alt="" loading="lazy">`
-    : `<span class="friend-card-poster is-empty">${icon(isFest ? 'disc' : 'music')}</span>`;
   const dates = feedDates(ev);
   const place = feedPlace(ev);
   const names = people.map(p => p.name).join(', ');
   const label = [titleOf(ev), dates, place, peopleText(people) || names].filter(Boolean).join(' · ');
   return `<div class="friend-card" role="button" tabindex="0" data-friend-event="${esc(ev.id)}" aria-label="${esc(label)}">
-    ${thumb}
+    ${thumbHtml(ev)}
     <div class="friend-card-main">
       <div class="friend-card-head">
         <span class="type-badge ${isFest ? 'festival' : 'tour'}">${isFest ? 'Festival' : 'Tour'}</span>
@@ -326,20 +352,99 @@ function feedCardHtml(ev) {
 }
 
 function feedHtml() {
+  if (_when === 'shared') return feedControlsHtml() + sharedHtml();
   const list = filterFeed(_feed, { when: _when, who: _who, todayIso: localIso(new Date()) });
   return feedControlsHtml() + (list.length ? `<div class="friends-feed-list">${list.map(feedCardHtml).join('')}</div>` : emptyFeedHtml());
 }
 
+// ── Gemeinsam ─────────────────────────────────────────────────────────
+
+/** Eine Karte je Freund oder, bei nur einem oder gewähltem Freund, die Termine mit ihm. */
+function sharedHtml() {
+  const { friends } = _lists;
+  if (!friends.length) return emptyFeedHtml();
+  const todayIso = localIso(new Date());
+  const one = friends.length === 1 ? friends[0] : friends.find(f => f.id === _who);
+  if (one) return sharedShowsHtml(one, sharedWith(_shared, one.id, todayIso));
+  return `<div class="friends-feed-list">${friends.map(f => sharedFriendHtml(f, sharedWith(_shared, f.id, todayIso))).join('')}</div>`;
+}
+
+function sharedFriendHtml(friend, together) {
+  const next = together.sure[0];
+  const lines = [
+    sharedSummary(together) || 'Noch nichts Gemeinsames',
+    next && `Als Nächstes: ${[titleOf(next.ev), fmtDateShort(next.c.date, { weekday: true }), next.c.city].filter(Boolean).join(', ')}`,
+  ].filter(Boolean);
+  return `<div class="friend-card is-person" role="button" tabindex="0" data-shared-with="${esc(friend.id)}" aria-label="${esc([friend.name, ...lines].join('. '))}">
+    ${avatarHtml(friend, { size: 48, decorative: true })}
+    <div class="friend-card-main">
+      <span class="friend-card-title">${esc(friend.name)}</span>
+      ${lines.map(l => `<div class="friend-card-meta">${esc(l)}</div>`).join('')}
+    </div>
+  </div>`;
+}
+
+function sharedShowsHtml(friend, { past, sure, maybe }) {
+  const group = (title, list) => (list.length
+    ? `<div class="list-month-header"><span>${title}</span><small>${list.length}</small></div>
+      <div class="friends-feed-list">${list.map(m => sharedCardHtml(friend, m)).join('')}</div>` : '');
+  const years = [...new Set(past.map(m => m.c.date.slice(0, 4)))];
+  return group('Steht an', sure) + group('Vielleicht zusammen', maybe)
+    + years.map(y => group(`Zusammen erlebt ${y}`, past.filter(m => m.c.date.startsWith(y)))).join('')
+    || `<div class="empty-state"><div class="icon">${icon('users')}</div><h3>Noch nichts Gemeinsames</h3>
+      <p>Habt ${esc(friend.name)} und du für dasselbe Konzert „Tickets gekauft“ oder „Merkliste“ markiert, steht es hier.</p></div>`;
+}
+
+/** Wer dabei ist: bei sicheren Terminen nur weitere Freunde, sonst der Stand von beiden. */
+function sharedPeopleText(friend, { kind, ticket, friendTicket, others }) {
+  if (kind === 'maybe') {
+    if (friendTicket) return `${friend.name} hat Tickets, du hast es auf der Merkliste`;
+    return ticket ? `Du hast Tickets, ${friend.name} hat es auf der Merkliste` : 'Bei euch beiden auf der Merkliste';
+  }
+  const names = _lists.friends.filter(f => others.includes(f.id)).map(f => f.name);
+  return names.length ? `Auch dabei: ${names.join(', ')}` : '';
+}
+
+function sharedCardHtml(friend, meeting) {
+  const { ev, c } = meeting;
+  const isFest = ev.event_type === 'festival';
+  const year = meeting.kind === 'past';
+  const dates = c.end_date && c.end_date !== c.date
+    ? `${fmtDateShort(c.date)} – ${fmtDateShort(c.end_date, { year })}` : fmtDateShort(c.date, { weekday: true, year });
+  const place = [c.venue, c.city].filter(Boolean).join(', ');
+  const people = sharedPeopleText(friend, meeting);
+  return `<div class="friend-card" role="button" tabindex="0" data-shared-event="${esc(ev.id)}" data-shared-show="${esc(`${ev.id}/${isFest ? '' : c.id}`)}"
+    aria-label="${esc([titleOf(ev), dates, place, people].filter(Boolean).join(' · '))}">
+    ${thumbHtml(ev)}
+    <div class="friend-card-main">
+      <span class="friend-card-title">${esc(titleOf(ev))}</span>
+      <div class="friend-card-meta">
+        <span>${icon('calendar')} ${esc(dates)}</span>
+        ${place ? `<span>${icon('map-pin')} ${esc(place)}</span>` : ''}
+      </div>
+      ${people ? `<div class="friend-card-meta">${esc(people)}</div>` : ''}
+    </div>
+  </div>`;
+}
+
+const FEED_CARD = '[data-friend-event], [data-shared-with], [data-shared-event]';
+
+function openCard({ dataset }) {
+  if (dataset.sharedWith) openShared(dataset.sharedWith);
+  else if (dataset.sharedEvent) window.openDetail(dataset.sharedEvent);
+  else openFriendEvent(dataset.friendEvent);
+}
+
 function onFeedClick(e) {
-  const card = /** @type {any} */ (e.target).closest('[data-friend-event]');
-  if (card) openFriendEvent(card.dataset.friendEvent);
+  const card = /** @type {any} */ (e.target).closest(FEED_CARD);
+  if (card) openCard(card);
 }
 
 function onFeedKey(e) {
-  const card = /** @type {any} */ (e.target).closest?.('[data-friend-event]');
+  const card = /** @type {any} */ (e.target).closest?.(FEED_CARD);
   if (!card || e.target !== card || (e.key !== 'Enter' && e.key !== ' ')) return;
   e.preventDefault();
-  openFriendEvent(card.dataset.friendEvent);
+  openCard(card);
 }
 
 /**

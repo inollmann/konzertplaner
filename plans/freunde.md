@@ -66,6 +66,13 @@ Personen haben immer die Form `{id, name, avatar}` wie bei `/api/directory`.
   - Festival: `"attendees"`; Tour: je Konzert `"attendees"` — wie bei eigenen
     Events `[{id, name, avatar, status: "tickets" | "watchlist"}]`, aber nur von
     den Freunden aus `"friends"`.
+- `GET /api/friends/shared` → eigene Termine, die auch Freunde markiert haben:
+  `[{"event_id", "concert_id", "friends": [{"id", "status"}]}]`, `concert_id` ist beim
+  Festival `""`. Gleicher Termin heißt: dasselbe Event oder ein eigenes des Freundes mit
+  gleichem Künstler, Datum und Ort (Festival: Name und Datum) oder gleicher Eventim-ID.
+  Enthalten sind nur IDs eigener Events und nur Freunde, die ihr Event zeigen, auch wenn
+  beide Mitglied desselben Events sind. Anzeige unter „Gemeinsam“, Regeln in
+  `shared-shows.js`.
 - `GET /api/directory` bekommt je Person zusätzlich `"friend": true/false`
   (Sortierung bleibt; das Teilen-Fenster sortiert Freunde selbst nach vorne).
 - Eigene Events (`/api/events`, Event-JSON aus `event_json`) bekommen das
