@@ -583,7 +583,13 @@ def choose_band(aid: str, mbid: str) -> None:
 # ── Setlists of an event ──────────────────────────────────────────────────────
 
 
-def event_setlists(ev: Event, concert_id: str | None, minutes: int | None = None) -> list[dict]:
+def event_setlists(
+    ev: Event,
+    concert_id: str | None,
+    minutes: int | None = None,
+    *,
+    headliners_only: bool = False,
+) -> list[dict]:
     """The setlists of all bands at a festival or one of a tour's concerts."""
     _require_key()
     concert = None
@@ -596,6 +602,8 @@ def event_setlists(ev: Event, concert_id: str | None, minutes: int | None = None
     last = date.fromisoformat(place.end_date) if place.end_date else first
 
     running_order = slots(ev, concert, minutes)
+    if headliners_only:
+        running_order = [slot for slot in running_order if slot.slot == "headliner"]
     bands = _catalogue_bands(slot.name for slot in running_order)
     acts = []
     nights: list[Show] = []  # the headliners' shows on this tour

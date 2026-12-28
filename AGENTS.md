@@ -51,6 +51,7 @@ The available project skills are stored in `.agents/skills`.
 - `eventim.py` — Eventim API: headers, primed shared session, parsing. Used by the `/api/eventim/*` routes and `tour_watch.py`.
 - `tour_watch.py` — daemon thread that looks for new Eventim dates of followed artists (about every 6 h per artist) and creates `new_dates` notifications. State and claims are in table `tour_watch`; the first successful check is only a baseline. `KP_TOUR_WATCH=0` turns it off; it never starts with `KP_TESTING=1` or in the reloader's parent process. Never hold a DB session during the request.
 - `push.py` — Web Push: encryption and VAPID (only `cryptography`), subscriptions, daemon thread that sends (see "Push" below). Same start rules as `tour_watch.py`.
+- `reminders.py` — reminders of own concerts the day before and after, created hourly by `push.py` (see "Push" below).
 - `catalogue.py` — artists and venues without duplicates. `Names` is the pure matching part; `canonicalise()` runs on every event write.
 - `geocoding.py` — coordinates of venues (`venues.lat/lon/geo_source`) and cities (`city_locations`), shared by all accounts. The only place that asks Nominatim, never the browser (1 request per 1.1 s, at most 2 waiting threads, otherwise 429). "Not found" is kept for 30 days, failures are not. `geo_source = 'removed'`: marker deleted by hand, never searched again. Merging prefers `manual`; a new name drops searched coordinates, a new city drops all.
 - `upgrade.py` — `init_db()`: backup, schema and data upgrade, import of legacy JSON.
@@ -209,8 +210,9 @@ Spec: `plans/song-des-monats.md`. Only with an active login (`features.songs`, e
 ## Push (`push.py`)
 
 - Only with an active login. A subscription belongs to a row in `user_sessions`; `_active()` is the only query for devices to send to.
-- `notifications.push_pending` is the queue: set in the caller's transaction, the commit only wakes the thread. Dates and songs are sent 9–21 h (`Europe/Berlin`), news from people at once.
+- `notifications.push_pending` is the queue: set in the caller's transaction, the commit only wakes the thread. Dates, songs and reminders are sent 9–21 h (`Europe/Berlin`), news from people at once.
 - A new notification type needs an entry in `push.KINDS` and `push.describe()` (worded like `notifTitle()` in `notifications.js`).
+- Reminders (`reminders.py`): only concerts tagged `tickets`, only for accounts with a device. `due()` holds the rules and is checked again right before sending. Their notifications do not count for the limit in `create_notification()`. The songs are looked up while sending and never stored (terms of setlist.fm).
 - Endpoints come from clients: only hosts allowed by `is_push_service()`, no redirects. Never hold a DB session during a request, never log endpoints or keys.
 - `kp-push` in `localStorage` marks that the account wants push here. It is a personal key, so an account switch ends the old subscription.
 - Never change the secret `push_vapid`: all subscriptions would become useless.

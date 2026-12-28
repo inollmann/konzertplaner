@@ -45,6 +45,15 @@ export const NEWS = [
       + 'Schalte es unter „Mein Konto“ auf jedem Gerät ein, auf dem du es möchtest, und wähle aus, was dich interessiert.\n'
       + 'Auf iPhone und iPad geht das nur, wenn die App auf dem Home-Bildschirm liegt.',
   },
+  {
+    id: 'reminders',
+    feature: 'push',
+    icon: 'calendar',
+    title: 'Erinnerung ans Konzert',
+    text: 'Am Tag vorher meldet sich dein Gerät mit Ort und erwarteter Setlist, am Tag danach fragt es, wie es war.\n'
+      + 'Das gilt für Termine, bei denen du „Tickets gekauft“ markiert hast, und nur mit eingeschaltetem Push. '
+      + 'Unter „Mein Konto“ lässt sich beides abschalten.',
+  },
 ];
 
 /** Stand vom Server und die gerade gezeigten Einträge. */

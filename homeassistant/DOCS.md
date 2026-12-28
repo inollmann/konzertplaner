@@ -101,8 +101,11 @@ pro Tag verbraucht, lehnt YouTube weitere bis zum nächsten Tag ab.
 ### Push-Benachrichtigungen
 
 - Jede Person schaltet sie in der App unter **Mein Konto** pro Gerät ein und wählt,
-  worüber sie informiert werden möchte. Neue Termine und Songs kommen nur zwischen
-  9 und 21 Uhr.
+  worüber sie informiert werden möchte. Neue Termine, Songs und Erinnerungen kommen
+  nur zwischen 9 und 21 Uhr.
+- Für Termine mit „Tickets gekauft“ kommt am Tag vorher eine Erinnerung mit Ort und
+  erwarteter Setlist (diese nur mit `setlistfm_api_key`) und am Tag danach die Frage
+  nach einer Bewertung.
 - Das geht nur über die HTTPS-Adresse, nicht über `http://<HA-HOST>:8069`. Auf
   iPhone und iPad muss die App außerdem auf dem Home-Bildschirm liegen (Teilen →
   „Zum Home-Bildschirm“, ab iOS 16.4).

@@ -369,6 +369,15 @@ def test_acts_have_their_own_sources(web, ask):
     assert len(web.asked) == asked
 
 
+def test_only_the_headliners(web):
+    web.add("H", setlist(DAY - timedelta(days=3), "ABC"))
+    web.add("S", setlist(DAY - timedelta(days=3), "ABC"))
+    tour = Tour(artist=["H"], support=["S"])
+    tour.add_concert(DAY.isoformat(), "Köln", "X", support_present=["S"])
+    acts = setlists.event_setlists(tour, tour.concerts[0].id, headliners_only=True)
+    assert [(act["name"], len(act["songs"])) for act in acts] == [("H", 3)]
+
+
 def test_tape_empty_names_foreign_links_and_lengths(web, ask):
     entry = setlist(DAY, url="javascript:alert(1)")
     entry["sets"]["set"] = [

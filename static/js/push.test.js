@@ -5,7 +5,7 @@ import { adoptAccount, forgetAccount } from './session.js';
 
 const KEY = 'AQID'; // base64url von 1, 2, 3
 const bytes = (...b) => new Uint8Array(b).buffer;
-const KINDS = { dates: true, tickets: true, shares: false, friends: true, songs: true };
+const KINDS = { dates: true, tickets: true, shares: false, friends: true, songs: true, reminders: true, ratings: true };
 
 let browser, server, calls, permission, asked;
 

@@ -302,13 +302,22 @@ export function isDone(c, todayIso) {
 }
 
 /**
- * Ist das ganze Event vorbei? Erst dann bietet die Detailansicht das Bewerten an.
+ * Ist das ganze Event vorbei?
  * @param {any} ev
  * @param {string} todayIso
  */
 export function isEventPast(ev, todayIso) {
   const latest = eventLatestDate(ev);
   return !!latest && latest < todayIso;
+}
+
+/**
+ * Lässt sich ein Termin (oder Festival) bewerten? Mit eigenem Ticket gleich danach,
+ * sonst erst, wenn das ganze Event vorbei ist.
+ * @param {any} ev @param {any} c @param {string} todayIso
+ */
+export function canRate(ev, c, todayIso) {
+  return isEventPast(ev, todayIso) || ((c.tags || []).includes('tickets') && isDone(c, todayIso));
 }
 
 /**
