@@ -271,6 +271,11 @@ function actChip(name, cls, isFav) {
     : `<span class="${cls}">${esc(name)}</span>`;
 }
 
+/** Name eines Acts als Knopf zur Bandkarte. @param {string} html Inhalt, bereits escaped */
+function bandLink(name, html) {
+  return `<button type="button" class="unstyled band-link" onclick="openBandCard(${jsArg(name)})" title="Deine Abende mit dieser Band">${html}</button>`;
+}
+
 /** Aufzählung von Acts; jeder Name bleibt samt Trennzeichen in einer Zeile. */
 export function actListHtml(names, isFav, sep = ',') {
   return names.map((name, i) => `<span class="act-name">${actHtml(name, isFav)}${i < names.length - 1 ? sep : ''}</span>`).join(' ');
@@ -586,7 +591,7 @@ export function buildDetailHTML(ev) {
     const d = parseDate(ev.date);
     const endLabel = ev.end_date ? `<div class="date-end">${icon('arrow-right')} ${fmtDateShort(ev.end_date)}</div>` : '';
     const tagHtml = (ev.tags||[]).map(t => `<span class="tag ${t==='tickets'?'tag-tickets':'tag-watchlist'}">${t==='tickets'?icon('check')+' Tickets gekauft':icon('star')+' Merkliste'}</span>`).join('');
-    const bandsHtml = favouritesFirst(allBandsF, isFav).map(b => actChip(b, 'band-chip', isFav)).join('');
+    const bandsHtml = favouritesFirst(allBandsF, isFav).map(b => bandLink(b, actChip(b, 'band-chip', isFav))).join('');
     const festLogoHtml = ev.logo
       ? `<img class="detail-festival-logo" src="${imgUrl(ev.logo)}" alt=""
           onclick="openLightbox(${jsArg(imgUrl(ev.logo))})"
@@ -659,7 +664,7 @@ export function buildDetailHTML(ev) {
     const d = parseDate(c.date);
     const endLabel = c.end_date ? `<div class="date-end">${icon('arrow-right')} ${fmtDateShort(c.end_date)}</div>` : '';
     const tagHtml = (c.tags||[]).map(t=>`<span class="tag ${t==='tickets'?'tag-tickets':'tag-watchlist'}">${t==='tickets'?icon('check')+' Tickets gekauft':icon('star')+' Merkliste'}</span>`).join('');
-    const actsHtml = (c.support_present||[]).map(a => actChip(a, 'act-chip', isFav)).join('');
+    const actsHtml = (c.support_present||[]).map(a => bandLink(a, actChip(a, 'act-chip', isFav))).join('');
     const detailRatingsHtml = canRate(ev, c, todayIso2) ? renderDetailRatings(ev.id, ratableActs(ev, c)) : '';
     return `<div class="detail-concert-item">
       <div class="date-block">
@@ -700,9 +705,9 @@ export function buildDetailHTML(ev) {
       ${ps}
       <div class="detail-meta">
         <div style="display:flex;gap:7px;margin-bottom:4px"><span class="type-badge tour">Tour</span></div>
-        <div class="detail-title">${[].concat(ev.artist || []).map(a => actHtml(a, isFav, FAV_SR)).join(' + ')}</div>
+        <div class="detail-title">${[].concat(ev.artist || []).map(a => bandLink(a, actHtml(a, isFav, FAV_SR))).join(' + ')}</div>
         <div class="detail-subtitle">${esc(ev.tour_name)}</div>
-        ${ev.support.length?`<div class="detail-support"><span style="color:var(--muted)">Support: </span>${ev.support.map(a => actHtml(a, isFav, FAV_SR)).join(' · ')}</div>`:''}
+        ${ev.support.length?`<div class="detail-support"><span style="color:var(--muted)">Support: </span>${ev.support.map(a => bandLink(a, actHtml(a, isFav, FAV_SR))).join(' · ')}</div>`:''}
       </div>
       <div class="detail-close-row">
         ${detailActionsHtml(ev)}

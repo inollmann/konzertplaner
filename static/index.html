@@ -519,6 +519,20 @@
  </div>
 </div>
 
+<!-- Bandkarte: eigene Abende und live gehörte Songs (band-card.js) -->
+<div class="modal-backdrop" id="band-modal" onclick="if(event.target===this)closeBandCard()">
+ <div class="modal" style="max-width:560px" role="dialog" aria-modal="true" aria-labelledby="band-title">
+  <div class="modal-title">
+    <span id="band-title"></span>
+    <span class="band-head-actions">
+      <button class="btn-icon" id="band-edit" onclick="editBand()" title="Name und Bilder bearbeiten" aria-label="Name und Bilder bearbeiten"><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg></button>
+      <button class="btn-close" id="band-close" onclick="closeBandCard()" aria-label="Schließen"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </span>
+  </div>
+  <div class="band-card" id="band-body" onclick="bandCardClick(event)"></div>
+ </div>
+</div>
+
 <!-- Artist detail popup -->
 <div class="modal-backdrop" id="artist-detail-modal" onclick="closeMbg('artist-detail-modal',event)">
  <div class="modal" style="max-width:560px">

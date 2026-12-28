@@ -123,6 +123,8 @@ The available project skills are stored in `.agents/skills`.
 | `eventim.js` | Eventim tour search, concert selection, import |
 | `event-convert.js` | Pure helpers: Eventim products to tour/festival payloads, conversion between tour and festival |
 | `tools.js` | Location settings, backup/restore, statistics, export (CSV/iCal/HTML) |
+| `band-card.js` | Band card: own shows with a band and the songs heard live (`POST /api/heard-songs`, only while the card is opened). Opened from band names in the detail panel, the artist list and the favourites; the pencil leads to the artist editor |
+| `band-data.js` | Pure: the attended shows (`attendedShows()` in `recap-data.js`) at which a band played |
 | `backup.js` | Pure rules for backup/restore: file format (version 4, images embedded), recognising existing events, mapping ratings to new ids; the flow is in `tools.js` |
 | `venue-map.js` | Google map of a venue in the event details; contacts Google only after a click on „Karte anzeigen“ |
 | `vendor.js` | Loads Leaflet (map) and Three.js (road) when their tab is first opened, retries after a failure; `showNotice()` for the message in the affected area |
@@ -216,6 +218,7 @@ Spec: `plans/setlists.md`. Needs `SETLISTFM_API_KEY`; without it the feature is 
 - setlist.fm has no playing times or slots, and support acts rarely have a tour name there: their tour is found through the headliner's date + venue.
 - Terms of setlist.fm: only short-term caching (`setlist_cache`), a visible link to the source. Limits: 2 requests/s, 1,440/day per key.
 - Never hold a DB session during the requests. Never log the key.
+- Songs heard live (`heard_songs()`): one request per show and day (at most 40 shows, 5 days of a festival without a schedule), cached for 24 h like the rest, the counts are never stored. The client sends the attended shows, events of others are ignored. Stops at the first failure and returns what it has.
 - Listening (`setlist_videos.py`, needs `YOUTUBE_API_KEY` too, `features.setlist_videos`): a search is the last resort, first come the uploads of the band's channels (1 of 10,000 units per 50). At most 60 searches per day in total and 30 per account, the rest of the 100 is for the song of the month. Ids are cached for 30 days (keys `videos/…` in `setlist_cache`), songs without a video for 7. `songs.pick_video()` decides without asking anybody, so it only takes exact titles.
 
 ## Song of the month (`songs.py`)
@@ -277,9 +280,9 @@ Proxies `https://public-api.eventim.com` to dodge browser CORS. `_eventim_get()`
 CI (`.github/workflows/ci.yml`) runs on every push to `main` and on PRs across seven jobs:
 - **Lockfile, requirements.txt, versions**: `scripts/check_versions.py`, `uv lock --check`, export up to date
 - **Lint (ruff)**: `uv run ruff check` + `uv run ruff format --check`
-- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 1140 tests; 15 e2e tests deselected by default via `-m "not e2e"`
+- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 1146 tests; 15 e2e tests deselected by default via `-m "not e2e"`
 - **Typecheck (tsc)**: `npx tsc --noEmit` (uses `tsconfig.json`, `checkJs: true`)
-- **Tests (vitest)**: `npm test` — 643 tests across `static/js/*.test.js`
+- **Tests (vitest)**: `npm test` — 651 tests across `static/js/*.test.js`
 - **E2E (Playwright)**: `uv run pytest -m e2e` (chromium)
 - **Docker build**: builds and starts the image, checks health, `/login`, `/api/auth/status` and a clean stop
 
