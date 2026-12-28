@@ -1157,6 +1157,114 @@ button.cal-event {
 .stat-card .stat-value { pointer-events: none; }
 .stat-section-title { font-size: 14px; color: var(--muted); margin-bottom: var(--space-5); text-transform: uppercase; letter-spacing: 1px; }
 
+/* ─── Jahresrückblick ──────────────────────────────────────────────── */
+/* Einstieg im Tab „Shows“ */
+.recap-teaser {
+  display: flex; align-items: center; gap: var(--space-5); width: 100%; min-height: 56px; margin-bottom: var(--space-8); padding: var(--space-4) var(--space-8);
+  background: var(--accent); color: var(--btn-text); border: 0; border-radius: var(--radius-lg); font: inherit; text-align: left; cursor: pointer;
+}
+.recap-teaser[hidden] { display: none; }
+.recap-teaser:active { scale: .985; }
+.recap-teaser:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.recap-teaser span { flex: 1; min-width: 0; font: var(--display-md)/1 'Bebas Neue', sans-serif; letter-spacing: var(--ls-tight); }
+.recap-teaser small { font-size: var(--text-sm); }
+@media (max-width: 400px) { .recap-teaser small { display: none; } }
+
+/* Vollbild: oben Jahr und Schließen, in der Mitte die Karten, unten die Pfeile.
+   Größen in den Karten hängen über cqw/cqh an der Karte selbst. */
+.recap { width: 100%; height: 100dvh; max-width: none; max-height: none; border: 0; background: var(--bg); color: var(--text); overflow: hidden; }
+.recap[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.recap::backdrop { background: var(--bg); }
+.recap-bar { display: flex; align-items: center; justify-content: space-between; padding: calc(var(--space-5) + env(safe-area-inset-top)) calc(var(--space-8) + env(safe-area-inset-right)) var(--space-5) calc(var(--space-8) + env(safe-area-inset-left)); }
+.recap-bar .btn-close { width: 44px; height: 44px; font-size: 24px; }
+.recap-year { position: relative; display: flex; align-items: center; height: 44px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-pill); }
+.recap-year select { width: auto; height: 100%; padding: 0 36px 0 var(--space-8); appearance: none; background: none; border: 0; border-radius: inherit; color: inherit; font: inherit; cursor: pointer; }
+.recap-year option { background: var(--surface); }
+.recap-year select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.recap-year .ic { position: absolute; right: var(--space-7); rotate: 90deg; pointer-events: none; }
+.recap-track {
+  --card: min(100vw - 28px, 460px);
+  position: relative; display: flex; align-items: center; gap: 14px; padding: 0 calc(50% - var(--card) / 2);
+  overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; outline: none;
+}
+.recap-track::-webkit-scrollbar { display: none; }
+.recap-card {
+  position: relative; flex: 0 0 var(--card); height: min(100%, 820px); padding: var(--space-12) var(--space-10); overflow: hidden auto; scrollbar-width: none;
+  scroll-snap-align: center; scroll-snap-stop: always; container-type: size;
+  display: flex; flex-direction: column; background: var(--surface); border-radius: var(--radius-xl); opacity: .35; transition: opacity var(--dur-slow);
+}
+.recap-card.is-active { opacity: 1; }
+.recap-card.is-flood { background: var(--accent); color: var(--btn-text); }
+.recap-card > * { flex-shrink: 0; }
+.recap-end { position: relative; isolation: isolate; margin-top: auto; }
+/* Poster laufen über dem Text aus, egal wie hoch er ist. */
+:is(.recap-posters, .recap-poster) + .recap-end::before {
+  content: ''; position: absolute; z-index: -1; inset: -140px calc(-1 * var(--space-10)) calc(-1 * var(--space-12)); background: linear-gradient(transparent, var(--surface) 134px);
+}
+/* Ziffern in Bebas Neue sind 0,4 em breit: Die Zahl füllt die Karte, soweit die Höhe reicht. */
+.recap-huge { font: min(calc(210cqw / var(--chars)), 44cqh)/.86 'Bebas Neue', sans-serif; color: var(--accent); }
+.recap-huge.is-half { font-size: min(calc(210cqw / var(--chars)), 24cqh); }
+.is-flood .recap-huge { color: inherit; }
+.recap-lead { font: clamp(26px, 9cqw, 40px)/1 'Bebas Neue', sans-serif; letter-spacing: var(--ls-tight); text-wrap: balance; }
+.recap-kicker { font-size: var(--text-md); font-weight: 600; color: var(--accent); }
+.recap-title { font: clamp(34px, 13cqw, 60px)/.95 'Bebas Neue', sans-serif; letter-spacing: var(--ls-tight); overflow-wrap: anywhere; margin: var(--space-3) 0 var(--space-4); }
+.recap-text { font-size: 16px; line-height: 1.45; margin-top: var(--space-4); }
+.recap-note { font-size: var(--text-sm); margin-top: var(--space-5); color: color-mix(in srgb, currentColor 72%, transparent); }
+.recap-end .btn-save { margin-top: var(--space-9); }
+
+/* Titelkarte: Poster des Jahres */
+.recap-posters { position: absolute; inset: 0 0 auto; display: grid; grid-template-columns: repeat(var(--cols), 1fr); }
+.recap-posters img { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; }
+
+/* Ein Block je Show */
+.recap-months { flex: 1 1 0; min-height: 110px; margin-top: var(--space-8); display: grid; grid-template-columns: repeat(12, 1fr); gap: 5px; }
+.recap-month { display: flex; flex-direction: column; gap: var(--space-3); min-height: 0; text-align: center; }
+.recap-blocks { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; transform-origin: bottom; }
+.recap-blocks i { flex: 0 1 56px; min-height: 2px; background: currentColor; border-radius: 3px; }
+.recap-month small { font-size: var(--text-sm); }
+
+/* Bester Abend */
+.recap-poster { position: absolute; inset: 0 0 auto; width: 100%; height: 68%; object-fit: cover; object-position: top; }
+.recap-acts { margin-top: var(--space-9); }
+.recap-act { display: flex; align-items: center; justify-content: space-between; gap: var(--space-6); padding: var(--space-3) 0; font-size: 16px; }
+.recap-act span { min-width: 0; overflow-wrap: anywhere; }
+.recap-act b { flex-shrink: 0; width: 40px; border-radius: var(--radius-md); color: #fff; font: 24px/36px 'Bebas Neue', sans-serif; text-align: center; }
+
+/* Städte */
+.recap-cities { list-style: none; margin-top: var(--space-10); display: grid; gap: var(--space-7); }
+.recap-cities li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-3) var(--space-6); font: 26px/1 'Bebas Neue', sans-serif; letter-spacing: var(--ls-tight); }
+.recap-cities li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recap-cities b { font-weight: 400; }
+.recap-cities i { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--accent); transform-origin: left; }
+
+/* Ausgaben: Papierticket mit Abriss */
+.recap-ticket {
+  margin: auto 0; background: var(--accent); color: var(--btn-text); border-radius: var(--radius-lg);
+}
+.recap-ticket > div, .recap-ticket dl { padding: var(--space-10); }
+.recap-total { font: min(calc(180cqw / var(--chars)), 96px)/1 'Bebas Neue', sans-serif; white-space: nowrap; margin-top: var(--space-3); }
+.recap-ticket small, .recap-ticket dt { font-size: var(--text-sm); }
+.recap-ticket dl::before, .recap-ticket dl::after { content: ''; position: absolute; top: -14px; left: -13px; width: 26px; height: 26px; border-radius: 50%; background: var(--surface); }
+.recap-ticket dl::after { left: auto; right: -13px; }
+.recap-ticket dl { position: relative; display: grid; gap: var(--space-8); border-top: 2px dashed color-mix(in srgb, currentColor 45%, transparent); }
+.recap-ticket dd { font: 24px/1.1 'Bebas Neue', sans-serif; letter-spacing: var(--ls-tight); overflow-wrap: anywhere; }
+
+/* Bild zum Teilen */
+.recap-card > .recap-preview { flex: 1 1 0; min-height: 200px; margin: var(--space-8) 0; display: grid; place-items: center; }
+.recap-preview img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.recap-toggle { justify-content: space-between; min-height: 44px; }
+.recap-actions { display: flex; gap: var(--space-5); min-height: 44px; margin-top: var(--space-4); }
+.recap-actions button { flex: 1; min-height: 44px; }
+
+.recap-nav { display: flex; align-items: center; justify-content: center; gap: var(--space-6); padding: var(--space-5) 0 calc(var(--space-5) + env(safe-area-inset-bottom)); }
+.recap-nav > button { width: 44px; height: 44px; background: none; border: 0; color: var(--text); font-size: 24px; cursor: pointer; }
+.recap-nav > button:disabled { opacity: .25; cursor: default; }
+.recap-dots { display: flex; }
+.recap-dots button { width: 24px; height: 44px; background: none; border: 0; cursor: pointer; display: grid; place-items: center; }
+.recap-dots button::before { content: ''; width: 8px; height: 8px; border-radius: 4px; background: var(--muted); transition: width var(--dur-med) var(--ease-glide), background var(--dur-med); }
+.recap-dots [aria-current]::before { width: 20px; background: var(--accent); }
+.recap :is(.recap-nav, .recap-actions) button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-md); }
+
 /* ─── Event type chooser ───────────────────────────────────────────── */
 .event-type-selector { display: flex; gap: var(--space-5); margin-bottom: var(--space-9); }
 .type-option {

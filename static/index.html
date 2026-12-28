@@ -65,6 +65,9 @@
       <button class="drawer-item" onclick="openStatistics()">
         <span class="di-icon"><svg class="ic" aria-hidden="true"><use href="#i-bar-chart-2"/></svg></span> Statistiken
       </button>
+      <button class="drawer-item" onclick="openRecap()">
+        <span class="di-icon"><svg class="ic" aria-hidden="true"><use href="#i-star"/></svg></span> Jahresrückblick
+      </button>
       <button class="drawer-item" onclick="openBackupModal()">
         <span class="di-icon"><svg class="ic" aria-hidden="true"><use href="#i-database"/></svg></span> Backup
       </button>
@@ -253,6 +256,9 @@
     </div>
   </div>
   <div class="shows-container">
+    <button class="recap-teaser" id="recap-teaser" type="button" onclick="openRecap()" hidden>
+      <span></span><small>Rückblick ansehen</small><svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg>
+    </button>
     <!-- Hinweis auf vergangene Events ohne Bewertung -->
     <div class="unrated" id="shows-unrated" hidden>
       <button class="unrated-toggle" type="button" aria-expanded="false" aria-controls="shows-unrated-list">
