@@ -51,7 +51,7 @@ THROTTLE_WINDOW = 15 * 60  # seconds
 MAX_FAILURES_PER_IP = 5
 MAX_FAILURES_TOTAL = 100
 
-PUBLIC_ENDPOINTS = {"login", "join", "auth_status", "service_worker"}
+PUBLIC_ENDPOINTS = {"login", "join", "auth_status", "service_worker", "calendar_feed"}
 PUBLIC_STATIC_FILES = {
     "manifest.json",
     "style.css",
@@ -462,6 +462,7 @@ def status():
                     "setlists": setlists.enabled(),
                     "songs": _state().enabled,
                     "push": _state().enabled,
+                    "calendar": _state().enabled,
                 }
                 if user
                 else {},

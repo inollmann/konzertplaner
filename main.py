@@ -6,6 +6,7 @@ from pathlib import Path
 from flask import Flask, Response, jsonify, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 
+import calendar_feed
 import eventim
 import geocoding
 import push
@@ -99,6 +100,7 @@ tidy_images()  # only after the upgrade, which may still add references
 init_auth(app, os.environ.get("KP_PASSWORD"))
 app.register_blueprint(account_bp)
 app.register_blueprint(admin_bp)
+app.add_url_rule("/calendar/<token>.ics", "calendar_feed", calendar_feed.calendar_feed)
 init_delivery(app)
 
 
