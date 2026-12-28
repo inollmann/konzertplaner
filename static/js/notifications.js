@@ -2,9 +2,9 @@
 // notifications.js — Glocke mit Zähler und Liste
 //
 // Die Liste mischt zwei Quellen nach Datum:
-//   • `state.serverNotifs`: geteilte Events, Ticket-Anfragen und neue Termine
-//     gefolgter Artists (`new_dates`, gefunden vom Server), geladen von
-//     notif-sync.js; Anfragen lassen sich direkt beantworten.
+//   • `state.serverNotifs`: geteilte Events, Ticket-Anfragen, verlegte und
+//     abgesagte Konzerte (`event_change`) und neue Termine gefolgter Artists
+//     (`new_dates`, beides gefunden vom Server), geladen von notif-sync.js; Anfragen lassen sich direkt beantworten.
 //   • `state.notifications`: ältere Hinweise auf neue Termine, die noch der
 //     Browser gefunden hat. Neue kommen nicht hinzu; gespeichert sind sie in
 //     localStorage (`kp-notifs`, höchstens 50) und im KV-Speicher.
@@ -22,6 +22,7 @@ import { openMergeModal } from './sharing.js';
 import { openDetail } from './list.js';
 import { friendAction, openFriendsTab } from './friends.js';
 import { openSongs, openNextSong, monthOnly, songDeadline } from './songs.js';
+import { changeSteps, changeTitle } from './event-change.js';
 import { eventimId } from './event-convert.js';
 import { pop } from './motion.js';
 
@@ -110,6 +111,7 @@ export function notifTitle(n, todayIso = localIso(new Date())) {
       return days === 1 ? 'Morgen geht’s los' : days === 0 ? 'Heute geht’s los' : 'Erinnerung an dein Konzert';
     }
     case 'rate_concert': return 'Wie war’s? Jetzt bewerten';
+    case 'event_change': return changeTitle(n.change) || 'Änderung laut Eventim';
     case 'new_dates': return n.artist?.name || 'Neue Termine';
     default: return `Neuigkeit von ${who}`;
   }
@@ -118,7 +120,7 @@ export function notifTitle(n, todayIso = localIso(new Date())) {
 /** Kommt von der App, nicht von einer Person: `actor` ist leer. */
 const isSongNotif = n => n.type === 'songs_ready' || n.type === 'song_reminder';
 /** Symbol statt Avatar, wenn die Nachricht von der App kommt. */
-const APP_ICONS = { songs_ready: 'music', song_reminder: 'music', concert_tomorrow: 'calendar', rate_concert: 'star' };
+const APP_ICONS = { songs_ready: 'music', song_reminder: 'music', concert_tomorrow: 'calendar', rate_concert: 'star', event_change: 'calendar' };
 const isFriendNotif = n => n.type === 'friend_request' || n.type === 'friend_accepted' || isSongNotif(n);
 
 /** Zeile unter dem Titel einer Benachrichtigung zum Tab „Freunde“. */
@@ -136,6 +138,13 @@ function friendActionsHtml(n) {
     <button type="button" class="btn-sm primary" data-friend-action="accept" data-user="${esc(n.actor.id)}">${icon('check')} Annehmen</button>
     <button type="button" class="btn-sm" data-friend-action="decline" data-user="${esc(n.actor.id)}">Ablehnen</button>
   </div>`;
+}
+
+/** Event einer Benachrichtigung `event_change`, darunter alt → neu. */
+function changeNotifHtml(n) {
+  const { same, steps } = changeSteps(n.change);
+  return `<span class="notif-event"><strong>${esc(n.event.title)}</strong>${same ? ` · ${esc(same)}` : ''}</span>
+        ${steps.map(({ from, to }) => `<span class="notif-event">${from ? `<s><span class="sr-only">bisher </span>${esc(from)}</s> ${icon('arrow-right')} <span class="sr-only">neu </span>` : ''}<strong>${esc(to)}</strong></span>`).join('')}`;
 }
 
 function serverRowHtml(n) {
@@ -163,7 +172,7 @@ function serverRowHtml(n) {
     <div class="notif-body">
       <button class="unstyled notif-open" type="button">
         <span class="notif-artist">${esc(notifTitle(n))}</span>
-        ${friend ? friendNotifHtml(n) : `<span class="notif-event">${ev ? `<strong>${esc(ev.title)}</strong>${where ? ` · ${esc(where)}` : ''}` : 'Das Event gibt es nicht mehr.'}</span>`}
+        ${friend ? friendNotifHtml(n) : ev && n.type === 'event_change' ? changeNotifHtml(n) : `<span class="notif-event">${ev ? `<strong>${esc(ev.title)}</strong>${where ? ` · ${esc(where)}` : ''}` : 'Das Event gibt es nicht mehr.'}</span>`}
       </button>
       ${n.request?.message ? `<div class="request-message">${esc(n.request.message)}</div>` : ''}
       ${friend ? friendActionsHtml(n) : actions}
@@ -206,7 +215,7 @@ export function renderNotifPanel() {
   const rows = mergeNotifs(state.serverNotifs, state.notifications);
   el.innerHTML = rows.length
     ? rows.map(({ source, n }) => (source === 'fav' ? favRowHtml(n) : n.type === 'new_dates' ? newDatesRowHtml(n) : serverRowHtml(n))).join('')
-    : `<div class="empty-state"><div class="icon">${icon('bell')}</div><h3>Keine Benachrichtigungen</h3><p>Geteilte Events, Ticket-Anfragen, Freundschaftsanfragen, Erinnerungen und neue Termine gefolgter Artists erscheinen hier.</p></div>`;
+    : `<div class="empty-state"><div class="icon">${icon('bell')}</div><h3>Keine Benachrichtigungen</h3><p>Geteilte Events, Ticket-Anfragen, Freundschaftsanfragen, Erinnerungen, verlegte und abgesagte Konzerte und neue Termine gefolgter Artists erscheinen hier.</p></div>`;
 }
 
 function onPanelClick(e) {

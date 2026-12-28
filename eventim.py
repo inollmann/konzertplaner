@@ -1,7 +1,7 @@
 """The public Eventim API, asked by the server because browsers may not (CORS).
 
-Used by the routes `/api/eventim/*` and by `tour_watch.py`. The functions return
-the answer for the client and its HTTP status.
+Used by the routes `/api/eventim/*`, `tour_watch.py` and `concert_watch.py`. The
+functions return the answer for the client and its HTTP status.
 """
 
 import json
@@ -175,6 +175,21 @@ class EventimError(Exception):
         self.status = status
 
 
+def _date_entry(p: dict) -> dict:
+    live = p.get("typeAttributes", {}).get("liveEntertainment", {})
+    loc = live.get("location", {})
+    start = live.get("startDate", "")
+    return {
+        "productId": p.get("productId"),
+        "name": p.get("name", ""),
+        "date": start[:10] if start else "",
+        "time": start[11:16] if len(start) > 10 else "",
+        "city": loc.get("city", ""),
+        "venue": loc.get("name", ""),
+        "link": p.get("link", ""),
+    }
+
+
 class ArtistConcerts(NamedTuple):
     concerts: list[dict]  # upcoming ones, by date
     exact: bool  # False: only artists whose name contains the one asked for
@@ -213,24 +228,9 @@ def find_artist_concerts(
             if not is_exact and not any(name_lower in a.casefold() for a in atts):
                 continue
             found = True
-            live = p.get("typeAttributes", {}).get("liveEntertainment", {})
-            loc = live.get("location", {})
-            start = live.get("startDate", "")
-            if start[:10] < today:
-                continue
-            (exact if is_exact else partial).append(
-                {
-                    "productId": p.get("productId"),
-                    "name": p.get("name", ""),
-                    "date": start[:10] if start else "",
-                    "time": start[11:16] if len(start) > 10 else "",
-                    "city": loc.get("city", ""),
-                    "venue": loc.get("name", ""),
-                    "link": p.get("link", ""),
-                    "inStock": p.get("inStock", False),
-                    "attractions": atts,
-                }
-            )
+            concert = {**_date_entry(p), "inStock": p.get("inStock", False), "attractions": atts}
+            if concert["date"] >= today:
+                (exact if is_exact else partial).append(concert)
         total_pages = data.get("totalPages", 1)  # type: ignore[union-attr]
         if not found or pg >= total_pages:
             break
@@ -244,6 +244,46 @@ def find_artist_concerts(
         data.get("page", 1),  # type: ignore[union-attr]
         data.get("totalPages", 1),  # type: ignore[union-attr]
     )
+
+
+def find_dates(term: str, ids: set[str], wait: Callable[[], None] | None = None) -> list[dict]:
+    """The dates with the given productIds, as far as a search for `term` finds them.
+
+    A missing one means nothing: the search is sorted by relevance and its pages
+    overlap. `cancelled` is only what Eventim says itself (`status`). VIP packages are
+    products of their own; if only the package was cancelled, the date is not.
+    Raises EventimError."""
+    products: dict[str, dict] = {}
+    for pg in range(1, _MAX_PAGES + 1):
+        if wait:
+            wait()
+        data, status = _find_products(term, str(pg))
+        if "error" in data:
+            raise EventimError(data, status)
+        if status != 200 or not isinstance(data.get("products"), list):  # type: ignore[union-attr]
+            raise EventimError(data, status)
+        products |= {str(p.get("productId")): p for p in data["products"]}  # type: ignore[call-overload]
+        found = ids & products.keys()
+        complete = found == ids and not any(_is_cancelled(products[i]) for i in found)
+        if complete or pg >= data.get("totalPages", 1):  # type: ignore[union-attr]
+            break
+    still_on = {_show_key(p) for p in products.values() if not _is_cancelled(p)}
+    return [
+        {**_date_entry(p), "cancelled": _is_cancelled(p) and _show_key(p) not in still_on}
+        for i, p in products.items()
+        if i in ids
+    ]
+
+
+def _is_cancelled(p: dict) -> bool:
+    return p.get("status") == "Cancelled"
+
+
+def _show_key(p: dict) -> tuple:
+    """The same for all products of one show, e.g. tickets and VIP packages."""
+    d = _date_entry(p)
+    group = p.get("productGroupId") or p.get("productId")
+    return (group, d["date"], d["time"], d["city"], d["venue"])
 
 
 def artist_events(name: str, page: str) -> tuple[dict | list, int]:

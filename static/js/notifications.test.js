@@ -61,6 +61,37 @@ describe('reminders of own concerts', () => {
   });
 });
 
+describe('changes reported by Eventim', () => {
+  const change = { cancelled: false, date: null, time: null, venue: null, city: null, old_date: '2027-01-01', old_venue: 'Astra', old_city: 'Berlin' };
+  const n = extra => ({ id: 'n', type: 'event_change', read: false, actor: null, request: null, duplicates: [], created_at: '2026-12-20T10:00:00Z',
+    event: { id: 'e', title: 'Tool', date: '2027-01-01', venue: 'Astra', city: 'Berlin', visible: true }, change: { ...change, ...extra } });
+  const show = notif => {
+    state.serverNotifs = [notif]; renderNotifPanel();
+    return document.getElementById('notif-list');
+  };
+
+  it('names the most important change', () => {
+    expect([{ cancelled: true }, { date: '2027-02-02', venue: 'Arena' }, { venue: 'Arena' }].map(c => notifTitle(n(c))))
+      .toEqual(['Laut Eventim abgesagt', 'Laut Eventim verlegt', 'Neuer Ort laut Eventim']);
+  });
+
+  it('shows old and new', () => {
+    const el = show(n({ date: '2027-02-02', time: '20:00', venue: 'Arena', city: 'Berlin' }));
+    const text = el.textContent.replace(/\s+/g, ' ');
+    ['Tool', 'bisher 1. Januar 2027 neu 2. Februar 2027, 20:00 Uhr', 'bisher Astra, Berlin neu Arena, Berlin'].forEach(t => expect(text).toContain(t));
+    expect(el.querySelectorAll('.notif-icon')).toHaveLength(1);
+    expect(show(n({ cancelled: true })).textContent).toContain('1. Januar 2027 · Astra, Berlin');
+    expect(show({ ...n({ cancelled: true }), event: null }).textContent).toContain('nicht mehr');
+  });
+
+  it('escapes what comes from Eventim', () => {
+    const evil = '<img src=x onerror=1>';
+    const el = show({ ...n({ date: evil, time: evil, venue: evil, city: evil, old_date: evil, old_venue: evil, old_city: evil }), event: { id: 'e', title: evil, visible: true } });
+    expect(el.querySelectorAll('img')).toHaveLength(0);
+    expect(el.textContent).toContain(evil);
+  });
+});
+
 describe('new dates of followed artists', () => {
   const date = i => ({ productId: String(i), name: 'Tour', date: `2027-01-${String(i).padStart(2, '0')}`, time: '20:00', venue: `Halle ${i}`, city: 'Köln', link: null });
   const notif = (count, extra = {}) => ({ id: 'n', type: 'new_dates', read: false, actor: null, event: null, request: null, duplicates: [],
@@ -193,6 +224,19 @@ describe('polling', () => {
   });
 });
 
+describe('polling in local mode', () => {
+  it('reloads the events once for a new change by Eventim, also when the open panel fetched it', async () => {
+    const urls = [];
+    vi.stubGlobal('fetch', vi.fn(async url => { urls.push(url); return json(url === '/api/events' ? [{ id: 'e' }] : [{ id: 'n', type: 'event_change' }]); }));
+    state.authEnabled = false;
+    await loadNotifications();
+    await pollNotifications();
+    await pollNotifications();
+    expect(urls).toEqual(['/api/notifications', '/api/notifications', '/api/events', '/api/notifications']);
+    expect(state.allEvents).toEqual([{ id: 'e' }]);
+  });
+});
+
 describe('server side rating changes', () => {
   function server() {
     const log = [];
@@ -297,7 +341,7 @@ describe('events', () => {
   });
 
   it('sends only editable fields', () => {
-    expect(eventPayload({ id: 'e', rev: 3, note: 'n', members: [], requests: [], attendees: [], concerts: [{ id: 'c', tags: [], attendees: [] }] }))
+    expect(eventPayload({ id: 'e', rev: 3, note: 'n', members: [], requests: [], attendees: [], change: null, concerts: [{ id: 'c', tags: [], attendees: [], change: { cancelled: true } }] }))
       .toEqual({ id: 'e', rev: 3, note: 'n', concerts: [{ id: 'c', tags: [] }] });
   });
 });
@@ -321,6 +365,13 @@ describe('opening the target of a push message', () => {
   it('opens the event of a reminder', async () => {
     const event = { id: 'e', title: 'Tool', date: '2027-01-01', venue: 'Arena', city: 'Köln', visible: true };
     expect(await open({ ...base, actor: null, type: 'rate_concert', event })).toBe(false);
+    expect(state.serverNotifs[0].read).toBe(true);
+  });
+
+  it('opens the event of a change by Eventim', async () => {
+    const event = { id: 'e', title: 'Tool', date: '2027-01-01', venue: 'Arena', city: 'Köln', visible: true };
+    expect(await open({ ...base, actor: null, type: 'event_change', event, change: { cancelled: true } })).toBe(false);
+    expect(fetch).toHaveBeenCalledWith('/api/events', expect.anything());
     expect(state.serverNotifs[0].read).toBe(true);
   });
 

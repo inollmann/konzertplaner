@@ -51,6 +51,7 @@ The available project skills are stored in `.agents/skills`.
 - `delivery.py` — security headers (CSP), gzip and cache headers for all answers, `frontend_version()`. A new external host must be added to `CONTENT_SECURITY_POLICY`. Answers containing secrets must be `no-store` or on `account_bp`/`admin_bp`, which keeps them uncompressed (BREACH). Embedding in other pages (Home Assistant dashboards) is allowed only with an active login, never for `/join`; it relies on the `SameSite=Lax` session cookie.
 - `eventim.py` — Eventim API: headers, primed shared session, parsing. Used by the `/api/eventim/*` routes and `tour_watch.py`.
 - `tour_watch.py` — daemon thread that looks for new Eventim dates of followed artists (about every 6 h per artist) and creates `new_dates` notifications. State and claims are in table `tour_watch`; the first successful check is only a baseline. `KP_TOUR_WATCH=0` turns it off; it never starts with `KP_TESTING=1` or in the reloader's parent process. Never hold a DB session during the request.
+- `concert_watch.py` — runs in the same thread and asks Eventim about all concerts in the lists that have an Eventim id (6 h, state in `eventim_watch`), creates `event_change` notifications. `concert_changes.py` compares that state with an event and holds the rules (see "Cancelled and moved concerts" below).
 - `push.py` — Web Push: encryption and VAPID (only `cryptography`), subscriptions, daemon thread that sends (see "Push" below). Same start rules as `tour_watch.py`.
 - `reminders.py` — reminders of own concerts the day before and after, created hourly by `push.py` (see "Push" below).
 - `ha_sensors.py` — next concert for Home Assistant's RESTful integration: `GET /api/homeassistant` (public endpoint, `auth.bearer_or_current_user()`), one token per account in `ha_access` (hash only), managed under `/api/account/homeassistant`. The answer always has all `FIELDS`. The YAML is written by `sensorYaml()` in `home-assistant.js`; people paste it once, so never rename fields or `unique_id`. A top-level key like `rest konzertplaner:` does not work, only `rest:`.
@@ -58,7 +59,7 @@ The available project skills are stored in `.agents/skills`.
 - `catalogue.py` — artists and venues without duplicates. `Names` is the pure matching part; `canonicalise()` runs on every event write.
 - `geocoding.py` — coordinates of venues (`venues.lat/lon/geo_source`) and cities (`city_locations`), shared by all accounts. The only place that asks Nominatim, never the browser (1 request per 1.1 s, at most 2 waiting threads, otherwise 429). "Not found" is kept for 30 days, failures are not. `geo_source = 'removed'`: marker deleted by hand, never searched again. Merging prefers `manual`; a new name drops searched coordinates, a new city drops all.
 - `upgrade.py` — `init_db()`: backup, schema and data upgrade, import of legacy JSON.
-- `models.py` — SQLModel tables: `Image`, `EventRow` (polymorphic, JSONB `attrs`), `ArtistRow`, `VenueRow`, `CatalogueAlias`, `User`, `UserSession`, `PushSubscription`, `CalendarFeed`, `HomeAssistantAccess`, `UserInvite`, `EventMember`, `EventTag`, `Ticket`, `TicketFile`, `TicketRequest`, `Notification`, `ArtistFollow`, `TourWatch`, `UserKv`, `SongPick`, `SongHeard`, `SetlistCache`, `CityLocation`, `AppSecretRow`; legacy, read only by the upgrade: `KvRow`, `EventShare`. Plus `add_missing_columns()`.
+- `models.py` — SQLModel tables: `Image`, `EventRow` (polymorphic, JSONB `attrs`), `ArtistRow`, `VenueRow`, `CatalogueAlias`, `User`, `UserSession`, `PushSubscription`, `CalendarFeed`, `HomeAssistantAccess`, `UserInvite`, `EventMember`, `EventTag`, `Ticket`, `TicketFile`, `TicketRequest`, `Notification`, `ArtistFollow`, `TourWatch`, `EventimWatch`, `UserKv`, `SongPick`, `SongHeard`, `SetlistCache`, `CityLocation`, `AppSecretRow`; legacy, read only by the upgrade: `KvRow`, `EventShare`. Plus `add_missing_columns()`.
 - `static/` — SPA, **no build step**: `index.html` + ES modules under `static/js/` + `style.css`. Served as-is by Flask. Leaflet and Three.js are in `static/vendor/<name>-<version>/` and are loaded on demand by `vendor.js`; the fonts are there too (see below). Entry point is `static/js/main.js` (`<script type="module">`); inline `onclick` handlers resolve via `globals.js` which assigns all module exports to `window`.
 
 ### Frontend module structure (`static/js/`)
@@ -74,6 +75,7 @@ The available project skills are stored in `.agents/skills`.
 | `accounts.js` | "Mein Konto" and "Benutzer" (admin) modals, logout |
 | `sharing.js` | Sharing events, ticket requests, merging duplicates, removing from the own list, personal note |
 | `tickets.js` | Own ticket: line in the detail panel, editor, „Meine Tickets“ with the collection |
+| `event-change.js` | What Eventim says differently about a concert: marker in the list, notice in the detail panel, „Übernehmen“ |
 | `ticket-offline.js` | Upcoming tickets in the browser cache for the entrance without a network; emptied by `session.js` and `login.js` |
 | `avatar.js` | The only place that renders people: round avatars, single or stacked per concert |
 | `avatar-editor.js` | Choose, crop and upload the profile picture |
@@ -237,6 +239,14 @@ Spec: `plans/song-des-monats.md`. Only with an active login (`features.songs`, e
 
 Proxies `https://public-api.eventim.com` to dodge browser CORS. `_eventim_get()` in `eventim.py` uses a **persistent `requests.Session` primed by first hitting `https://www.eventim.de/`** to collect cookies, and sends full Chrome-like headers (incl. `Sec-Fetch-*`, `sec-ch-ua`) — Eventim checks these. If you change headers or the session priming, expect 403s.
 
+## Cancelled and moved concerts (`concert_watch.py`, `concert_changes.py`)
+
+- Cancelled is only what Eventim marks with `status: "Cancelled"`. A missing date never is: the search is sorted by relevance, its pages overlap, and replaced products disappear. Among 1,235 products (December 2026) there were only `Available`, `SoldOut` and `Cancelled`; how other values look is unknown, so they are ignored.
+- Postponed dates usually keep their productId and get a new `startDate` or place. If a new product replaces the old one, nothing can be reported.
+- A change only counts if the event still has what Eventim said before (`EventimWatch.former`). On the first check only the date of a concert is compared directly; names of venues and festival dates differ too often.
+- VIP packages are products of their own: a date counts as cancelled only if no other product of the same show is on.
+- The own event JSON has `change` per concert or festival. Nothing is changed by itself: `POST /api/events/<id>/change` takes over date and place, for all members. Always word it as Eventim's statement.
+
 ## Backward-compat conventions
 
 - `Tour.artist` is a **list** (co-headlining); `from_dict` accepts a legacy single string. When serializing, keep handling both shapes.
@@ -250,7 +260,7 @@ CI (`.github/workflows/ci.yml`) runs on every push to `main` and on PRs across s
 - **Lint (ruff)**: `uv run ruff check` + `uv run ruff format --check`
 - **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 1034 tests; 12 e2e tests deselected by default via `-m "not e2e"`
 - **Typecheck (tsc)**: `npx tsc --noEmit` (uses `tsconfig.json`, `checkJs: true`)
-- **Tests (vitest)**: `npm test` — 539 tests across `static/js/*.test.js`
+- **Tests (vitest)**: `npm test` — 569 tests across `static/js/*.test.js`
 - **E2E (Playwright)**: `uv run pytest -m e2e` (chromium)
 - **Docker build**: builds and starts the image, checks health, `/login`, `/api/auth/status` and a clean stop
 

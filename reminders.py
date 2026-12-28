@@ -57,6 +57,9 @@ def due(ev: Event, ratings, today: date) -> set[Reminder]:
     for concert_id, place, acts in places:
         if "tickets" not in place.tags or not place.date:
             continue
+        change = ev.meta.get("changes", {}).get(concert_id)
+        if change and (change["cancelled"] or change["date"]):
+            continue  # it does not take place on that day
         if place.date == tomorrow:
             found.add(Reminder(TOMORROW, ev.id, concert_id, place.date))
         last = place.end_date or place.date

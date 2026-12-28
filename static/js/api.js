@@ -326,12 +326,12 @@ export async function deleteEvent(id) {
 }
 
 /**
- * Event ohne vom Server berechnete, kontobezogene Angaben.
+ * Event ohne vom Server berechnete oder kontobezogene Angaben.
  * @param {any} ev
  * @returns {any}
  */
 export function eventPayload(ev) {
-  const strip = ({ members, attendees, requests, ticket, lost_tickets, ...rest }) => rest;
+  const strip = ({ members, attendees, requests, ticket, lost_tickets, change, ...rest }) => rest;
   const out = strip(ev);
   if (Array.isArray(out.concerts)) out.concerts = out.concerts.map(strip);
   return out;
