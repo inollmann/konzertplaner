@@ -118,6 +118,112 @@ def test_picks_are_personal(accounts):
     assert not {"schedule", "schedule_picks"} & seen.keys()
 
 
+@pytest.fixture
+def trio(accounts):
+    """anna is friends with ben and cara, who do not know each other."""
+    people = {n: accounts.join(n) for n in ("anna", "ben", "cara")}
+    for other in ("ben", "cara"):
+        people["anna"].post("/api/friends/requests", json={"user_id": accounts.ids[other]})
+        people[other].post(f"/api/friends/{accounts.ids['anna']}/accept")
+    return people
+
+
+def share(client, ev, shared=True):
+    r = client.put(f"/api/events/{ev['id']}/schedule-shared", json={"shared": shared})
+    assert (r.status_code, r.get_json()["schedule_shared"]) == (200, shared)
+    assert r.get_json()["rev"] == ev["rev"]
+
+
+def friends(client, ev):
+    seen = client.get(f"/api/events/{ev['id']}/schedule-friends").get_json()
+    return {p["name"].split()[0]: (p["picks"], [a["band"] for a in p["missing"]]) for p in seen}
+
+
+def test_picks_are_shown_to_friends_only_when_shared(trio, accounts):
+    anna, ben, cara = trio.values()
+    ev = create(anna, act("Eins", id="a"), act("Zwei", id="b"))
+    ids = [accounts.ids["ben"], accounts.ids["cara"]]
+    anna.post(f"/api/events/{ev['id']}/members", json={"user_ids": ids})
+    pick(ben, ev, "b", "a")
+    assert ev["schedule_shared"] is False
+    assert friends(anna, ev) == {}
+    share(ben, ev)
+    assert friends(anna, ev) == {"Ben": (["a", "b"], [])}
+    assert friends(cara, ev) == {}  # a member, but not a friend of ben
+    # Hidden from the feed: anna is a member too and knows about it anyway.
+    ben.put(f"/api/events/{ev['id']}", json={"friends_hidden": True})
+    assert "Ben" in friends(anna, ev)
+    share(ben, ev, False)
+    assert friends(anna, ev) == {}
+    share(ben, ev)
+    anna.delete(f"/api/friends/{accounts.ids['ben']}")
+    assert friends(anna, ev) == {}
+
+
+def test_friends_with_an_event_of_their_own(trio):
+    anna, ben, cara = trio.values()
+    mine = create(
+        anna, act("Motörhead!", id="a"), act("Zwei", id="b"), act("Zwei", "23:00", id="c")
+    )
+    theirs = create(
+        ben, act("MOTORHEAD", "20:15", id="x"), act("Zwei", "23:00", id="y"), act("Neu", id="z")
+    )
+    pick(ben, theirs, "x", "y", "z")
+    assert friends(anna, mine) == {}
+    share(ben, theirs)
+    assert friends(anna, mine) == {"Ben": (["a", "c"], ["Neu"])}
+    ben.put(f"/api/events/{theirs['id']}", json={"friends_hidden": True})
+    assert friends(anna, mine) == {}
+    # Another festival, even with a band in common, is none of anna's business.
+    other = create(cara, act("Zwei", id="q"), name="Anderes")
+    pick(cara, other, "q")
+    share(cara, other)
+    assert friends(anna, mine) == {}
+    assert ben.get(f"/api/events/{mine['id']}/schedule-friends").status_code == 404
+
+
+def test_same_festival_by_its_schedule(trio):
+    anna, ben, _ = trio.values()
+    line_up = [act(b) for b in ("Eins", "Zwei", "Drei", "Vier")]
+    mine = create(anna, *line_up)
+    more = {"name": "Fest 2026", "date": "2026-06-04"}
+    theirs = create(ben, act("Eins", id="x"), *line_up[1:3], act("Fünf"), **more)
+    pick(ben, theirs, "x")
+    share(ben, theirs)
+    assert friends(anna, mine) == {"Ben": ([mine["schedule"][0]["id"]], [])}
+    # Two acts in common can be a coincidence.
+    acts = [theirs["schedule"][0], theirs["schedule"][1], act("Sechs"), act("Sieben")]
+    ben.put(f"/api/events/{theirs['id']}", json={"schedule": acts})
+    assert friends(anna, mine) == {}
+
+
+def test_sharing_is_never_turned_on_by_other_means(client):
+    ev = create(client, act("Eins", id="a"), schedule_shared=True)
+    assert ev["schedule_shared"] is False
+    url = f"/api/events/{ev['id']}"
+    assert client.put(url, json={"schedule_shared": True}).get_json()["schedule_shared"] is False
+    assert client.put(f"{url}/schedule-shared", json={"shared": 1}).status_code == 400
+    tour = client.post("/api/events", json={"event_type": "tour", "artist": ["A"]}).get_json()
+    assert friends(client, tour) == {}
+
+
+@pytest.mark.parametrize(
+    ("target_picks", "target_shared", "source_shared", "expected"),
+    [([], False, True, True), (["a"], True, False, False), (["a"], True, True, True)],
+)
+def test_merging_does_not_reveal_picks(
+    client, target_picks, target_shared, source_shared, expected
+):
+    target = create(client, act("Eins", id="a"), act("Zwei", id="b"), schedule_picks=target_picks)
+    source = create(client, act("Zwei", id="x"), schedule_picks=["x"])
+    share(client, target, target_shared)
+    share(client, source, source_shared)
+    url = f"/api/events/{target['id']}/merge"
+    merged = client.post(url, json={"from": source["id"]}).get_json()
+    assert merged["schedule_picks"] == [*target_picks, "b"]
+    assert merged["schedule_shared"] is expected
+
+
 def test_merge(client):
     target = create(client)
     source = create(client, act("Eins", id="a"), act("Zwei", id="b"), schedule_picks=["b"])
@@ -139,8 +245,10 @@ def test_column_is_added_to_old_databases(client, test_engine):
     ev = create(client, act("Eins", id="a"))
     with test_engine.begin() as connection:
         connection.exec_driver_sql("ALTER TABLE event_members DROP COLUMN schedule_picks")
+        connection.exec_driver_sql("ALTER TABLE event_members DROP COLUMN schedule_shared")
         add_missing_columns(connection)
         columns = {c["name"] for c in inspect(connection).get_columns("event_members")}
-    assert "schedule_picks" in columns
-    assert client.get("/api/events").get_json()[0]["schedule_picks"] == []
+    assert {"schedule_picks", "schedule_shared"} <= columns
+    (loaded,) = client.get("/api/events").get_json()
+    assert (loaded["schedule_picks"], loaded["schedule_shared"]) == ([], False)
     assert pick(client, ev, "a").get_json()["schedule_picks"] == ["a"]

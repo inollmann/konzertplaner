@@ -26,7 +26,7 @@ import services
 from concert import Concert, Event, Festival, Tour
 from models import ArtistRow
 from services import dicts, text
-from validation import ApiError
+from validation import ApiError, clean_text
 
 SLOT_MINUTES = {"headliner": None, "main_support": 45, "opener": 30, "festival": 45}
 FESTIVAL_MINUTES = (30, 45, 60, 90)
@@ -329,6 +329,9 @@ _MAX_HEADLINER_PAGES = 5  # own long shows may be further back
 _MAX_NAMESAKES = 4  # compared by their number of setlists
 _MAX_CHOICES = 8
 _MAX_TITLES = 60
+_MAX_ASKED = 500  # shows in one request for the songs heard live
+_MAX_NIGHTS = 40  # of them looked up, the daily limit is shared by all accounts
+_MAX_DAYS = 5  # of a festival without a schedule
 _LENGTH_RETRY = timedelta(minutes=10)
 _DAY = timedelta(days=1)
 
@@ -639,6 +642,95 @@ def event_setlists(
     if error and all(act["source"] == "error" for act in acts):
         raise error
     return acts
+
+
+# ── Songs heard live ──────────────────────────────────────────────────────────
+
+
+def count_songs(shows: Iterable[Show]) -> list[dict]:
+    """At how many of the shows each song was played, the most frequent first,
+    then in the order of `shows`. Playing it twice in one night counts once."""
+    counts = Counter(key for show in shows for key in {song.key for song in show.songs})
+    songs: dict[str, Song] = {}
+    for show in shows:
+        for song in show.songs:
+            songs.setdefault(song.key, song)
+    ranking = sorted(songs, key=lambda key: -counts[key])
+    return [
+        {"name": songs[key].name, "cover": songs[key].cover, "count": counts[key]}
+        for key in ranking
+    ]
+
+
+def _nights(ev: Event | None, concert_id: str, band: str) -> tuple[list[date], str]:
+    """The days on which the band may have played at an own event, and the city.
+    At a festival its schedule knows the day."""
+    if isinstance(ev, Tour):
+        place = next((c for c in ev.concerts if c.id == concert_id), None)
+    else:
+        place = ev if isinstance(ev, Festival) else None
+    if not place or not place.date:
+        return [], ""
+    if isinstance(place, Festival):
+        scheduled = {a["day"] for a in place.schedule if text_key(a["band"]) == text_key(band)}
+        if scheduled:
+            return [date.fromisoformat(day) for day in sorted(scheduled)], place.city
+    first = date.fromisoformat(place.date)
+    last = date.fromisoformat(place.end_date) if place.end_date else first
+    count = min((last - first).days + 1, _MAX_DAYS)
+    return [first + n * _DAY for n in range(count)], place.city
+
+
+def _show_on(mbid: str, days: list[date], city: str) -> Show | None:
+    """What the band played on one of the days; one request per day."""
+    for day in days:
+        shows = _page("search/setlists", artistMbid=mbid, date=day.strftime("%d-%m-%Y"))[1]
+        if show := played_show(shows, day, day, city):
+            return show
+    return None
+
+
+def heard_songs(own_events: Iterable[Event], data: dict) -> dict:
+    """Which songs of a band were played at the given own shows, and how often.
+
+    `data` is {artist, shows: [{event, concert}]}, the most important first. The
+    client decides which shows were attended, others than `own_events` are ignored.
+    `shows` in the answer has the same order: None was not looked up (`error`
+    tells why, or there were more than `_MAX_NIGHTS`)."""
+    _require_key()
+    name = " ".join(clean_text(data.get("artist"), 200).split())
+    asked = services.dicts(data.get("shows"))
+    if not name or not asked or len(asked) > _MAX_ASKED:
+        raise ApiError(400, "Ungültige Anfrage")
+    events = {ev.id: ev for ev in own_events}
+    band = _catalogue_bands([name])[name]
+    mbid, candidates = _identify(name, band)
+    found: list[Show] = []
+    nights: list[dict | None] = [None] * len(asked)
+    error = ""
+    for i, show in enumerate(asked[:_MAX_NIGHTS] if mbid else []):
+        days, city = _nights(events.get(text(show, "event")), text(show, "concert"), name)
+        if not days:
+            continue
+        try:
+            played = _show_on(mbid, days, city)
+        except ApiError as e:
+            if not any(nights):
+                raise
+            error = e.message
+            break  # setlist.fm is down or its limit is reached
+        nights[i] = {"songs": len(played.songs), "url": played.url} if played else {"songs": 0}
+        if played:
+            found.append(played)
+    return {
+        "status": "ok" if mbid else "ambiguous" if candidates else "unknown",
+        "shows": nights,
+        "songs": count_songs(found),
+        "error": error,
+        "artist_id": band.artist_id,
+        "choices": candidates if len(candidates) > 1 else [],
+        "url": _search_url(name),
+    }
 
 
 def _search_url(name: str) -> str:

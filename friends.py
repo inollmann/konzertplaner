@@ -4,7 +4,8 @@ A friendship is mutual: one asks, the other accepts. Friends see each other's
 events, except those a friend hid from them (`EventMember.friends_hidden`, a
 personal setting of each member). Of a shared event, a friend only sees the
 members who are their friends and show it: no comment, notes, other members,
-ticket requests or tags of anybody else.
+ticket requests or tags of anybody else. Picks in a festival's schedule are only
+visible after somebody turned that on (`EventMember.schedule_shared`).
 """
 
 from collections import defaultdict
@@ -188,6 +189,59 @@ def shared_shows(user_id: str) -> list[dict]:
             friends = [{"id": uid, "status": found[uid]} for uid in sorted(found)]
             result.append({"event_id": eid, "concert_id": cid, "friends": friends})
     return result
+
+
+def schedule_friends(eid: str, user_id: str) -> list[dict]:
+    """The friends who show their picks in this festival, as acts of the own
+    schedule. They may have the festival as an event of their own; what they chose
+    there and the own schedule lacks is in `missing`. An event hidden from friends
+    only counts if both are members of it, because then they know anyway."""
+    with db.session() as s:
+        own = events._require_event(s, eid, user_id)
+        if not isinstance(own, Festival) or not own.schedule:
+            return []
+        rows = s.exec(
+            select(EventRow, EventMember)
+            .join(EventMember, EventMember.event_id == EventRow.id)
+            .where(
+                EventMember.user_id.in_(db.friends_of(user_id)),
+                EventMember.schedule_shared.is_(True),
+                or_(EventMember.event_id == eid, EventMember.friends_hidden.is_(False)),
+            )
+            .order_by(EventRow.created_at, EventRow.id)
+        ).all()
+        names = catalogue.load_names(s)
+        festivals: dict[str, Festival | None] = {}  # those that are this festival
+        picks: dict[str, dict[str, None]] = defaultdict(dict)  # friend → ids, ordered set
+        missing: dict[str, list[dict]] = defaultdict(list)
+        for row, member in rows:
+            if not member.schedule_picks:
+                continue
+            if row.id not in festivals:
+                ev = db.row_to_event(row)
+                same = isinstance(ev, Festival) and (
+                    ev.id == eid or events.same_festival(own, ev, names)
+                )
+                festivals[row.id] = ev if same else None
+            ev = festivals[row.id]
+            if ev is None:
+                continue
+            chosen = [act for act in ev.schedule if act["id"] in member.schedule_picks]
+            if ev.id == eid:
+                matched = [(act, act["id"]) for act in chosen]
+            else:
+                matched = events.match_acts(chosen, own.schedule)
+            for act, act_id in matched:
+                if act_id:
+                    picks[member.user_id][act_id] = None
+                else:
+                    missing[member.user_id].append({k: v for k, v in act.items() if k != "id"})
+        people = db.load_people(s)
+        result = [
+            {**people[uid], "picks": list(picks[uid]), "missing": missing[uid]}
+            for uid in {**picks, **missing}
+        ]
+        return sorted(result, key=lambda p: (p["name"].casefold(), p["id"]))
 
 
 # ── Requests ──────────────────────────────────────────────────────────────────

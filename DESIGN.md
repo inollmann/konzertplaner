@@ -283,7 +283,9 @@ Available glyphs include: `menu`, `x`, `pencil`, `trash-2`, `link`, `plus`,
   under the column heading, a dot in the detail panel. The name always stands
   next to it. The colours stay apart with red-green colour blindness and keep
   their distance from `--festival` and `--watch-color`; from the eighth stage
-  on, and without a stage, the bar is `--muted`. The editor puts the picture next to the list (sticky,
+  on, and without a stage, the bar is `--muted`. Friends who share their picks
+  appear as 16px avatars in the act and as one foldable line each above the
+  plan: what you see together, where you split up. The editor puts the picture next to the list (sticky,
   above it on the phone), unsure rows are tinted with `--watch-color`.
 - **Empty states** — unified `.empty-state` system across all 10 contexts:
   52px icon at 0.4 opacity + Bebas Neue headline (`--display-md`) + DM Sans

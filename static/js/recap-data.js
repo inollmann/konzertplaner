@@ -36,7 +36,7 @@ import { ratedActs } from './ratings.js';
 
 const yearOf = show => Number(show.c.date.slice(0, 4));
 
-/** Alle besuchten Termine. @param {string} todayIso @returns {RecapShow[]} */
+/** Alle besuchten Termine, der älteste zuerst. @param {string} todayIso @returns {RecapShow[]} */
 export function attendedShows(todayIso) {
   return state.allEvents.flatMap(ev => {
     const fest = ev.event_type === 'festival';
