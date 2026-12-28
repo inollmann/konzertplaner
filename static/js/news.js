@@ -121,6 +121,15 @@ export const NEWS = [
       + 'Prüfe das Ergebnis vor dem Speichern, denn einzelne Zeiten können falsch gelesen sein.',
   },
   {
+    id: 'ticket-stack',
+    impact: 2,
+    icon: 'ticket',
+    title: 'Dein Ticket-Stapel',
+    text: 'Fotografierst du ein Ticket, schneidet die App es aus dem Foto aus und zieht es gerade, auch mit Knick oder Biegung. '
+      + 'Sitzt der Rahmen nicht, schiebst du die Ecken selbst zurecht.\n'
+      + 'Durch deinen Stapel blätterst du im Menü unter „Meine Tickets“. Ältere Fotos kannst du beim Termin nachträglich zuschneiden.',
+  },
+  {
     id: 'band-card',
     impact: 2,
     when: () => state.allEvents.some(ev => isEventPast(ev, localIso(new Date()))),

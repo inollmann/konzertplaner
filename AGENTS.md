@@ -77,6 +77,11 @@ The available project skills are stored in `.agents/skills`.
 | `accounts.js` | "Mein Konto" and "Benutzer" (admin) modals, logout |
 | `sharing.js` | Sharing events, ticket requests, merging duplicates, removing from the own list, personal note |
 | `tickets.js` | Own ticket: line in the detail panel, editor, „Meine Tickets“ with the collection |
+| `ticket-crop.js` | Window to cut a ticket out of its photo: shows the proposed outline and the result, corners can be dragged |
+| `ticket-detect.js` | Pure: finds the ticket in a small copy of the photo (colour of the border, Hough lines, traced edges); no model |
+| `ticket-warp.js` | Pure: straightens perspective, folds and bends |
+| `ticket-scan-worker.js` | Runs both in a worker that lives as long as the window |
+| `ticket-stack.js` | The collection as a pile to leaf through, full-screen `<dialog>`; the pose of each ticket follows from the scroll position |
 | `schedule.js` | Festival schedule: block in the detail panel, window with the days and stages, own picks (queued, one request at a time), sharing them and comparing them with those of friends |
 | `schedule-editor.js` | Enter the schedule by hand or import it from a picture; a draft that is only saved with „Speichern“. Recognition makes silent mistakes, so never save its result unseen |
 | `schedule-data.js` | Pure rules: before 08:00 belongs to the evening before, overlaps, colour of a stage (over all days, so it stays the same), keeping act ids on a new import (the picks refer to them) |
@@ -237,6 +242,8 @@ Spec: `plans/song-des-monats.md`. Only with an active login (`features.songs`, e
 
 - Personal and more private than tags: no other member, friend or admin may learn anything about status, place or files. Never add them to the feed, `attendees`, notifications or exports. Only the own event JSON has `ticket` (per concert or festival) and `lost_tickets` (files of concerts somebody removed; only their owner deletes them).
 - Files are in `ticket_files`, not in `images`, because `_readable()` opens those to members and friends. `/api/ticket-files/<id>` checks the account and is `no-store`.
+- Photos of the collection are cut out on the device; only the result is uploaded, the original is not kept. Detection fails on some photos (white on white, a finger over an edge, a table with strong lines), so never save its result unseen. `replaces` in the upload puts a new cut in the place of an old photo.
+- Test changes to the detection with photos of real tickets, but never commit photos of others.
 - Offline: `ticket-offline.js` fills the cache `konzertplaner-tickets` (index and `entry` files of upcoming concerts, no photos), the service worker answers from it first. The name is also in `service-worker.js` and `login.js`. If the start fails, `main.js` shows what is stored.
 
 ## Festival schedule
@@ -283,9 +290,9 @@ Proxies `https://public-api.eventim.com` to dodge browser CORS. `_eventim_get()`
 CI (`.github/workflows/ci.yml`) runs on every push to `main` and on PRs across seven jobs:
 - **Lockfile, requirements.txt, versions**: `scripts/check_versions.py`, `uv lock --check`, export up to date
 - **Lint (ruff)**: `uv run ruff check` + `uv run ruff format --check`
-- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 1146 tests; 15 e2e tests deselected by default via `-m "not e2e"`
+- **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 1169 tests; 15 e2e tests deselected by default via `-m "not e2e"`
 - **Typecheck (tsc)**: `npx tsc --noEmit` (uses `tsconfig.json`, `checkJs: true`)
-- **Tests (vitest)**: `npm test` — 651 tests across `static/js/*.test.js`
+- **Tests (vitest)**: `npm test` — 674 tests across `static/js/*.test.js`
 - **E2E (Playwright)**: `uv run pytest -m e2e` (chromium)
 - **Docker build**: builds and starts the image, checks health, `/login`, `/api/auth/status` and a clean stop
 

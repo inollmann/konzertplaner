@@ -442,7 +442,9 @@ def add_ticket_file_route(eid):
     file = tickets.new_file(
         f.read(tickets.MAX_BYTES + 1) if f else b"", request.form.get("kind"), f and f.filename
     )
-    ev = add_ticket_file(eid, current_user().id, _concert_id(request.form), file)
+    ev = add_ticket_file(
+        eid, current_user().id, _concert_id(request.form), file, request.form.get("replaces")
+    )
     return jsonify(event_json(ev)), 201
 
 

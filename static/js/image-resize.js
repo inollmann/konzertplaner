@@ -9,7 +9,7 @@
 /** @typedef {'poster'|'photo'|'logo'|'logo-mono'|'ticket'} ImageUse */
 
 /** Längste Seite in Pixeln. */
-const MAX_SIDE = { poster: 1600, photo: 1600, logo: 1200, 'logo-mono': 1200, ticket: 2000 };
+export const MAX_SIDE = { poster: 1600, photo: 1600, logo: 1200, 'logo-mono': 1200, ticket: 2000 };
 /** Bis zu dieser Größe lohnt sich das Verkleinern nicht. */
 const SMALL = 300 * 1024;
 /** Typen, die der Server annimmt. Alles andere wird immer umgewandelt. */
@@ -53,7 +53,7 @@ export function fitSize(w, h, max) {
 }
 
 /** Bild mit korrekter EXIF-Drehung dekodieren. @param {Blob} blob */
-async function decode(blob) {
+export async function decode(blob) {
   try {
     const img = await createImageBitmap(blob, { imageOrientation: 'from-image' });
     return { img, w: img.width, h: img.height, close: () => img.close() };
@@ -82,6 +82,9 @@ async function encode(canvas, type, quality) {
   // Safari kann kein WebP schreiben und liefert dann stillschweigend PNG.
   return out?.type === type ? out : null;
 }
+
+/** Fertig gezeichnetes Foto als Datei. @param {HTMLCanvasElement} canvas */
+export const encodePhoto = async canvas => await encode(canvas, 'image/webp', 0.88) ?? encode(canvas, 'image/jpeg', 0.88);
 
 /**
  * Verkleinerte Fassung von `blob`, oder `blob` selbst, wenn es klein genug oder

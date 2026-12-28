@@ -9,8 +9,10 @@
 import { state, getEvent } from './state.js';
 import { esc, fmtDateLong, fmtDateShort, jsArg, localIso } from './utils.js';
 import { openModal, closeModal, closeDrawer, showAlert, showConfirm } from './ui.js';
-import { apiCall, handleEventError, reloadEvents, replaceEvent } from './api.js';
+import { ApiError, apiCall, handleEventError, reloadEvents, replaceEvent } from './api.js';
 import { shrinkImage } from './image-resize.js';
+import { cropTicket } from './ticket-crop.js';
+import { stackItems, stackTeaserHtml } from './ticket-stack.js';
 import { icon } from './icons.js';
 import { allStored, isUpcoming, offlineSupported, ownTickets, readOfflineTickets, ticketFileUrl } from './ticket-offline.js';
 
@@ -92,18 +94,19 @@ export function lostTicketsHtml(ev) {
 
 // ── Bearbeiten ────────────────────────────────────────────────────────
 
-/** Dateien mit Vorschau bzw. Name und Löschen. */
-function fileListHtml(files) {
+/** Dateien mit Vorschau bzw. Name und Löschen. @param {any[]} files @param {boolean} [crop] Zuschneiden anbieten */
+function fileListHtml(files, crop = false) {
   return files.map(f => `<div class="acc-row ticket-file">
     ${f.mime === 'application/pdf' ? entryHtml(f, 0, 1, 'btn-sm') : photoHtml(f, f.name || 'Bild')}
     <span class="acc-row-main acc-row-sub">${esc(f.name || (f.kind === 'photo' ? 'Foto' : 'Ticket'))}</span>
+    ${crop ? `<button type="button" class="btn-sm" onclick="recropTicket(${jsArg(f.id)})">Zuschneiden</button>` : ''}
     <button type="button" class="btn-icon delete" onclick="removeTicketFile(${jsArg(f.id)})" aria-label="Datei löschen" title="Löschen">${icon('trash-2')}</button>
   </div>`).join('');
 }
 
 function drawFiles() {
   const ticket = findTarget(getEvent(_edit.eventId), _edit.concertId)?.ticket;
-  $('my-ticket-photos').innerHTML = fileListHtml(filesOf(ticket, 'photo'));
+  $('my-ticket-photos').innerHTML = fileListHtml(filesOf(ticket, 'photo'), true);
   $('my-ticket-entries').innerHTML = fileListHtml(filesOf(ticket, 'entry'));
 }
 
@@ -170,8 +173,8 @@ export async function saveMyTicket() {
 }
 
 /**
- * Gewählte Dateien hochladen. Vorher wird das Formular gespeichert, damit nichts
- * davon verloren geht.
+ * Gewählte Dateien hochladen, Fotos für die Sammlung nach dem Ausschneiden.
+ * Vorher wird das Formular gespeichert, damit nichts davon verloren geht.
  * @param {HTMLInputElement} input
  * @param {'photo'|'entry'} kind
  */
@@ -182,14 +185,35 @@ export async function addTicketFiles(input, kind) {
   const { eventId, concertId } = _edit;
   await run(async () => {
     await saveForm();
-    for (const file of files) {
-      const form = new FormData();
+    for (const [i, file] of files.entries()) {
       const pdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
-      form.append('file', pdf ? file : await shrinkImage(file, 'ticket'), file.name);
-      form.append('kind', kind);
-      form.append('concert_id', concertId);
-      replaceEvent(await apiCall(`/api/events/${encodeURIComponent(eventId)}/ticket-files`, 'POST', form));
+      const cut = kind === 'photo' ? await cropTicket(file, files.length > 1 ? `${i + 1} von ${files.length}` : '') : 'whole';
+      if (!cut) break; // abgebrochen: auch die übrigen nicht mehr
+      await upload(eventId, concertId, kind, cut !== 'whole' ? cut : pdf ? file : await shrinkImage(file, 'ticket'), file.name);
     }
+  });
+  if (_edit.eventId === eventId && _edit.concertId === concertId) drawFiles();
+}
+
+/** @param {string} [replaces] Datei, an deren Stelle die neue tritt */
+async function upload(eventId, concertId, kind, blob, name, replaces = '') {
+  const form = new FormData();
+  form.append('file', blob, name);
+  form.append('kind', kind);
+  form.append('concert_id', concertId);
+  if (replaces) form.append('replaces', replaces);
+  replaceEvent(await apiCall(`/api/events/${encodeURIComponent(eventId)}/ticket-files`, 'POST', form));
+}
+
+/** Gespeichertes Foto nachträglich ausschneiden; der Ausschnitt ersetzt es. @param {string} id */
+export async function recropTicket(id) {
+  const { eventId, concertId } = _edit;
+  await run(async () => {
+    const file = findTarget(getEvent(eventId), concertId)?.ticket?.files.find(f => f.id === id);
+    const response = await fetch(ticketFileUrl(id));
+    if (!file || !response.ok) throw new ApiError('Das Foto ließ sich nicht laden.', response.status);
+    const cut = await cropTicket(await response.blob());
+    if (cut && cut !== 'whole') await upload(eventId, concertId, 'photo', cut, file.name, id);
   });
   if (_edit.eventId === eventId && _edit.concertId === concertId) drawFiles();
 }
@@ -231,12 +255,14 @@ export function overviewHtml(tickets, online) {
   }).join('');
   const upcoming = rows || '<p class="acc-hint">Keine anstehenden Konzerte mit Ticket. Markiere einen Termin mit „Tickets gekauft“, dann erscheint er hier.</p>';
   if (!online) return upcoming;
-  const photos = [...tickets].reverse().flatMap(t => filesOf(t, 'photo').map(f => `<figure class="ticket-item">
-    ${photoHtml(f, `Ticket: ${t.title}`)}
+  const items = stackItems(state.allEvents);
+  const photos = items.map(({ ticket: t, file: f }) => `<figure class="ticket-item">
+    <button type="button" class="unstyled ticket-photo" onclick="openTicketStack(${jsArg(f.id)})" aria-label="${esc(`Ticket: ${t.title}`)} im Stapel zeigen">
+      <img src="${esc(ticketFileUrl(f.id))}" alt="" loading="lazy"></button>
     <figcaption>${esc(t.title)}<span class="acc-row-sub">${esc([t.date ? fmtDateLong(t.date) : '', t.city].filter(Boolean).join(' · '))}</span></figcaption>
-  </figure>`)).join('');
+  </figure>`).join('');
   return `<div class="sec-label">Anstehend</div>${upcoming}
-    <div class="sec"><div class="sec-label">Sammlung</div>${photos ? `<div class="ticket-grid">${photos}</div>`
+    <div class="sec"><div class="sec-label">Sammlung</div>${photos ? `${stackTeaserHtml(items)}<div class="ticket-grid">${photos}</div>`
       : '<p class="acc-hint">Hier erscheinen die Fotos deiner Tickets.</p>'}</div>`;
 }
 

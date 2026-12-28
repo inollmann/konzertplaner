@@ -124,7 +124,30 @@ def save_ticket(
         )
 
 
-def add_file(s: Session, eid: str, user_id: str, concert_id: str, file: TicketFile) -> None:
+def add_file(
+    s: Session,
+    eid: str,
+    user_id: str,
+    concert_id: str,
+    file: TicketFile,
+    replaces: str | None = None,
+) -> None:
+    """`replaces`: the own file of the same concert whose place the new one takes."""
+    if replaces:
+        old = s.exec(
+            select(TicketFile).where(
+                TicketFile.id == replaces,
+                TicketFile.event_id == eid,
+                TicketFile.user_id == user_id,
+                TicketFile.concert_id == concert_id,
+                TicketFile.kind == file.kind,
+            )
+        ).first()
+        if not old:
+            raise ApiError(404, "Datei nicht gefunden")
+        file.created_at = old.created_at
+        s.delete(old)
+        s.flush()
     count = s.exec(
         select(func.count()).where(
             TicketFile.event_id == eid,

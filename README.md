@@ -197,7 +197,7 @@ So übernimmst du bestehende PostgreSQL-Daten:
 - **Teilen & Ticket-Anfragen** – Events mit anderen Konten teilen, Tickets für andere eintragen (mit Bestätigung), doppelte Events zusammenlegen
 - **Teilen** – Events in der App mit anderen Konten teilen, mit Benachrichtigung und Ticket-Anfragen
 
-- **Meine Tickets** – Je Termin festhalten, ob das Papierticket da ist und wo es liegt, dazu Fotos für die Sammlung und optional ein PDF oder QR-Code für den Einlass. Nur für das eigene Konto sichtbar, auch bei geteilten Events. PDFs und Codes anstehender Konzerte liegen zusätzlich auf dem Gerät und öffnen sich ohne Netz (nur über HTTPS; beim Abmelden werden sie gelöscht)
+- **Meine Tickets** – Je Termin festhalten, ob das Papierticket da ist und wo es liegt, dazu Fotos für die Sammlung (das Ticket wird auf dem Gerät ausgeschnitten und gerade gezogen, die Sammlung ist ein Stapel zum Durchblättern) und optional ein PDF oder QR-Code für den Einlass. Nur für das eigene Konto sichtbar, auch bei geteilten Events. PDFs und Codes anstehender Konzerte liegen zusätzlich auf dem Gerät und öffnen sich ohne Netz (nur über HTTPS; beim Abmelden werden sie gelöscht)
 
 ### Ansichten
 - **Konzertliste** – Alle Touren/Festivals als Cards, mit Unteransicht **Zeitstrahl** (virtuelle horizontale Timeline)
