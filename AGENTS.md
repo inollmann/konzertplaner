@@ -102,7 +102,7 @@ The available project skills are stored in `.agents/skills`.
 | `setlists.js` | Setlists per concert in the detail panel; keeps its state across re-renders |
 | `setlist-player.js` | Window to listen to a setlist as a YouTube playlist; separate from the detail panel, whose redrawing would reload the video |
 | `songs.js` | Song of the month in the "Freunde" tab: cards, click-to-load player (redrawing never touches a playing video), picker |
-| `news.js` | One-time popup per account for new core features: append an entry to `NEWS`, never change an `id` |
+| `news.js` | One-time popup per account for new core features: append an entry to `NEWS` with an `impact` (3 = big, sorts first), never change an `id` |
 | `year-strip.js` | Year timeline below calendar and road, drawn by `renderCalendar()` |
 | `map.js` | Leaflet map: draws known positions, then asks the server for missing ones one by one (`mapRun` stops outdated runs); `knownCities()` / `geocodeCity()` for the favourites |
 | `shows.js` | Shows tab: one row per rated act or one card per show, histograms (spec: `plans/shows.md`) |
@@ -263,7 +263,7 @@ CI (`.github/workflows/ci.yml`) runs on every push to `main` and on PRs across s
 - **Lint (ruff)**: `uv run ruff check` + `uv run ruff format --check`
 - **Tests (pytest)**: `uv run pytest --cov --cov-report=xml` — 1119 tests; 14 e2e tests deselected by default via `-m "not e2e"`
 - **Typecheck (tsc)**: `npx tsc --noEmit` (uses `tsconfig.json`, `checkJs: true`)
-- **Tests (vitest)**: `npm test` — 575 tests across `static/js/*.test.js`
+- **Tests (vitest)**: `npm test` — 578 tests across `static/js/*.test.js`
 - **E2E (Playwright)**: `uv run pytest -m e2e` (chromium)
 - **Docker build**: builds and starts the image, checks health, `/login`, `/api/auth/status` and a clean stop
 

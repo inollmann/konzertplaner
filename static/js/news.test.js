@@ -3,7 +3,7 @@ import { state } from './state.js';
 import { NEWS, showNews, closeNews } from './news.js';
 
 const original = [...NEWS];
-const entry = (id, feature) => ({ id, feature, icon: 'music', title: `Titel ${id}`, text: 'Text' });
+const entry = (id, feature, impact = 2) => ({ id, feature, impact, icon: 'music', title: `Titel ${id}`, text: 'Text' });
 const isOpen = () => document.getElementById('news-modal').classList.contains('open');
 const titles = () => [...document.querySelectorAll('#news-list h3')].map(h => h.textContent);
 
@@ -32,7 +32,7 @@ describe('news', () => {
   it('shows all new entries together, once per account', async () => {
     await showNews();
     expect(isOpen()).toBe(true);
-    expect(titles()).toEqual(['Titel a', 'Titel b']);
+    expect(titles()).toEqual(['Titel b', 'Titel a']);
     expect(puts).toEqual([]);
     closeNews();
     closeNews(); // Escape ruft es auch ohne offenes Popup auf
@@ -40,6 +40,30 @@ describe('news', () => {
     expect(puts).toEqual([{ seen: { a: true, b: true } }]);
     await showNews();
     expect(isOpen()).toBe(false);
+  });
+
+  it('sorts by impact, newer entries first among equals', async () => {
+    NEWS.splice(0, NEWS.length, entry('small', 'fa', 1), entry('old', 'fa', 3), entry('mid', 'fa', 2), entry('new', 'fa', 3));
+    await showNews();
+    expect(titles()).toEqual(['Titel new', 'Titel old', 'Titel mid', 'Titel small']);
+  });
+
+  it('folds the texts unless there is only one entry', async () => {
+    const open = () => [...document.querySelectorAll('#news-list details')].map(d => d.hasAttribute('open'));
+    await showNews();
+    expect(open()).toEqual([false, false]);
+    closeNews();
+    stored = { seen: { a: true } };
+    await showNews();
+    expect(open()).toEqual([true]);
+  });
+
+  it('gives every entry an impact and a title that fits in one line', () => {
+    for (const n of original) {
+      expect([1, 2, 3]).toContain(n.impact);
+      expect(n.title.length, n.title).toBeLessThanOrEqual(26);
+    }
+    expect(new Set(original.map(n => n.id)).size).toBe(original.length);
   });
 
   it('keeps what was already seen', async () => {
