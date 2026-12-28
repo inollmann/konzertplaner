@@ -93,6 +93,7 @@ def test_public_endpoints_are_exactly_the_expected_ones():
         "join",
         "auth_status",
         "service_worker",
+        "homeassistant",
         "calendar_feed",
     }
     endpoints = {rule.endpoint for rule in main.app.url_map.iter_rules()}

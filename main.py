@@ -9,11 +9,12 @@ from werkzeug.exceptions import HTTPException
 import calendar_feed
 import eventim
 import geocoding
+import ha_sensors
 import push
 import tour_watch
 from accounts import account_bp, admin_bp, json_body
 from artist_images import fetch_image, suggest_images
-from auth import auth_enabled, current_user, init_auth, require_admin
+from auth import auth_enabled, bearer_or_current_user, current_user, init_auth, require_admin
 from catalogue import (
     create_artist,
     create_venue,
@@ -373,6 +374,22 @@ def add_members_route(eid):
 def merge_event_route(eid):
     source = _text_field(json_body(), "from")
     return jsonify(event_json(merge_event(eid, source, current_user().id)))
+
+
+# ── Home Assistant ────────────────────────────────────────────────────────────
+
+
+@app.route("/api/homeassistant")
+def homeassistant():
+    """The next concert, for sensors. `?tickets=1` counts only shows with a ticket."""
+    user = bearer_or_current_user(ha_sensors.resolve_access)
+    response = jsonify(
+        ha_sensors.next_concert(
+            list_events(user.id), ha_sensors.today(), request.args.get("tickets") == "1"
+        )
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 # ── Ticket requests & notifications ───────────────────────────────────────────
