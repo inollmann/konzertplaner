@@ -677,6 +677,12 @@ export function exportCSV(upcoming, past, todayIso) {
   dlBlob(csv, `konzertplaner-${todayIso}.csv`, 'text/csv;charset=utf-8');
 }
 
+/** Ende eines ganztägigen iCal-Termins: der Tag nach dem letzten, ohne Trennzeichen. @param {string} iso */
+function icalDayAfter(iso) {
+  const [y, m, d] = iso.split('-').map(Number);
+  return localIso(new Date(y, m - 1, d + 1)).replace(/-/g, '');
+}
+
 /** Build an iCalendar feed from the upcoming/past event slices and download it. */
 export function exportICS(upcoming, past, todayIso) {
   const lines = [
@@ -693,7 +699,7 @@ export function exportICS(upcoming, past, todayIso) {
       if (!ev.date) return;
       const uid = `festival-${ev.id || ev.name.replace(/\W/g, '')}@konzertplaner`;
       const dtstart = ev.date.replace(/-/g, '');
-      const dtend = (ev.end_date || ev.date).replace(/-/g, '');
+      const dtend = icalDayAfter(ev.end_date || ev.date);
       const summary = ev.name || 'Festival';
       const location = [ev.venue, ev.city].filter(Boolean).join(', ');
       const desc = [
@@ -719,7 +725,8 @@ export function exportICS(upcoming, past, todayIso) {
         const artistForIcal = Array.isArray(ev.artist) ? ev.artist.join(' + ') : ev.artist;
         const uid = `concert-${c.id || c.date + '-' + (c.city || '').replace(/\W/g, '') + '-' + (artistForIcal || '').replace(/\W/g, '')}@konzertplaner`;
         const dtstart = (c.date + (c.time ? 'T' + c.time.replace(':', '') + '00' : '')).replace(/[-:]/g, '');
-        const dtend = (c.end_date || c.date + (c.time ? 'T' + c.time.replace(':', '') + '00' : '')).replace(/[-:]/g, '');
+        // Über mehrere Tage ganztägig, sonst hätte das Ende keine Uhrzeit.
+        const timed = c.time && (!c.end_date || c.end_date === c.date);
         const summary = artistForIcal + (ev.tour_name ? ' - ' + ev.tour_name : '');
         const location = [c.venue, c.city].filter(Boolean).join(', ');
         const desc = [
@@ -731,8 +738,8 @@ export function exportICS(upcoming, past, todayIso) {
           'BEGIN:VEVENT',
           'UID:' + uid,
           'DTSTAMP:' + todayIso.replace(/[-:]/g, '').replace('.', 'Z'),
-          c.time ? 'DTSTART:' + dtstart : 'DTSTART;VALUE=DATE:' + c.date.replace(/-/g, ''),
-          c.time ? 'DTEND:' + dtend : 'DTEND;VALUE=DATE:' + (c.end_date || c.date).replace(/-/g, ''),
+          timed ? 'DTSTART:' + dtstart : 'DTSTART;VALUE=DATE:' + c.date.replace(/-/g, ''),
+          timed ? 'DTEND:' + dtstart : 'DTEND;VALUE=DATE:' + icalDayAfter(c.end_date || c.date),
           'SUMMARY:' + summary,
           location ? 'LOCATION:' + location : '',
           desc ? 'DESCRIPTION:' + desc : '',
